@@ -1,0 +1,7 @@
+.next
+node_modules
+package-lock.json
+public/assets
+src/db/migrations
+PRD.md
+RINGKASAN.md

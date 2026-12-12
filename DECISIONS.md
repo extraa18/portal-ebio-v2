@@ -1,0 +1,264 @@
+# DECISIONS.md — Catatan Keputusan Portal E-BIO v2
+
+Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keamanan, serta usulan fitur tambahan selama pengembangan **Portal E-BIO v2**. Setiap keputusan menjelaskan **apa yang dipilih**, **alasannya**, dan **konsekuensinya**.
+
+---
+
+## Daftar Keputusan
+
+### DEC-001 — Stack Teknis & Strategi Hosting
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 0 (Inisialisasi)
+- **Status:** Ditetapkan (sesuai PRD)
+- **Keputusan:** Menggunakan Next.js (App Router) + TypeScript, Tailwind CSS, shadcn/ui, Framer Motion, Supabase (Postgres, Auth, Storage), Drizzle ORM, Zod, dan deploy ke Vercel.
+- **Alasan:**
+  - Satu repositori, satu bahasa (TypeScript), dan layanan terkelola tanpa server yang perlu di-maintenance manual oleh pengurus organisasi.
+  - Drizzle ORM menjaga definisi skema tetap type-safe dan mudah diaudit sebelum migrasi ke Supabase.
+  - Zod dipakai bersama untuk validasi server-side dan definisi form berbasis konfigurasi.
+- **Catatan lingkungan lokal:** Node `v24.21.0`, npm `11.19.0`, Git `2.53.0`, Supabase CLI `3.5.0`. Package manager default proyek disarankan `npm` (terpasang bawaan dan minim hambatan untuk pengurus baru).
+
+---
+
+### DEC-002 — Ekstraksi Warna Resmi dari Logo E-BIO PENS
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 0 (Inisialisasi)
+- **Status:** Dasar Identitas (akan dikembangkan menjadi skala penuh di Tahap 1)
+- **Keputusan:** Mengambil warna inti langsung dari aset resmi `public/assets/logo ebio/logo ebio_logo ebio.png`, bukan warna biru/kuning default Tailwind:
+  - **E-BIO Navy (Primary):** `#104A7B`
+  - **E-BIO Gold (Accent):** `#F2CA13`
+  - **Ribbon Crimson (Danger / Overdue):** `#CE1F49` (aksen merah asli di ujung pita logo)
+  - **Ribbon Green (Success / Completed):** `#61BD54` (aksen hijau asli di ujung pita logo)
+  - **Wordmark Ink (Neutral Gelap):** `#131313`
+- **Alasan:**
+  - Menghindari kesan "biru Tailwind generik" (`#2563eb`) yang seragam dengan template AI.
+  - Seluruh warna semantik (sukses, peringatan, bahaya) tetap berada dalam satu keluarga visual dengan logo asli E-BIO, PENS, dan KM PENS.
+- **Tindak lanjut (Tahap 1):** Menyusun skala warna aksesibel (memenuhi rasio kontras WCAG AA, terutama penyesuaian teks di atas kuning `#F2CA13` dengan tinta gelap `#131313` / navy tua) dan memilih pasangan tipografi heading + body.
+
+---
+
+### DEC-003 — Keputusan Produk yang Sudah Dikunci dari PRD
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 0 (Inisialisasi)
+- **Status:** Ditetapkan (sesuai PRD Bagian 11–13)
+- **Ringkasan:**
+  1. **Domain & Shortlink:** Target domain utama `ebio.my.id` (cadangan `ebiopens.my.id`) tanpa nama kabinet/tahun. Shortlink berada di akar domain (`/[slug]`) dengan daftar slug dicadangkan (`admin`, `sop`, `lacak`, `pendekkan`, `inventaris`, `api`, `dev`, dll.) yang dapat dikelola dari admin panel.
+  2. **Notifikasi Telegram:** Satu grup Telegram CP dengan fitur **Topics** aktif; ID grup dan ID topik disimpan per layanan di tabel `settings` sehingga fleksibel bila kelak dipisah per grup.
+  3. **Alur Peminjaman Inventaris:** Default tanpa approval (langsung `Dipinjam`, admin dapat membatalkan ke `Dibatalkan`), disertai saklar `Peminjaman butuh persetujuan` di `settings` (default `false`).
+  4. **Privasi Pelacakan Publik (`/lacak/[kode]`):** Hanya menampilkan status, layanan, ringkasan non-sensitif, dan riwayat singkat; kontak pribadi (nomor HP, NRP, detail sensitif) tidak pernah ditampilkan di halaman publik.
+  5. **Retensi Data Otomatis:** Cron harian mengikuti aturan default PRD Bagian 13 (tiket 2 tahun dihapus, kontak pribadi dianonimkan 6 bulan setelah selesai, foto inventaris 3 bulan setelah kembali, klik mentah 12 bulan diringkas harian, shortlink permanen), dapat diubah dari admin panel, serta tersedia flag **`Tahan data`** (`retain_permanently`) per tiket.
+
+---
+
+### DEC-004 — Protokol Review Gate Database
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 0 (Inisialisasi)
+- **Status:** Aktif
+- **Keputusan:** Setiap pembuatan atau perubahan tabel inti di Supabase wajib melalui tahap review rancangan skema (tabel, tipe kolom, constraint, indeks, dan kebijakan RLS) dan mendapat persetujuan pengguna sebelum migrasi dijalankan.
+- **Alasan:** Menjaga kesepakatan model data sejak awal, mencegah revisi migrasi yang merusak data produksi, dan memastikan kebijakan RLS sesuai prinsip _least privilege_.
+
+---
+
+### DEC-005 — Penyempurnaan Skema Database dari Draft PRD Bagian 5
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1A (Review Gate)
+- **Status:** Disetujui (dengan penyesuaian `telegram_notifications_new_ticket_uidx` di Tahap 1B)
+- **Keputusan:** Memperluas draft 9 tabel di PRD Bagian 5 menjadi **13 tabel** di `src/db/schema.ts` dengan tambahan kolom, constraint, dan indeks agar 100% kebutuhan PRD Bagian 4, 5, 6, 11, dan 13 terpenuhi tanpa migrasi ulang di tahap berikutnya:
+  1. **Primary key `bigint generated always as identity` & tipe standar Postgres:** Menggunakan `bigint identity` (standar SQL, berurutan, mencegah fragmentasi indeks UUIDv4), `timestamptz` untuk seluruh timestamp, `text` dengan `CHECK` constraint, serta `pgEnum` eksplisit untuk status/peran.
+  2. **Tabel baru `ticket_counters`:** Menyimpan counter nomor urut per layanan (`SRT`, `DSN`, `KSL`, `INV`). Di-increment secara atomik lewat `UPDATE ... RETURNING` di dalam transaksi pembuatan tiket sehingga aman dari _race condition_ saat beberapa panitia submit bersamaan.
+  3. **Tabel baru `telegram_notifications`:** Berfungsi ganda sebagai _outbox + retry queue_ (mendukung `FOR UPDATE SKIP LOCKED` agar gagal kirim Telegram tidak menggagalkan submit tiket, PRD 4.4) sekaligus menyimpan `chat_id`, `thread_id`, dan `message_id` yang dibutuhkan untuk mengedit pesan inline button (**Ambil** / **Selesai**) serta melacak pengiriman pengingat jatuh tempo dan laporan masalah. Dilengkapi partial unique index `telegram_notifications_new_ticket_uidx` pada `(ticket_id) WHERE notification_type = 'new_ticket' AND ticket_id IS NOT NULL` untuk mencegah duplikasi notifikasi tiket baru.
+  4. **Tabel baru `link_daily_stats` + kolom `links.click_count`:** Memenuhi PRD Bagian 13 (_data klik mentah 12 bulan diringkas menjadi agregat harian_). `link_daily_stats` menyimpan agregat per hari (`total_clicks`, `unique_visitors`, breakdown perangkat & referrer), sementara `links.click_count` menjaga total klik seumur hidup tetap cepat dibaca tanpa `COUNT(*)` penuh.
+  5. **Kolom retensi & privasi pada `tickets` dan `loans`:**
+     - `tickets`: `title` (ringkasan aman publik untuk `/lacak/[kode]` tanpa membocorkan PII `payload`), `due_date`, `assigned_name`, `retain_permanently` (fitur **"Tahan data"**), `completed_at` (jangkar hitung 6 bulan anonimisasi), `contact_anonymized_at` (penanda idempoten cron).
+     - `tickets.requester_name` / `requester_contact` dan `loans.borrower_name` / `borrower_contact` dibuat nullable agar dapat dianonimkan bersih saat usia 6 bulan setelah selesai.
+     - `loans`: `return_photo_path` (path objek Storage privat, bukan URL publik permanen), `return_photo_deleted_at` (pelacak retensi foto 3 bulan), `return_condition_note` (terpisah dari catatan peminjaman), `last_overdue_reminded_at` (mencegah spam pengingat harian), `status` termasuk `'pending_approval'` untuk mendukung saklar approval opsional (default mati). Status **"Terlambat"** dihitung dinamis (`status = 'borrowed' AND due_date < CURRENT_DATE`) agar selalu akurat tanpa menunggu cron.
+  6. **Audit trail publik vs internal (`ticket_events`):** Menambahkan `from_status`, `to_status`, `actor_type`, `actor_admin_id`, dan flag `is_public` agar catatan internal admin tidak pernah bocor ke halaman pelacakan publik `/lacak/[kode]`.
+  7. **Kolom opsional `admins.telegram_user_id` & `active`:** Mendukung verifikasi penekan inline button Telegram (PRD 4.4) serta soft-deactivation pengurus lama tanpa memutus riwayat tiket lama.
+  8. **Katalog inventaris (`inventory_items.storage_location` & `description`):** Menampung informasi lokasi penyimpanan (seperti `Box 1`, `Box 2`, `Box 3` pada Google Sheets lama di `RINGKASAN.md`) dan mencegah penghapusan paksa barang yang punya riwayat pinjam (`ON DELETE RESTRICT` di `loan_items.item_id`).
+  9. **Normalisasi slug shortlink lowercase:** Memaksa `links.slug` lowercase (`^[a-z0-9]+(?:-[a-z0-9]+)*$`) agar tautan di poster cetak tidak membingungkan antara huruf besar dan kecil.
+
+---
+
+### DEC-006 — Rate Limiting Berbasis PostgreSQL (`rate_limits`) Tanpa Layanan Eksternal Tambahan
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1A (Review Gate)
+- **Status:** Disetujui
+- **Keputusan:** Menambahkan tabel ringan `rate_limits (key, count, reset_at)` di Supabase Postgres sebagai mekanisme rate limiting untuk shortener dan form publik, alih-alih menambah akun Upstash Redis terpisah.
+- **Alasan:**
+  - Sesuai Prinsip #5 (_pilih solusi paling sederhana yang bisa dirawat pengurus non-teknis_): mengurangi jumlah akun pihak ketiga yang harus dikelola dan diserahterimakan di `HANDOVER.md`.
+  - Di Vercel serverless, `Map` in-memory tidak konsisten antar instance, sedangkan `INSERT ... ON CONFLICT DO UPDATE` di Postgres bekerja konsisten di semua instance dan baris kedaluwarsa dibersihkan bersama cron harian.
+- **Biaya kompleksitas:** Sangat rendah (1 tabel 3 kolom, nol akun tambahan). Bila trafik kelak melonjak ekstrem, abstraksi helper rate-limiter tetap mudah diganti ke Redis tanpa mengubah route handler.
+
+---
+
+### DEC-007 — Strategi Row Level Security (RLS) Least-Privilege & Koneksi Pooler
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1A (Review Gate)
+- **Status:** Disetujui
+- **Keputusan:**
+  - Mengaktifkan RLS pada seluruh 13 tabel di skema `public` (`src/db/rls.sql`).
+  - Memisahkan helper otorisasi `private.is_admin()` dan `private.is_super_admin()` di skema `private` (tidak terekspos PostgREST) dengan pengecekan langsung ke `auth.users` + `public.admins (active = true)`, tanpa mempercayai `user_metadata` dan tanpa menggunakan `auth.role()` yang deprecated.
+  - Menerapkan kebijakan **deny-by-default untuk `anon`** pada semua tabel yang memiliki data sensitif atau kolom PII (`tickets`, `ticket_events`, `loans`, `loan_items`, `settings`, `links`, `link_clicks`, `admins`, `telegram_notifications`, `ticket_counters`, `rate_limits`). Hanya katalog `inventory_items` aktif (`active = true`) yang dibuka read-only publik via Data API. Seluruh akses publik lainnya (`/lacak/[kode]`, redirect `/[slug]`, daftar departemen/jenis surat, riwayat inventaris publik) dilayani lewat Next.js server dengan proyeksi kolom yang aman.
+  - Menggunakan `DATABASE_URL` (Supabase Transaction Pooler port `6543`, `prepare: false`) untuk runtime serverless Vercel dan `DIRECT_URL` (port `5432`) khusus untuk migrasi Drizzle & seed.
+- **Alasan:** Mencegah kebocoran data PII (nomor HP, NRP, `ip_hash`, ID grup Telegram, foto bukti privat) melalui Supabase Publishable Key sekaligus mencegah kehabisan koneksi Postgres di Vercel serverless.
+
+---
+
+### DEC-008 — Pengaturan Default Dinamis & Slug Dicadangkan
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1A (Inisialisasi Seed)
+- **Status:** Ditetapkan (draft seed di `src/db/defaults.ts` & `src/db/seed.ts`)
+- **Keputusan:** Menyimpan seluruh daftar dinamis (`departments`, `letter_types`, `design_types`, `publication_channels`, `service_contacts`, `support_contact`, `telegram_routing`, `inventory_policy`, `retention_policy`, `reserved_slugs`, `blocked_domains`, `message_templates`) di tabel `settings` dengan seed idempoten (`onConflictDoNothing`), serta tetap mempertahankan konstanta `SYSTEM_RESERVED_SLUGS` sebagai lantai pengaman di kode agar rute sistem seperti `/admin` atau `/api` tidak bisa tertimpa meski dihapus tidak sengaja di Admin Panel.
+- **Alasan:** Memenuhi Prinsip #6 (pengurus non-teknis bebas mengubah semua konten operasional tanpa coding) tanpa mengorbankan stabilitas rute sistem.
+
+---
+
+---
+
+### DEC-009 — Guardrail Implementasi Privasi, Retensi, Antrean Telegram & Otorisasi Server
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1B (Hasil Review Skema)
+- **Status:** Ditetapkan (wajib diterapkan pada Tahap 3, 4, 6, dan 7)
+- **Keputusan:**
+  1. **Label netral `ticket_events.actor_name` untuk peminta:** Saat `actor_type = 'requester'`, kolom `actor_name` wajib diisi label netral `"Peminta"` (bukan nama asli peminta) agar PII tidak bocor di `/lacak/[kode]` maupun tertinggal pasca-anonimisasi 6 bulan.
+  2. **Konsistensi `tickets.completed_at` & sapu bersih PII di cron retensi (Tahap 7):**
+     - `tickets.completed_at` wajib diisi pada semua status terminal (`selesai`, `ditolak`, `dibatalkan`).
+     - Cron anonimisasi 6 bulan juga menyapu seluruh field PII di dalam JSONB `tickets.payload` (ditandai eksplisit pada definisi konfigurasi form Tahap 3) serta `loans.borrower_name` dan `loans.borrower_contact`.
+     - Cleanup foto bukti inventaris (3 bulan) wajib tetap menghormati `tickets.retain_permanently = true`.
+  3. **Recovery worker Telegram stale (Tahap 4):** Worker antrean `telegram_notifications` wajib mengembalikan baris berstatus `'processing'` yang stale (> 5 menit) ke `'pending'` (selama `attempts < max_attempts`) agar crash serverless tidak membuat notifikasi macet permanen.
+  4. **Guard otorisasi eksplisit di server:** Seluruh Route Handler dan Server Action Drizzle wajib menjalankan guard otorisasi eksplisit (`requireAdmin()` / `requireSuperAdmin()` via `supabase.auth.getUser()` + verifikasi tabel `admins`), tidak hanya mengandalkan RLS PostgREST.
+
+---
+
+### DEC-010 — Design System Portal E-BIO v2 (Tipografi, Skala Warna & Token)
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1B (Identitas Visual)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Pasangan Tipografi (`next/font/google`, self-hosted):**
+     - **Heading:** `Bricolage Grotesque` (600, 700, 800) — geometris hangat berkarakter editorial yang langsung membedakan portal dari template SaaS/AI generik, sekaligus tetap tegas dan cocok untuk organisasi mahasiswa politeknik teknik (PENS).
+     - **Body & UI:** `Plus Jakarta Sans` (400, 500, 600, 700) — dirancang studio tipografi Indonesia (Tokotype), sangat terbaca di layar ponsel `360px` untuk teks Bahasa Indonesia yang ramah dan padat.
+     - **Monospace (Kode Tiket, Slug, NRP):** `JetBrains Mono` (500, 600) — membuat kode tiket (`SRT-0142`), shortlink (`ebio.my.id/webinar`), dan NRP cepat dipindai serta mudah disalin.
+  2. **Skala Warna dari Logo Resmi E-BIO (`DEC-002`) & Kontras WCAG AA:**
+     - **Latar kertas hangat (`#F8F7F4`)** + permukaan kartu `#FFFFFF` dengan border terstruktur `#DCD9D0` (border kontrol input `#8C8980` agar memenuhi WCAG 1.4.11 non-text contrast `>= 3:1`).
+     - **Primary Navy (`#104A7B`, anchor gelap `#092A47`):** Rasio kontras dengan putih `9.1:1` (AAA).
+     - **Brand Gold (`#F2CA13`):** Selalu dipasangkan dengan tinta gelap `#131313` / `#092A47` (kontras `12.4:1`), tidak pernah memakai teks putih di atas kuning. Di latar terang, shade aksesibel `#6B5200` / `#A17C00` dipakai untuk teks dan aksen.
+     - **Warna semantik dari ujung pita logo:** Hijau Daun (`#61BD54` → `#1D5E15` di atas `#ECF8EA`) untuk `Selesai`/`Dikembalikan`, Merah Crimson (`#CE1F49` → `#9B1435` di atas `#FDF0F3`) untuk `Ditolak`/`Terlambat`, Navy tint untuk `Diproses`, Gold tint untuk `Menunggu`/`Peringatan`, dan Warm Slate untuk `Baru`/`Dibatalkan`. Setiap badge status selalu menyertakan ikon + label (tidak mengandalkan warna saja).
+  3. **Radius & Elevasi Terukur:** Radius dibedakan berdasarkan peran (`6px` kode tiket, `10px` tombol/input, `16px` kartu, `9999px` badge status) dan elevasi berbasis border tipis tanpa glassmorphism berlebihan maupun bayangan neon.
+
+---
+
+### DEC-011 — Eksplorasi 2 Arah Visual Landing Page & Pilihan Final
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1B (Identitas Visual)
+- **Status:** Ditetapkan
+- **Dua arah konsep yang dieksplorasi:**
+  1. **Arah A — "Meja Layanan Editorial" (Editorial Civic Utility):**
+     - _Konsep:_ Terinspirasi dari papan dan meja layanan kampus politeknik yang rapi, hangat, dan langsung fungsional. Latar kertas hangat `#F8F7F4`, grid asimetris 12-kolom dengan hero yang langsung menyematkan **pelacakan cepat kode tiket** + pintasan **pendekkan tautan**, bento layanan 4 modul dengan ritme asimetris (`7+5` lalu `5+7`) yang memajang prefix tiket monospaced (`SRT`, `DSN`, `KSL`, `INV`), penanggung jawab, dan persiapan sebelum mengisi form, serta alur 3 langkah editorial bernomor monospaced (bukan tiga kartu ikon identik).
+     - _Kelebihan:_ Sangat nyaman dibaca di layar HP `360px` saat kondisi buru-buru (termasuk di luar ruangan), menyatu alami dengan halaman form dan admin panel, dan ringan dirawat tanpa ketergantungan foto latar berat.
+  2. **Arah B — "Poster Studio Kreatif" (Dark Navy Magazine Hub):**
+     - _Konsep:_ Laman hub bernuansa biru dongker gelap penuh (`#092A47`) dengan blok kuning kontras ekstrem, tipografi display raksasa bergaya poster publikasi, dan direktori layanan full-width.
+     - _Kelebihan:_ Sangat ekspresif dan mencolok untuk materi kampanye kreatif.
+     - _Kelemahan:_ Terlalu dramatis untuk transaksi rutin (surat/inventaris), kurang nyaman dibaca lama di layar HP di luar ruangan, dan menimbulkan lompatan visual keras menuju halaman form yang terang.
+- **Keputusan Final:** Memilih **Arah A ("Meja Layanan Editorial")** dengan panel jangkar _Deep Navy `#092A47` + Gold `#F2CA13`_ agar karakter E-BIO tetap kuat tanpa mengorbankan kecepatan pindai. Nuansa ekspresif Arah B akan dimanfaatkan secara proporsional khusus untuk modul kreatif MEDFO di Tahap 5.
+
+---
+
+---
+
+### DEC-009 — Guardrail Implementasi Privasi, Retensi, Antrean Telegram & Otorisasi Server
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1B (Hasil Review Skema)
+- **Status:** Ditetapkan (wajib diterapkan pada Tahap 3, 4, 6, dan 7)
+- **Keputusan:**
+  1. **Label netral `ticket_events.actor_name` untuk peminta:** Saat `actor_type = 'requester'`, kolom `actor_name` wajib diisi label netral `"Peminta"` (bukan nama asli peminta) agar PII tidak bocor di `/lacak/[kode]` maupun tertinggal pasca-anonimisasi 6 bulan.
+  2. **Konsistensi `tickets.completed_at` & sapu bersih PII di cron retensi (Tahap 7):**
+     - `tickets.completed_at` wajib diisi pada semua status terminal (`selesai`, `ditolak`, `dibatalkan`).
+     - Cron anonimisasi 6 bulan juga menyapu seluruh field PII di dalam JSONB `tickets.payload` (ditandai eksplisit pada definisi konfigurasi form Tahap 3) serta `loans.borrower_name` dan `loans.borrower_contact`.
+     - Cleanup foto bukti inventaris (3 bulan) wajib tetap menghormati `tickets.retain_permanently = true`.
+  3. **Recovery worker Telegram stale (Tahap 4):** Worker antrean `telegram_notifications` wajib mengembalikan baris berstatus `'processing'` yang stale (> 5 menit) ke `'pending'` (selama `attempts < max_attempts`) agar crash serverless tidak membuat notifikasi macet permanen.
+  4. **Guard otorisasi eksplisit di server:** Seluruh Route Handler dan Server Action Drizzle wajib menjalankan guard otorisasi eksplisit (`requireAdmin()` / `requireSuperAdmin()` via `supabase.auth.getUser()` + verifikasi tabel `admins`), tidak hanya mengandalkan RLS PostgREST.
+
+---
+
+### DEC-010 — Design System Portal E-BIO v2 (Tipografi, Skala Warna & Token)
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1B (Identitas Visual)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Pasangan Tipografi (`next/font/google`, self-hosted):**
+     - **Heading:** `Bricolage Grotesque` (600, 700, 800) — geometris hangat berkarakter editorial yang langsung membedakan portal dari template SaaS/AI generik, sekaligus tetap tegas dan cocok untuk organisasi mahasiswa politeknik teknik (PENS).
+     - **Body & UI:** `Plus Jakarta Sans` (400, 500, 600, 700) — dirancang studio tipografi Indonesia (Tokotype), sangat terbaca di layar ponsel `360px` untuk teks Bahasa Indonesia yang ramah dan padat.
+     - **Monospace (Kode Tiket, Slug, NRP):** `JetBrains Mono` (500, 600) — membuat kode tiket (`SRT-0142`), shortlink (`ebio.my.id/webinar`), dan NRP cepat dipindai serta mudah disalin.
+  2. **Skala Warna dari Logo Resmi E-BIO (`DEC-002`) & Kontras WCAG AA:**
+     - **Latar kertas hangat (`#F8F7F4`)** + permukaan kartu `#FFFFFF` dengan border terstruktur `#DCD9D0` (border kontrol input `#8C8980` agar memenuhi WCAG 1.4.11 non-text contrast `>= 3:1`).
+     - **Primary Navy (`#104A7B`, anchor gelap `#092A47`):** Rasio kontras dengan putih `9.1:1` (AAA).
+     - **Brand Gold (`#F2CA13`):** Selalu dipasangkan dengan tinta gelap `#131313` / `#092A47` (kontras `12.4:1`), tidak pernah memakai teks putih di atas kuning. Di latar terang, shade aksesibel `#6B5200` / `#A17C00` dipakai untuk teks dan aksen.
+     - **Warna semantik dari ujung pita logo:** Hijau Daun (`#61BD54` → `#1D5E15` di atas `#ECF8EA`) untuk `Selesai`/`Dikembalikan`, Merah Crimson (`#CE1F49` → `#9B1435` di atas `#FDF0F3`) untuk `Ditolak`/`Terlambat`, Navy tint untuk `Diproses`, Gold tint untuk `Menunggu`/`Peringatan`, dan Warm Slate untuk `Baru`/`Dibatalkan`. Setiap badge status selalu menyertakan ikon + label (tidak mengandalkan warna saja).
+  3. **Radius & Elevasi Terukur:** Radius dibedakan berdasarkan peran (`6px` kode tiket, `10px` tombol/input, `16px` kartu, `9999px` badge status) dan elevasi berbasis border tipis tanpa glassmorphism berlebihan maupun bayangan neon.
+
+---
+
+### DEC-011 — Eksplorasi 2 Arah Visual Landing Page & Pilihan Final
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 1B (Identitas Visual)
+- **Status:** Ditetapkan
+- **Dua arah konsep yang dieksplorasi:**
+  1. **Arah A — "Meja Layanan Editorial" (Editorial Civic Utility):**
+     - _Konsep:_ Terinspirasi dari papan dan meja layanan kampus politeknik yang rapi, hangat, dan langsung fungsional. Latar kertas hangat `#F8F7F4`, grid asimetris 12-kolom dengan hero yang langsung menyematkan **pelacakan cepat kode tiket** + pintasan **pendekkan tautan**, bento layanan 4 modul dengan ritme asimetris (`7+5` lalu `5+7`) yang memajang prefix tiket monospaced (`SRT`, `DSN`, `KSL`, `INV`), penanggung jawab, dan persiapan sebelum mengisi form, serta alur 3 langkah editorial bernomor monospaced (bukan tiga kartu ikon identik).
+     - _Kelebihan:_ Sangat nyaman dibaca di layar HP `360px` saat kondisi buru-buru (termasuk di luar ruangan), menyatu alami dengan halaman form dan admin panel, dan ringan dirawat tanpa ketergantungan foto latar berat.
+  2. **Arah B — "Poster Studio Kreatif" (Dark Navy Magazine Hub):**
+     - _Konsep:_ Laman hub bernuansa biru dongker gelap penuh (`#092A47`) dengan blok kuning kontras ekstrem, tipografi display raksasa bergaya poster publikasi, dan direktori layanan full-width.
+     - _Kelebihan:_ Sangat ekspresif dan mencolok untuk materi kampanye kreatif.
+     - _Kelemahan:_ Terlalu dramatis untuk transaksi rutin (surat/inventaris), kurang nyaman dibaca lama di layar HP di luar ruangan, dan menimbulkan lompatan visual keras menuju halaman form yang terang.
+- **Keputusan Final:** Memilih **Arah A ("Meja Layanan Editorial")** dengan panel jangkar _Deep Navy `#092A47` + Gold `#F2CA13`_ agar karakter E-BIO tetap kuat tanpa mengorbankan kecepatan pindai. Nuansa ekspresif Arah B akan dimanfaatkan secara proporsional khusus untuk modul kreatif MEDFO di Tahap 5.
+
+---
+
+### DEC-012 — Arsitektur Modul URL Shortener (Rate Limit, Redirect 307 + `after()`, & QR E-BIO)
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 2 (Modul URL Shortener)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Rate limiter reusable berbasis Postgres (`src/lib/rate-limit.ts`):** Memakai upsert atomik `INSERT ... ON CONFLICT DO UPDATE` pada tabel `rate_limits` (`DEC-006`) berdasarkan `ip_hash` (salted SHA-256 dengan `IP_HASH_SALT`):
+     - `shortener:create`: maksimal `15` tautan / `5` menit per `ip_hash`.
+     - `shortener:check`: maksimal `60` pengecekan / `1` menit per `ip_hash`.
+       Helper yang sama akan dipakai ulang pada form SOP di Tahap 3 tanpa menambah akun layanan pihak ketiga.
+  2. **Redirect sementara 307 (`Cache-Control: no-store`) + pencatatan klik asinkron via `after()`:**
+     - Rute akar `/[slug]` (`force-dynamic`) melakukan lookup slug lowercase dan mengembalikan HTTP **307 Temporary Redirect** (bukan 301) sehingga perubahan URL tujuan, toggle nonaktif, dan tanggal kedaluwarsa langsung berlaku tanpa tertahan cache permanen browser.
+     - Pencatatan `link_clicks` (berisi `ip_hash`, `device`, `referrer` ter-normalisasi) dan increment `links.click_count` dijalankan di dalam Next.js `after()` agar tidak menahan waktu respons redirect (< 200 ms).
+  3. **Gaya & kontras QR Code E-BIO (`src/modules/shortener/qr.ts`):**
+     - Memakai modul **E-BIO Navy `#104A7B`** di atas latar putih murni `#FFFFFF` (rasio kontras `9.1:1`), error correction level **`Q` (25%)**, dan quiet zone `margin: 3`.
+     - Sengaja **tidak** memakai kuning `#F2CA13` di atas putih agar selalu cepat dipindai kamera HP pada poster cetak maupun layar redup. Tersedia unduhan **PNG 1024px** dan **SVG vektor**.
+  4. **Analitik gabungan tanpa bloat library chart:** Halaman `/admin/shortener/[id]` menggabungkan `link_daily_stats` (hasil rollup pasca-12 bulan) + `link_clicks` mentah dalam zona waktu `Asia/Jakarta` (WIB), divisualisasikan memakai grafik batang SVG ringan + opsi tabel semantik aksesibel.
+
+---
+
+## Catatan Tahap Mendatang (Diisi Bertahap)
+
+- **Tahap 3:** Arsitektur engine form berbasis konfigurasi, generator kode tiket anti-race-condition, dan penanganan batas panjang URL `wa.me`.
+- **Tahap 4:** Desain antrean coba ulang (retry queue) notifikasi Telegram dan verifikasi penekan inline button.
+- **Tahap 5:** Nuansa visual khusus modul MEDFO yang tetap satu keluarga dengan design system.
+- **Tahap 6:** Strategi transaksi anti-overbooking inventaris dan kompresi foto bukti di browser.
+- **Tahap 7:** Desain cron retensi data dan fitur ekspor CSV.
+- **Tahap 8:** Temuan audit keamanan, mobile 360px, aksesibilitas, dan anti AI-slop.
+
+---
+
+## Usulan Fitur Tambahan (Menunggu Pertimbangan)
+
+_Belum ada usulan tambahan di luar PRD. Setiap usulan baru akan dicatat di sini beserta alasan dan estimasi biaya kompleksitasnya sebelum dikerjakan._

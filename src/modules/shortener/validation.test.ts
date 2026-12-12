@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import {
+  generateReadableSlug,
+  normalizeSlug,
+  resolveRedirectDecision,
+  SLUG_PATTERN,
+  validateExpiresAt,
+  validateSlug,
+  validateTargetUrl,
+} from "./validation";
+
+describe("shortener slug validation & normalization", () => {
+  it("normalizes uppercase and whitespace to lowercase", () => {
+    expect(normalizeSlug("  Webinar-PENS-2026  ")).toBe("webinar-pens-2026");
+    const result = validateSlug("  Oprec-EBIO-2026 ");
+    expect(result).toEqual({ valid: true, slug: "oprec-ebio-2026" });
+  });
+
+  it("accepts valid alphanumeric and hyphenated slugs", () => {
+    expect(validateSlug("ab").valid).toBe(true);
+    expect(validateSlug("daftar-seminar-2026").valid).toBe(true);
+    expect(validateSlug("qr99").valid).toBe(true);
+  });
+
+  it("rejects empty, too short, too long, and malformed slugs", () => {
+    expect(validateSlug("").valid).toBe(false);
+    expect(validateSlug("a")).toMatchObject({ valid: false, code: "TOO_SHORT" });
+    expect(validateSlug("a".repeat(65))).toMatchObject({ valid: false, code: "TOO_LONG" });
+    expect(validateSlug("webinar nasional")).toMatchObject({
+      valid: false,
+      code: "INVALID_FORMAT",
+    });
+    expect(validateSlug("webinar_2026")).toMatchObject({ valid: false, code: "INVALID_FORMAT" });
+    expect(validateSlug("-leading")).toMatchObject({ valid: false, code: "INVALID_FORMAT" });
+    expect(validateSlug("trailing-")).toMatchObject({ valid: false, code: "INVALID_FORMAT" });
+    expect(validateSlug("double--hyphen")).toMatchObject({ valid: false, code: "INVALID_FORMAT" });
+  });
+
+  it("rejects both system reserved slugs and admin dynamic reserved slugs (case-insensitive)", () => {
+    expect(validateSlug("admin")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("ADMIN")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("pendekkan")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("lacak")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("api")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("kabinet-khusus", ["kabinet-khusus"])).toMatchObject({
+      valid: false,
+      code: "RESERVED",
+    });
+  });
+
+  it("generates readable random slugs without ambiguous characters (0/o/1/l/i)", () => {
+    for (let i = 0; i < 40; i++) {
+      const slug = generateReadableSlug(6);
+      expect(slug).toHaveLength(6);
+      expect(SLUG_PATTERN.test(slug)).toBe(true);
+      expect(slug).not.toMatch(/[0o1li]/);
+    }
+  });
+});
+
+describe("shortener target URL validation", () => {
+  const options = {
+    blockedDomains: ["bit.ly", "grabify.link"],
+    ownHosts: ["ebio.my.id", "localhost"],
+  };
+
+  it("accepts valid http and https URLs", () => {
+    const httpsRes = validateTargetUrl("https://pens.ac.id/beasiswa?ref=ebio", options);
+    expect(httpsRes.valid).toBe(true);
+
+    const httpRes = validateTargetUrl("http://example.org/doc", options);
+    expect(httpRes.valid).toBe(true);
+  });
+
+  it("rejects non-http(s) schemes", () => {
+    expect(validateTargetUrl("javascript:alert(1)", options)).toMatchObject({
+      valid: false,
+      code: "INVALID_SCHEME",
+    });
+    expect(validateTargetUrl("data:text/html,<h1>x</h1>", options)).toMatchObject({
+      valid: false,
+      code: "INVALID_SCHEME",
+    });
+    expect(validateTargetUrl("ftp://files.example.org/a.zip", options)).toMatchObject({
+      valid: false,
+      code: "INVALID_SCHEME",
+    });
+  });
+
+  it("rejects blocked domains and their subdomains", () => {
+    expect(validateTargetUrl("https://bit.ly/abc123", options)).toMatchObject({
+      valid: false,
+      code: "BLOCKED_DOMAIN",
+    });
+    expect(validateTargetUrl("https://sub.GRABIFY.link/track", options)).toMatchObject({
+      valid: false,
+      code: "BLOCKED_DOMAIN",
+    });
+  });
+
+  it("rejects redirect loops back to own portal host", () => {
+    expect(validateTargetUrl("https://ebio.my.id/webinar", options)).toMatchObject({
+      valid: false,
+      code: "REDIRECT_LOOP",
+    });
+    expect(validateTargetUrl("https://www.ebio.my.id/pendekkan", options)).toMatchObject({
+      valid: false,
+      code: "REDIRECT_LOOP",
+    });
+    expect(validateTargetUrl("http://localhost:3000/test", options)).toMatchObject({
+      valid: false,
+      code: "REDIRECT_LOOP",
+    });
+  });
+
+  it("rejects empty or malformed URLs", () => {
+    expect(validateTargetUrl("", options)).toMatchObject({ valid: false, code: "EMPTY" });
+    expect(validateTargetUrl("not-a-url", options)).toMatchObject({
+      valid: false,
+      code: "INVALID_URL",
+    });
+  });
+});
+
+describe("expiration date validation", () => {
+  const now = new Date("2026-12-12T10:00:00.000Z");
+
+  it("allows empty expiration for permanent links", () => {
+    expect(validateExpiresAt(null, now)).toEqual({ valid: true, date: null });
+    expect(validateExpiresAt("", now)).toEqual({ valid: true, date: null });
+  });
+
+  it("accepts future dates and rejects past dates", () => {
+    const future = validateExpiresAt("2026-12-20", now);
+    expect(future.valid).toBe(true);
+
+    const past = validateExpiresAt("2026-12-10", now);
+    expect(past.valid).toBe(false);
+
+    const exactNow = validateExpiresAt("2026-12-12T10:00:00.000Z", now);
+    expect(exactNow.valid).toBe(false);
+  });
+});
+
+describe("redirect decision logic", () => {
+  const now = new Date("2026-12-12T10:00:00.000Z");
+
+  const baseLink = {
+    id: 1,
+    slug: "webinar-2026",
+    targetUrl: "https://pens.ac.id/webinar",
+    active: true,
+    expiresAt: null as Date | null,
+  };
+
+  it("redirects active links without expiration or with future expiration", () => {
+    expect(resolveRedirectDecision(baseLink, now)).toMatchObject({
+      status: "redirect",
+      targetUrl: "https://pens.ac.id/webinar",
+    });
+
+    const withFutureExpiry = { ...baseLink, expiresAt: new Date("2026-12-25T16:59:59.000Z") };
+    expect(resolveRedirectDecision(withFutureExpiry, now)).toMatchObject({
+      status: "redirect",
+      targetUrl: "https://pens.ac.id/webinar",
+    });
+  });
+
+  it("returns inactive status when link is deactivated", () => {
+    expect(resolveRedirectDecision({ ...baseLink, active: false }, now)).toMatchObject({
+      status: "inactive",
+    });
+  });
+
+  it("returns expired status when link is past expiresAt", () => {
+    const expired = { ...baseLink, expiresAt: new Date("2026-12-12T09:59:59.000Z") };
+    expect(resolveRedirectDecision(expired, now)).toMatchObject({
+      status: "expired",
+    });
+  });
+
+  it("returns not_found when link does not exist", () => {
+    expect(resolveRedirectDecision(null, now)).toEqual({ status: "not_found" });
+  });
+});

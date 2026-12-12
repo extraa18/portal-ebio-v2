@@ -18,7 +18,15 @@ async function verifyDb() {
   }
 
   // 1. Verify Drizzle through Transaction Pooler (port 6543, prepare: false)
-  const pooled = postgres(databaseUrl, { prepare: false, max: 5, connect_timeout: 15 });
+  const pooled = postgres(databaseUrl, {
+    prepare: false,
+    max_pipeline: 1,
+    scheduler: false,
+    fetch_types: false,
+    max: 5,
+    connect_timeout: 15,
+    query_timeout: 15,
+  });
   const db = drizzle(pooled);
   const [counterRows, settingRows, adminRows] = await Promise.all([
     db.select().from(ticketCounters),

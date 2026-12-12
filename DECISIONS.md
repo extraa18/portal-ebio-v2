@@ -396,6 +396,19 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-020 — Nonaktifkan Query Pipelining `postgres@4.x` (`max_pipeline: 1`, `scheduler: false`) untuk Supabase Supavisor
+
+- **Tanggal:** 2026-12-13
+- **Tahap:** Perbaikan Kritis Produksi (Stabilisasi Pooler Supabase)
+- **Status:** Ditetapkan
+- **Akar Masalah Terukur:**
+  - Driver `postgres@4.3.0` secara bawaan mengaktifkan fitur baru `max_pipeline: 100` dan `scheduler: true`. Ketika beberapa query paralel berjalan bersamaan lewat **Supabase Supavisor Transaction Pooler (`port 6543`)** (seperti 5 query paralel di Dashboard Admin `/admin` atau beberapa request berbarengan pada warm Serverless isolate), Supavisor mengalami _deadlock_ pada koneksi yang di-pipeline — menyebabkan query macet permanen (> 45 detik) dan meracuni pool hingga `/api/health` sempat mengembalikan `503` serta login/data Admin gagal dimuat.
+- **Keputusan Perbaikan (`src/db/index.ts`, `src/db/verify-db.ts`):**
+  - Menetapkan `max_pipeline: 1`, `scheduler: false`, `fetch_types: false`, `query_timeout: 15`, `idle_timeout: 10`, dan `max_lifetime: 300` pada seluruh koneksi Transaction Pooler (`prepare: false`).
+  - Terverifikasi lewat uji stres 50 query Drizzle paralel (4 dashboard serentak + 25 lookup admin) dengan 0 hang, 0 deadlock, dan seluruh tipe data/enum/JSONB terbaca utuh.
+
+---
+
 ## Ringkasan Status Seluruh Tahap
 
 - **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**

@@ -4,7 +4,7 @@ import { getDb } from "@/db";
 import { SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
 import { admins, links, loans, ticketEvents, tickets, type AdminRow } from "@/db/schema";
 import { invalidateAdminWhitelistCache } from "@/lib/auth/admin";
-import { getSettingValue, setSettingValue } from "@/lib/settings";
+import { getSettingValue, setSettingValuesBatch } from "@/lib/settings";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import type { FormOptionItem } from "@/modules/forms/types";
 import { getTodayWibDateString } from "@/modules/forms/validators";
@@ -639,13 +639,17 @@ const optionItemSchema = z.object({
 });
 
 const cpEntrySchema = z.object({
-  name: z.string().trim().min(1).max(80),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Nama tampilan CP tidak boleh kosong.")
+    .max(80, "Nama tampilan CP maksimal 80 karakter."),
   whatsapp: z
     .string()
     .trim()
     .refine(
-      (v) => v === "" || /^[0-9+\-\s()]{8,20}$/.test(v),
-      "Format nomor WhatsApp CP tidak valid.",
+      (v) => v === "" || /^[0-9+\-\s()]{8,24}$/.test(v),
+      "Format nomor WhatsApp CP tidak valid (gunakan angka 08... atau 628..., minimal 8 digit).",
     ),
   label: z.string().trim().min(1).max(80),
 });
@@ -770,11 +774,14 @@ export async function saveAllEditableSettings(
     blocked_domains: cleanedBlocked,
   };
 
-  await Promise.all(
-    (Object.entries(finalSettings) as Array<[string, unknown]>).map(([key, value]) =>
-      setSettingValue({ key, value, updatedByAdminId: adminId }),
-    ),
-  );
+  // Single atomic SQL batch upsert (avoids 11 parallel PgBouncer writes that stalled/timed out)
+  await setSettingValuesBatch({
+    entries: (Object.entries(finalSettings) as Array<[string, unknown]>).map(([key, value]) => ({
+      key,
+      value,
+    })),
+    updatedByAdminId: adminId,
+  });
 
   return finalSettings;
 }

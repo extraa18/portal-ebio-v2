@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
@@ -65,6 +66,7 @@ export function SettingsManager({
   currentAdminId,
   isSuperAdmin,
 }: SettingsManagerProps) {
+  const router = useRouter();
   const [tab, setTab] = useState<SettingsTab>("options");
   const [settings, setSettings] = useState<EditablePortalSettings>(initialSettings);
   const [admins, setAdmins] = useState<AdminAccountView[]>(initialAdmins);
@@ -132,13 +134,16 @@ export function SettingsManager({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
         message?: string;
         settings?: EditablePortalSettings;
-      };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menyimpan pengaturan." });
+      } | null;
+      if (!res.ok || !data?.ok) {
+        setFeedback({
+          kind: "error",
+          text: data?.message ?? `Gagal menyimpan pengaturan (HTTP ${res.status}).`,
+        });
         return;
       }
       if (data.settings) setSettings(data.settings);
@@ -146,6 +151,7 @@ export function SettingsManager({
         kind: "ok",
         text: data.message ?? "Pengaturan portal tersimpan.",
       });
+      router.refresh();
     } catch {
       setFeedback({ kind: "error", text: "Koneksi gagal saat menyimpan pengaturan." });
     } finally {
@@ -294,7 +300,10 @@ export function SettingsManager({
             <button
               key={item.key}
               type="button"
-              onClick={() => setTab(item.key)}
+              onClick={() => {
+                setTab(item.key);
+                setFeedback(null);
+              }}
               className={cn(
                 "flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
                 active ? "bg-navy-900 text-white" : "text-foreground hover:bg-surface-subtle",
@@ -392,7 +401,19 @@ export function SettingsManager({
             })}
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {feedback ? (
+              <span
+                className={cn(
+                  "text-xs font-semibold",
+                  feedback.kind === "error"
+                    ? "text-destructive"
+                    : "text-[var(--status-success-fg)]",
+                )}
+              >
+                {feedback.text}
+              </span>
+            ) : null}
             <Button
               type="button"
               variant="default"
@@ -442,7 +463,10 @@ export function SettingsManager({
                             ...prev,
                             service_contacts: {
                               ...prev.service_contacts,
-                              [svc.key]: { ...cp, name: e.target.value },
+                              [svc.key]: {
+                                ...prev.service_contacts[svc.key],
+                                name: e.target.value,
+                              },
                             },
                           }))
                         }
@@ -463,7 +487,10 @@ export function SettingsManager({
                             ...prev,
                             service_contacts: {
                               ...prev.service_contacts,
-                              [svc.key]: { ...cp, whatsapp: e.target.value },
+                              [svc.key]: {
+                                ...prev.service_contacts[svc.key],
+                                whatsapp: e.target.value,
+                              },
                             },
                           }))
                         }
@@ -548,7 +575,19 @@ export function SettingsManager({
             </CardContent>
           </Card>
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {feedback ? (
+              <span
+                className={cn(
+                  "text-xs font-semibold",
+                  feedback.kind === "error"
+                    ? "text-destructive"
+                    : "text-[var(--status-success-fg)]",
+                )}
+              >
+                {feedback.text}
+              </span>
+            ) : null}
             <Button
               type="button"
               variant="default"
@@ -1048,20 +1087,34 @@ export function SettingsManager({
                   <span />
                 )}
 
-                <Button
-                  type="button"
-                  variant="default"
-                  size="lg"
-                  disabled={!isSuperAdmin || busyKey === "save-settings"}
-                  onClick={handleSaveSettings}
-                >
-                  {busyKey === "save-settings" ? (
-                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Save className="size-4" aria-hidden="true" />
-                  )}
-                  <span>Simpan Pengaturan Retensi &amp; Shortener</span>
-                </Button>
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  {feedback ? (
+                    <span
+                      className={cn(
+                        "text-xs font-semibold",
+                        feedback.kind === "error"
+                          ? "text-destructive"
+                          : "text-[var(--status-success-fg)]",
+                      )}
+                    >
+                      {feedback.text}
+                    </span>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="lg"
+                    disabled={!isSuperAdmin || busyKey === "save-settings"}
+                    onClick={handleSaveSettings}
+                  >
+                    {busyKey === "save-settings" ? (
+                      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Save className="size-4" aria-hidden="true" />
+                    )}
+                    <span>Simpan Pengaturan Retensi &amp; Shortener</span>
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </Card>

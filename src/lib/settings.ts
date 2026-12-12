@@ -64,6 +64,7 @@ export function invalidateSettingsCache(): void {
   try {
     revalidateTag(SETTINGS_CACHE_TAG, { expire: 0 });
     revalidatePath("/sop", "layout");
+    revalidatePath("/admin/pengaturan");
   } catch {
     // Safe no-op when invoked outside Next.js request context (e.g., CLI seed scripts)
   }
@@ -96,6 +97,42 @@ export async function setSettingValue(params: {
       set: {
         value: params.value,
         updatedBy: params.updatedByAdminId ?? null,
+        updatedAt: sql`now()`,
+      },
+    });
+
+  invalidateSettingsCache();
+}
+
+/**
+ * Atomically upserts multiple configuration entries into `public.settings` in a single SQL
+ * statement (prevents PgBouncer pool contention from parallel writes) and invalidates cache once.
+ */
+export async function setSettingValuesBatch(params: {
+  entries: Array<{ key: string; value: unknown; description?: string }>;
+  updatedByAdminId?: number | null;
+}): Promise<void> {
+  if (params.entries.length === 0) return;
+
+  const db = getDb();
+  const rows = params.entries.map((entry) => {
+    const defaultMeta = DEFAULT_SETTINGS.find((item) => item.key === entry.key);
+    return {
+      key: entry.key,
+      value: entry.value,
+      description: entry.description ?? defaultMeta?.description ?? null,
+      updatedBy: params.updatedByAdminId ?? null,
+    };
+  });
+
+  await db
+    .insert(settings)
+    .values(rows)
+    .onConflictDoUpdate({
+      target: settings.key,
+      set: {
+        value: sql`excluded.value`,
+        updatedBy: sql`excluded.updated_by`,
         updatedAt: sql`now()`,
       },
     });

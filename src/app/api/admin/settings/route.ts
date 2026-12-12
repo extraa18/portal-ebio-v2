@@ -60,10 +60,21 @@ export async function PUT(request: NextRequest) {
     );
   }
 
-  const saved = await saveAllEditableSettings(parsed.data, adminId);
-  return NextResponse.json({
-    ok: true,
-    settings: saved,
-    message: "Seluruh pengaturan portal berhasil disimpan dan langsung berlaku.",
-  });
+  try {
+    const saved = await saveAllEditableSettings(parsed.data, adminId);
+    return NextResponse.json({
+      ok: true,
+      settings: saved,
+      message: "Seluruh pengaturan portal berhasil disimpan dan langsung berlaku.",
+    });
+  } catch (err) {
+    console.error("[PUT /api/admin/settings] Failed to save settings:", err);
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Gagal menyimpan pengaturan ke database. Coba ulangi beberapa saat lagi.",
+      },
+      { status: 500 },
+    );
+  }
 }

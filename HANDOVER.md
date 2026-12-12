@@ -1,138 +1,218 @@
-# HANDOVER.md — Panduan Serah Terima Portal E-BIO v2
+# HANDOVER.md — Panduan Serah Terima Portal E-BIO PENS
 
-> **Status dokumen:** Tahap 7 selesai (seluruh fitur operasional & Admin Panel lengkap — Ringkasan KPI, Manajemen Tiket, Inventaris, Shortener, Bot Telegram, Rekap & Ekspor CSV, Pengaturan Tanpa Coding, serta Cron Retensi Data — sudah aktif). Tahap 8 akan menyelesaikan audit final & polish serah terima.
+> **Status dokumen:** Final (Tahap 8 selesai — seluruh fitur, audit keamanan, optimasi performa, dan uji 360px/desktop telah diverifikasi dan siap dipakai penuh oleh kepengurusan E-BIO PENS).
 
-Panduan ini ditulis untuk **pengurus non-teknis** (Kadep MEDFO, Sekretaris, PJ Inventaris, dan BPH E-BIO PENS) agar dapat menjalankan, memperbarui, dan merawat Portal E-BIO v2 tanpa perlu menyentuh kode program.
+Panduan ini ditulis khusus untuk **pengurus non-teknis** (Kadep MEDFO, Sekretaris, PJ Inventaris, dan BPH E-BIO PENS) agar dapat mengoperasikan, memperbarui isi portal, mengganti domain, hingga melakukan serah terima ke kabinet berikutnya **tanpa perlu menyentuh kode program**.
 
 ---
 
-## 1. Ringkasan Portal
+## 1. Peta Layanan Portal E-BIO
 
-Portal E-BIO v2 menyatukan seluruh layanan digital E-BIO PENS di satu alamat (menggantikan `ebio.rf.gd` dan `sopebio.rf.gd`):
+Portal E-BIO menyatukan layanan pemendek tautan dan seluruh layanan SOP E-BIO PENS di satu alamat:
 
-- **Pemendek Tautan (Shortener):** Membuat tautan pendek + QR code siap unduh untuk publikasi.
-- **Permintaan Surat (Sekre):** Pengajuan surat resmi dengan kode tiket (`SRT-...`).
-- **Request & Konsul Desain (MEDFO):** Pengajuan desain (`DSN-...`) dan konsultasi konsep (`KSL-...`).
-- **Inventaris E-BIO:** Katalog barang, peminjaman, pengembalian dengan foto bukti (`INV-...`).
-- **Pelacakan Tiket Publik:** Peminta bisa mengecek progres tiket tanpa login lewat `/lacak/[KODE]`.
-- **Admin Panel:** Pengaturan konten operasional tanpa coding (login pakai akun Google yang terdaftar).
+| Halaman                  | Alamat (Path)     | Siapa yang Memakai  | Fungsi Utama                                                                        |
+| ------------------------ | ----------------- | ------------------- | ----------------------------------------------------------------------------------- |
+| **Beranda Hub**          | `/`               | Umum / Panitia      | Pintu masuk seluruh layanan + kotak **Lacak Tiket** cepat                           |
+| **Pemendek Tautan**      | `/pendekkan`      | Umum / Panitia      | Buat shortlink langsung di akar domain + QR Code PNG/SVG                            |
+| **Permintaan Surat**     | `/sop/surat`      | Pengurus / Panitia  | Ajukan surat ke Sekretaris (kode `SRT-...`)                                         |
+| **Request Desain**       | `/sop/desain`     | Pengurus / Panitia  | Ajukan brief desain ke MEDFO (kode `DSN-...`)                                       |
+| **Konsul Desain**        | `/sop/konsul`     | Pengurus / Panitia  | Jadwalkan konsultasi konsep/draft desain MEDFO (kode `KSL-...`)                     |
+| **Inventaris E-BIO**     | `/sop/inventaris` | Pengurus / Panitia  | Cek stok per tanggal, pinjam barang, unggah foto pengembalian (`INV-...`)           |
+| **Pelacakan Publik**     | `/lacak/[KODE]`   | Umum / Panitia      | Cek progres tiket tanpa login (tanpa membocorkan nama/NRP/WA)                       |
+| **Kebijakan Privasi**    | `/privasi`        | Umum / Google OAuth | Penjelasan privasi data, Google Sign-In admin, dan retensi otomatis                 |
+| **Admin Panel**          | `/admin`          | Khusus Pengurus     | Dashboard KPI, kelola tiket, inventaris, shortener, Telegram, rekap CSV, pengaturan |
+| **Cek Kesehatan Server** | `/api/health`     | Pengurus / Pantauan | Cek cepat apakah server portal & database Supabase sedang sehat                     |
 
 ---
 
 ## 2. Daftar Akun Organisasi & Kepemilikan
 
-> **Penting:** Semua akun wajib didaftarkan menggunakan **email resmi organisasi E-BIO**, bukan email pribadi pengurus. Jangan menuliskan password atau kunci rahasia di dokumen ini.
+> **Aturan emas serah terima:** Semua akun di bawah wajib terdaftar menggunakan **email resmi organisasi E-BIO**, bukan email pribadi pengurus. Jangan pernah menuliskan kata sandi, token bot, atau API key asli di file ini maupun di grup chat umum.
 
-| Layanan                         | Fungsi                                  | Email Akun Organisasi                              | Pemegang Akses Saat Ini | Catatan / Jatuh Tempo                                   |
-| ------------------------------- | --------------------------------------- | -------------------------------------------------- | ----------------------- | ------------------------------------------------------- |
-| **Domain (`ebio.my.id`)**       | Alamat utama situs & shortlink          | _(isi saat pembelian domain)_                      | _(isi nama & jabatan)_  | Aktifkan auto-renew; catat tanggal jatuh tempo di sini  |
-| **GitHub**                      | Penyimpanan kode sumber                 | `github.com/extraa18/portal-ebio-v2` _(sementara)_ | _(isi nama & jabatan)_  | Transfer ke akun/org resmi E-BIO saat serah terima      |
-| **Vercel**                      | Hosting website (deployment otomatis)   | _(isi akun org)_                                   | _(isi nama & jabatan)_  | Terhubung ke repo GitHub & domain                       |
-| **Supabase**                    | Database, login admin, penyimpanan foto | _(isi akun org)_                                   | _(isi nama & jabatan)_  | Project produksi Portal E-BIO v2                        |
-| **Google Cloud Console**        | Login Google untuk Admin Panel          | _(isi akun org)_                                   | _(isi nama & jabatan)_  | OAuth Client untuk Supabase Auth                        |
-| **Telegram Bot (`@BotFather`)** | Pengirim notifikasi tiket ke grup CP    | _(isi pemilik bot)_                                | _(isi nama & jabatan)_  | Pastikan transfer ownership bot saat pergantian kabinet |
-
----
-
-## 3. Pengelolaan Harian (Tanpa Coding)
-
-Semua pengaturan harian pengurus dapat dilakukan langsung dari **Admin Panel** tanpa menyentuh kode:
-
-1. **Cara masuk ke Admin Panel:**
-   - Buka alamat `/admin` (atau klik tombol **Admin** di pojok kanan atas portal).
-   - Klik **Masuk dengan Akun Google** lalu pilih email Google yang sudah terdaftar di whitelist pengurus.
-   - Jika muncul halaman **Akun belum terdaftar sebagai pengurus**, hubungi Kadep MEDFO / Admin aktif untuk menambahkan email Anda ke daftar admin, lalu klik **Coba Akun Google Lain**.
-   - Setelah selesai bekerja di perangkat bersama, selalu klik tombol **Keluar** di pojok kanan atas Admin Panel.
-2. **Cara menambah atau menghapus Admin baru saat ganti kepengurusan:**
-   - Buka **Admin Panel → Pengaturan** (`/admin/pengaturan`) lalu pilih tab **Whitelist Admin** _(khusus akun berstatus Admin Penuh)_.
-   - Masukkan email Google pengurus baru, nama tampilan, dan pilih peran (**Admin Penuh** untuk pengurus inti/Kadep MEDFO yang boleh mengubah pengaturan, atau **Operator / CP** untuk staf yang menangani tiket). Klik **Tambah**.
-   - Untuk pengurus periode sebelumnya yang sudah demisioner, klik **Nonaktifkan** atau **Hapus** lalu konfirmasi. _(Sistem mencegah Anda menghapus akun sendiri agar tidak terkunci keluar.)_
-3. **Cara mengubah daftar Departemen, Jenis Surat, Jenis Desain & Platform Publikasi:**
-   - Buka **Admin Panel → Pengaturan** → tab **Pilihan Form**.
-   - Ketik nama pilihan baru lalu klik **Tambah**, atau klik **Nonaktifkan / Hapus** pada pilihan lama, kemudian klik **Simpan Semua Pilihan Form**. Perubahan langsung tampil di formulir publik tanpa perlu deploy ulang.
-4. **Cara mengganti nomor WhatsApp CP & kalimat salam tiap layanan:**
-   - Buka **Admin Panel → Pengaturan** → tab **Kontak CP**.
-   - Perbarui **Nama Tampilan CP**, **Nomor WhatsApp CP** (format `628...` atau `08...`), dan **Kalimat Pembuka Pesan** untuk Sekretaris, Request Desain, Konsul Desain, Inventaris, maupun Admin Support, lalu klik **Simpan Kontak & Pesan**.
-5. **Cara memperbarui katalog barang Inventaris & memantau pinjaman:**
-   - Buka **Admin Panel → Inventaris** (`/admin/inventaris`).
-   - Di tab **Katalog Barang**, klik **Tambah Barang** untuk memasukkan perlengkapan baru (nama, kategori, stok, lokasi rak/box, kondisi, dan foto opsional) atau klik **Edit / Hapus / Nonaktifkan** pada barang yang ada. _(Barang yang sudah pernah dipinjam tidak dapat dihapus permanen agar riwayat tetap utuh — cukup klik **Nonaktifkan**.)_
-   - Di tab **Peminjaman & Bukti**, pantau daftar barang yang sedang dipinjam atau **Terlambat**, klik **Lihat Foto Bukti** untuk memeriksa foto pengembalian privat, atau klik **Tandai Dikembalikan / Batalkan** bila diperlukan.
-   - Di tab **Kebijakan Pinjam**, aktifkan/matikan saklar **Peminjaman butuh persetujuan** dan atur batas maksimal hari pinjam tanpa menyentuh kode.
-6. **Cara mengatur masa simpan data (retensi), menahan arsip tiket penting, & unduh rekap LPJ:**
-   - Buka **Admin Panel → Pengaturan** → tab **Shortener & Retensi** untuk mengubah angka hari pembersihan otomatis (tiket lama, anonimisasi kontak, hapus foto bukti, ringkas klik shortlink), menambah **Slug Dicadangkan**, atau memblokir domain spam.
-   - Untuk melindungi tiket tertentu agar tidak pernah dihapus/dianonimkan (misalnya arsip surat resmi), buka **Admin Panel → Tiket** → klik tiketnya → centang **Tahan Data**.
-   - Untuk laporan bulanan & LPJ, buka **Admin Panel → Rekap & CSV** (`/admin/rekap`) lalu klik **Unduh Rekap Tiket (CSV)** atau **Unduh Rekap Inventaris (CSV)**.
+| Layanan                         | Fungsi                                             | Email / Akun Organisasi                                                   | Pemegang Akses Saat Ini | Jatuh Tempo / Catatan Penting                                   |
+| ------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------- |
+| **Email Utama E-BIO**           | Induk seluruh akun layanan                         | _(isi email org E-BIO)_                                                   | _(isi nama & jabatan)_  | Aktifkan 2FA & simpan kode pemulihan di arsip BPH               |
+| **Domain Custom** _(opsional)_  | Alamat utama situs & shortlink (mis. `ebio.my.id`) | _(isi akun registrar)_                                                    | _(isi nama & jabatan)_  | Catat tanggal jatuh tempo; nyalakan _auto-renew_                |
+| **GitHub**                      | Penyimpanan kode sumber portal                     | `github.com/extraa18/portal-ebio-v2` _(pindahkan ke org E-BIO saat siap)_ | _(isi nama & jabatan)_  | Setiap `push` ke branch `main` otomatis tayang di Vercel        |
+| **Vercel**                      | Hosting website & cron harian                      | _(isi akun Vercel org)_                                                   | _(isi nama & jabatan)_  | Region server `bom1` (Mumbai), selaras dengan Supabase          |
+| **Supabase**                    | Database, login Google, penyimpanan foto           | _(isi akun Supabase org)_                                                 | _(isi nama & jabatan)_  | Project produksi Portal E-BIO (`ap-south-1` Mumbai)             |
+| **Google Cloud Console**        | Layanan tombol "Masuk dengan Google"               | _(isi akun Google org)_                                                   | _(isi nama & jabatan)_  | Pastikan **Audience** berstatus **In production**               |
+| **Telegram Bot (`@BotFather`)** | Pengirim notifikasi tiket & tombol Ambil/Selesai   | _(isi akun Telegram pemilik bot)_                                         | _(isi nama & jabatan)_  | Wajib **Transfer Ownership** di `@BotFather` saat ganti kabinet |
 
 ---
 
-## 4. Pengaturan Bot & Grup Telegram
+## 3. Pengelolaan Sehari-hari (100% Tanpa Coding)
 
-Telegram bersifat **opsional per layanan** (bisa dinyalakan atau dimatikan kapan saja dari `/admin/telegram`). Jika sedang dimatikan, portal tetap berjalan normal lewat tombol WhatsApp dan Admin Panel.
+### 3.1 Masuk & Keluar dari Admin Panel
 
-### 4.1 Membuat Bot Baru di `@BotFather` (Sekali Saja per Organisasi)
+1. Buka `/admin` (atau klik tombol **Admin** di pojok kanan atas portal).
+2. Klik **Masuk dengan Akun Google**, lalu pilih email Google kamu yang sudah didaftarkan oleh pengurus inti.
+3. Jika muncul layar **"Akun belum terdaftar sebagai pengurus"**, berarti email tersebut belum ada di daftar _Whitelist Admin_ — minta Kadep MEDFO / Admin Penuh menambahkannya terlebih dahulu.
+4. Jika menggunakan laptop bersama/sekretariat, selalu klik **Keluar** di pojok kanan atas setelah selesai bekerja.
 
-1. Buka aplikasi Telegram, cari **`@BotFather`** _(pastikan ada centang biru resmi Telegram)_.
-2. Ketuk **Start**, lalu kirim perintah `/newbot`.
-3. Masukkan **Nama Tampilan Bot** (bebas pakai spasi), contoh: `Portal E-BIO PENS`.
-4. Masukkan **Username Bot** _(tanpa spasi, wajib diakhiri `bot`)_, contoh: `ebio_pens_bot`.
-5. Salin **HTTP API Token** yang diberikan `@BotFather` _(rahasia, jangan dibagikan ke grup publik)_.
-   - **Saat serah terima kabinet:** Di `@BotFather`, kirim `/mybots` → pilih bot → **Transfer Ownership** ke akun Telegram pengurus inti periode baru.
+### 3.2 Menambah atau Menghapus Pengurus (Whitelist Admin)
 
-### 4.2 Menyiapkan Grup Telegram CP dengan Topics
+1. Login sebagai **Admin Penuh**, buka **Admin Panel → Pengaturan** (`/admin/pengaturan`), lalu klik tab **Whitelist Admin**.
+2. Isi **Email Google pengurus baru**, **Nama Pengurus**, dan pilih peran:
+   - **Admin Penuh:** Cocok untuk BPH / Kadep MEDFO — bisa mengubah pengaturan portal, kontak CP, dan daftar pengurus.
+   - **Operator / CP:** Cocok untuk Sekretaris, staf MEDFO, atau PJ Inventaris — bisa mengelola tiket, inventaris, shortener, dan rekap, tanpa risiko mengubah pengaturan inti secara tidak sengaja.
+3. Klik **Tambah**. Begitu muncul di daftar, pengurus baru dapat langsung login tanpa menunggu atau restart server.
+4. Saat pergantian periode, klik **Nonaktifkan** atau **Hapus** pada email pengurus lama. _(Sistem mencegah kamu menghapus akunmu sendiri agar tidak terkunci keluar.)_
 
-1. Buat 1 grup Telegram khusus CP Portal E-BIO (atau pakai grup CP yang sudah ada).
-2. Buka profil grup → **Edit** → aktifkan saklar **Topics / Topik** → **Simpan**.
-3. Tambahkan bot (`@username_bot`) ke dalam grup, lalu buka **Administrators / Admin** → jadikan bot sebagai **Admin grup** _(izin default sudah cukup untuk mengirim & mengedit pesan di setiap topik)_.
-4. Buat 4 topik di dalam grup: `Permintaan Surat`, `Request Desain`, `Konsul Desain`, dan `Inventaris`.
+### 3.3 Mengubah Pilihan Form (Departemen, Jenis Surat, Jenis Desain, Platform)
 
-### 4.3 Menghubungkan Bot ke Portal (1 Klik lewat Admin Panel)
+1. Buka **Admin Panel → Pengaturan** → tab **Pilihan Form**.
+2. Ketik nama pilihan baru lalu klik **Tambah**, atau klik **Nonaktifkan / Hapus** untuk menyembunyikan pilihan lama.
+3. Klik **Simpan Semua Pilihan Form**. Perubahan langsung tampil di formulir publik dalam hitungan detik.
 
-1. Masukkan 2 variabel lingkungan di dashboard **Vercel → Settings → Environment Variables** (dan `.env.local` bila menjalankan lokal):
-   - `TELEGRAM_BOT_TOKEN` = token dari `@BotFather`
-   - `TELEGRAM_WEBHOOK_SECRET` = kata sandi acak 32 karakter (hanya dipakai server)
-   - Lakukan **Redeploy** sekali di Vercel agar variabel baru terbaca.
-2. Login ke **Admin Panel** di alamat produksi (`https://portal-ebio-v2.vercel.app/admin/telegram`).
-3. Klik **Cek Koneksi Bot** untuk memastikan token benar, lalu klik **Pasang Webhook Otomatis** _(Telegram mewajibkan URL HTTPS produksi, bukan localhost)_.
-4. Masuk ke masing-masing topik di grup Telegram lalu ketik perintah `/id`. Bot akan membalas angka **Chat ID** (contoh `-1002345678901`) dan **Thread ID** (contoh `4`).
+### 3.4 Mengganti Nomor WhatsApp CP & Kalimat Pembuka Pesan
+
+1. Buka **Admin Panel → Pengaturan** → tab **Kontak CP**.
+2. Ubah **Nama Tampilan CP**, **Nomor WhatsApp CP** (format `0812...` atau `62812...` keduanya otomatis dirapikan sistem), dan **Kalimat Pembuka Pesan** untuk masing-masing layanan (Surat, Request Desain, Konsul Desain, Inventaris, serta Admin Support).
+3. Klik **Simpan Kontak & Pesan** dan pastikan muncul tulisan hijau konfirmasi tepat di samping tombol simpan.
+
+### 3.5 Menangani Tiket Masuk, Catatan Publik, & Tombol "Tahan Data"
+
+1. Buka **Admin Panel → Tiket** (`/admin/tiket`). Kamu bisa memfilter berdasarkan layanan, status, departemen, tanggal, atau kata kunci.
+2. Klik salah satu tiket untuk membuka detail lengkapnya (termasuk nama PJ, NRP, dan tombol **Balas via WhatsApp**).
+3. Ubah status tiket (**Baru → Diproses → Selesai / Ditolak / Dibatalkan**), lalu tulis catatan:
+   - Centang **Tampilkan di halaman pelacakan publik** jika ingin peminta membaca catatan tersebut di `/lacak/[KODE]` (misalnya: _"Surat sudah jadi, silakan ambil di sekretariat"_).
+   - Jangan centang jika catatan hanya untuk internal pengurus.
+4. **Melindungi arsip penting:** Jika sebuah tiket (misalnya surat resmi/inventaris bernilai tinggi) tidak boleh pernah dihapus atau dianonimkan oleh pembersihan otomatis, aktifkan saklar **Tahan Data (Kecualikan dari Retensi)** di bagian bawah detail tiket.
+
+### 3.6 Mengelola Katalog Inventaris & Foto Bukti Pengembalian
+
+1. Buka **Admin Panel → Inventaris** (`/admin/inventaris`).
+2. **Tab Katalog Barang:** Tambah barang baru (nama, kategori, total stok, lokasi rak/box, kondisi, dan foto opsional—foto otomatis dikompres di browser sebelum diunggah), edit stok, atau nonaktifkan barang rusak. _(Barang yang sudah pernah dipinjam tidak bisa dihapus permanen demi keutuhan riwayat; cukup klik **Nonaktifkan**.)_
+3. **Tab Peminjaman & Bukti:** Pantau barang yang sedang dipinjam maupun yang berstatus **Terlambat**. Klik **Lihat Foto Bukti** untuk memeriksa foto pengembalian privat dari peminjam, atau klik **Tandai Dikembalikan / Batalkan** bila perlu.
+4. **Tab Kebijakan Pinjam:** Atur apakah peminjaman langsung aktif (bawaan) atau butuh persetujuan PJ dulu, serta batas maksimal lama peminjaman.
+
+### 3.7 Mengunduh Rekap Bulanan & LPJ (CSV Siap Excel)
+
+1. Buka **Admin Panel → Rekap & CSV** (`/admin/rekap`).
+2. Lihat grafik jumlah tiket 6 bulan terakhir, rata-rata waktu penyelesaian, departemen teraktif, dan barang paling sering dipinjam.
+3. Klik **Unduh Rekap Tiket (CSV)** atau **Unduh Rekap Inventaris (CSV)** — file sudah berformat UTF-8 BOM agar kolom langsung rapi saat dibuka di Microsoft Excel maupun Google Sheets.
+
+### 3.8 Mengatur Shortener & Masa Simpan Data (Retensi Otomatis)
+
+1. Buka **Admin Panel → Pengaturan** → tab **Shortener & Retensi**.
+2. Kamu bisa menambah **Slug Dicadangkan** (alias yang dilarang dipakai publik) dan **Domain Tujuan Diblokir** (mencegah tautan phishing/rantai redirect).
+3. Atur durasi retensi otomatis (bawaan: anonimkan kontak setelah **180 hari**, hapus foto bukti setelah **90 hari**, ringkas klik mentah setelah **365 hari**, hapus arsip tiket setelah **730 hari**), lalu klik **Simpan Pengaturan Retensi & Shortener**.
+
+---
+
+## 4. Pengaturan & Perawatan Bot Telegram
+
+Notifikasi Telegram bersifat **opsional per layanan**. Jika sedang dimatikan atau Telegram bermasalah, portal tetap berjalan 100% normal lewat formulir web, tombol WhatsApp, dan Admin Panel.
+
+### 4.1 Membuat Bot & Grup CP (Sekali Saja per Organisasi)
+
+1. Di Telegram, cari **`@BotFather`** (pastikan bercentang biru resmi) → kirim `/newbot` → ikuti petunjuk untuk memberi nama & username bot (akhiran `bot`) → simpan **HTTP API Token**.
+2. Buat 1 grup Telegram khusus CP Portal E-BIO → buka **Edit Grup** → nyalakan fitur **Topics / Topik**.
+3. Masukkan bot ke grup dan jadikan bot sebagai **Admin Grup** (izin bawaan sudah cukup).
+4. Buat 4 topik: `Permintaan Surat`, `Request Desain`, `Konsul Desain`, dan `Inventaris`.
+
+### 4.2 Menghubungkan Bot ke Portal
+
+1. Pastikan 2 variabel berikut terisi di **Vercel → Settings → Environment Variables** lalu redeploy bila baru diubah:
+   - `TELEGRAM_BOT_TOKEN` (token dari `@BotFather`)
+   - `TELEGRAM_WEBHOOK_SECRET` (kata sandi acak minimal 32 karakter)
+2. Buka `/admin/telegram` di situs produksi.
+3. Klik **Cek Koneksi Bot** lalu klik **Pasang Webhook Otomatis**.
+4. Masuk ke setiap topik di grup Telegram dan kirim perintah `/id`. Bot akan membalas **Chat ID** (contoh `-1002345678901`) dan **Thread ID** (contoh `4`).
 5. Salin angka tersebut ke kolom layanan terkait di `/admin/telegram`, centang **Aktifkan notifikasi Telegram**, klik **Kirim Pesan Uji**, lalu klik **Simpan Pengaturan Routing**.
 
-### 4.4 Cara Pakai Sehari-hari di Grup Telegram
+### 4.3 Transfer Kepemilikan Bot Saat Ganti Kabinet
 
-- **Tombol `Ambil`:** Tekan saat kamu mulai mengerjakan pengajuan. Status tiket otomatis berubah menjadi **Diproses**, pesan diperbarui menampilkan namamu, dan halaman `/lacak/[KODE]` langsung menampilkan _"Ditangani oleh [Namamu]"_.
-- **Tombol `Selesai`:** Tekan saat surat/desain/pinjaman sudah beres. Status otomatis berubah menjadi **Selesai**.
-- **Tombol `Buka di Admin`:** Pintasan menuju Admin Panel.
-- **Perintah `/status SRT-0001`:** Mengecek status terkini dan penangani sebuah tiket kapan saja.
-- **Perintah `/id` & `/bantuan`:** Melihat ID grup/topik atau menampilkan daftar perintah bot.
-- **Jika ada pesan gagal terkirim:** Data tiket tetap aman di database. Buka `/admin/telegram` lalu klik **Proses Antrean Sekarang** atau tombol **Coba Lagi** pada baris yang gagal.
+1. Pengurus lama membuka `@BotFather` di Telegram → kirim `/mybots`.
+2. Pilih bot Portal E-BIO → klik **Transfer Ownership** → masukkan username Telegram pengurus inti periode baru.
 
 ---
 
-## 5. Perawatan Domain & Layanan
+## 5. Panduan Ganti Domain di Tengah Kepengurusan (5 Menit)
 
-- **Perpanjangan domain:** Cek status auto-renew minimal 1 bulan sebelum tanggal jatuh tempo.
-- **Konfigurasi rahasia (Environment Variables):** Daftar lengkap seluruh variabel yang dibutuhkan di Vercel & pengembangan lokal selalu tercatat di file `.env.example` (jangan pernah menyimpan kunci asli di repositori).
-- **Pengecekan batas paket gratis (Free Tier):**
-  - **Supabase:** Proyek free tier bisa _paused_ otomatis jika tidak ada aktivitas selama 7 hari (pantau email notifikasi organisasi).
-  - **Vercel:** Pantau kuota bandwidth & eksekusi di dashboard Vercel bila ada event besar (seperti open recruitment / webinar nasional).
+Jika portal awalnya memakai alamat bawaan `portal-ebio-v2.vercel.app` lalu suatu saat organisasi membeli domain resmi (misalnya `ebio.my.id`), **tidak perlu mengubah satu baris kode pun**. Ikuti 5 langkah berurutan ini:
+
+1. **Sambungkan Domain di Vercel:**
+   - Buka dashboard **Vercel → Project Portal E-BIO → Settings → Domains** → klik **Add** → masukkan domain baru (mis. `ebio.my.id`).
+   - Ikuti catatan DNS (`A` record / `CNAME`) yang ditampilkan Vercel di dashboard penyedia domain (Niagahoster / DomaiNesia / Cloudflare / dll.), tunggu hingga status di Vercel hijau (**Valid Configuration** & SSL aktif).
+2. **Perbarui `NEXT_PUBLIC_APP_URL` di Vercel:**
+   - Buka **Vercel → Settings → Environment Variables**.
+   - Ubah nilai `NEXT_PUBLIC_APP_URL` menjadi `https://ebio.my.id` _(tanpa garis miring `/` di akhir)_.
+   - Buka tab **Deployments** → klik menu titik tiga pada deploy terbaru → klik **Redeploy** agar seluruh shortlink, QR code, dan metadata OG otomatis memakai domain baru.
+3. **Tambahkan Domain Baru di Supabase Auth:**
+   - Buka **Supabase Dashboard → Authentication → URL Configuration**.
+   - Ubah **Site URL** menjadi `https://ebio.my.id`.
+   - Di **Redirect URLs**, tambahkan `https://ebio.my.id/auth/callback` dan `https://ebio.my.id/**` → klik **Save**.
+4. **Perbarui Domain di Google Auth Platform & Search Console:**
+   - Buka **Google Cloud Console → Google Auth Platform → Branding**.
+   - Perbarui **Application home page** (`https://ebio.my.id`), **Privacy policy link** (`https://ebio.my.id/privasi`), dan tambahkan `ebio.my.id` di **Authorized domains** → **Save**.
+   - Daftarkan `https://ebio.my.id` di **Google Search Console** agar kepemilikan domain baru terverifikasi.
+5. **Hubungkan Ulang Webhook Telegram (1 Klik):**
+   - Login ke `https://ebio.my.id/admin/telegram` → klik tombol **Pasang Webhook Otomatis** sekali saja agar Telegram mengirim callback tombol `Ambil`/`Selesai` ke domain baru.
+
+> **Pengingat perpanjangan domain:** Catat tanggal jatuh tempo domain di Bagian 2 dokumen ini dan pasang pengingat kalender organisasi **30 hari sebelum habis masa aktif**.
 
 ---
 
-## 6. Apa yang Dilakukan Jika Terjadi Masalah?
+## 6. Apa yang Dilakukan Jika Terjadi Masalah? (Troubleshooting)
 
-_(Panduan troubleshooting praktis untuk pengurus non-teknis akan dilengkapi di Tahap 8)_
+### Situs tidak bisa dibuka, lambat, atau muncul pesan "Halaman mengalami gangguan"
 
-- Situs tidak bisa dibuka / error 500 → cek status Vercel & Supabase.
-- Admin tidak bisa login → pastikan email Google persis sama dengan daftar di menu Admin.
-- Notifikasi Telegram tidak masuk → cek apakah bot masih jadi anggota grup dan ID topik di Pengaturan sudah benar (data tiket tetap aman tersimpan di Admin Panel).
-- Melanjutkan pengembangan dengan AI agent → arahkan AI agent membaca `AGENTS.md`, `PRD.md`, dan `DECISIONS.md` yang sudah ada di repositori ini.
+1. Buka alamat `/api/health` di browser (contoh: `https://portal-ebio-v2.vercel.app/api/health`).
+   - Jika muncul `{"ok": true, "database": "connected"}` → server dan database sehat; cukup muat ulang halaman (Ctrl+Shift+R) atau cek koneksi internet.
+   - Jika muncul `"database": "unreachable"` atau status `503` → kemungkinan **Supabase Free Tier** sedang tidur (_Paused_) atau gangguan sementara.
+2. Buka **Supabase Dashboard** pakai email organisasi:
+   - Jika ada tombol **Restore project** (karena libur panjang dan cron sempat tidak jalan), klik **Restore project** dan tunggu 2–3 menit — seluruh data utuh kembali.
+   - _(Catatan: Selama `CRON_SECRET` terisi di Vercel, cron harian pukul 08:00 & 09:00 WIB otomatis menjaga Supabase tetap aktif 365 hari setahun.)_
+3. Jika halaman `/api/health` sendiri tidak bisa diakses, buka **Vercel Dashboard → Deployments** dan cek apakah ada pemberitahuan batas kuota gratis atau gangguan layanan di `vercel-status.com`.
+
+### Pengurus baru tidak bisa login ke Admin Panel
+
+- **Muncul halaman "Akun belum terdaftar sebagai pengurus":** Email Google yang dipilih belum ditambahkan di **Admin Panel → Pengaturan → Whitelist Admin**, atau status akunnya masih _Nonaktif_. Pastikan ejaan email persis sama.
+- **Muncul peringatan Google "Access blocked / App has not completed verification":** Buka **Google Cloud Console → Google Auth Platform → Audience** dan pastikan statusnya **In production** (bukan _Testing_).
+- **Setelah pilih akun Google malah kembali ke halaman login:** Pastikan URL domain aktif sudah terdaftar di **Supabase → Authentication → URL Configuration → Redirect URLs** (`https://<domain>/auth/callback`).
+
+### Notifikasi Telegram tidak masuk ke grup CP
+
+1. Tenang — **semua tiket tetap tersimpan aman di Admin Panel** (`/admin/tiket`) dan tombol WhatsApp tetap bekerja.
+2. Buka `/admin/telegram`:
+   - Pastikan saklar **Aktifkan notifikasi Telegram** untuk layanan tersebut dalam posisi menyala.
+   - Klik **Cek Koneksi Bot** (pastikan token & webhook hijau). Jika webhook merah/kosong, klik **Pasang Webhook Otomatis**.
+   - Pastikan bot belum terkeluarkan dari grup CP dan masih berstatus **Admin Grup**.
+   - Jika grup baru saja di-upgrade ke Supergroup/Topics, kirim ulang `/id` di tiap topik dan perbarui angka Chat ID / Thread ID yang berubah.
+   - Untuk mengirim ulang pesan yang sempat gagal, klik **Proses Antrean Sekarang** (sistem juga otomatis mencoba ulang setiap pagi lewat cron harian).
+
+### Tombol Simpan di Pengaturan tidak aktif atau gagal
+
+- Cek badge peran di pojok kanan atas Admin Panel: hanya peran **Admin Penuh** yang boleh menyimpan pengaturan portal (peran **Operator / CP** hanya bisa melihat).
+- Jika muncul pesan merah di samping tombol simpan, baca petunjuknya (biasanya format nomor WhatsApp CP kurang dari 8 digit atau ada kolom wajib yang kosong).
+
+### Membersihkan data uji coba sebelum rilis periode baru
+
+- Barang contoh bertanda `(Sampel)` di katalog inventaris dapat langsung dihapus atau diedit dari **Admin Panel → Inventaris → Katalog Barang** (cukup klik tombol hapus/edit pada barang tersebut).
+- Tautan pendek uji coba dapat dihapus langsung dari **Admin Panel → Shortener**.
 
 ---
 
 ## 7. Checklist Serah Terima Kepengurusan Baru
 
-- [ ] Email utama organisasi sudah berpindah akses & 2FA diperbarui ke pengurus baru.
-- [ ] Daftar admin di Admin Panel diperbarui (tambah pengurus baru, hapus pengurus lama).
-- [ ] Nomor WhatsApp CP di Pengaturan diperbarui untuk Sekre, MEDFO, dan Inventaris.
-- [ ] Anggota grup Telegram CP diperbarui dan kepemilikan bot di `@BotFather` sudah ditransfer.
-- [ ] Katalog barang inventaris sudah sesuai hasil stock opname pergantian periode.
-- [ ] Tanggal jatuh tempo domain dan akses Vercel/Supabase/GitHub sudah dicatat di Bagian 2.
+Gunakan daftar ini saat rapat serah terima jabatan (Sertijab) kabinet baru:
+
+- [ ] Akses email resmi organisasi E-BIO sudah diserahkan dan verifikasi 2 langkah (2FA) diperbarui ke pengurus inti baru.
+- [ ] Akun **Vercel**, **Supabase**, **GitHub**, **Google Cloud Console**, dan **Registrar Domain** bisa dibuka oleh pengurus baru.
+- [ ] Daftar **Whitelist Admin** di `/admin/pengaturan` sudah diperbarui (pengurus baru ditambahkan, pengurus demisioner dinonaktifkan/dihapus).
+- [ ] **Nomor WhatsApp CP** dan kalimat salam untuk Sekretaris, Request Desain, Konsul Desain, Inventaris, serta Admin Support di `/admin/pengaturan` sudah diperbarui.
+- [ ] Daftar **Departemen** & pilihan form di `/admin/pengaturan` sudah sesuai struktur kabinet baru.
+- [ ] Kepemilikan bot Telegram di **`@BotFather`** sudah di-transfer ke pengurus baru, dan anggota grup Telegram CP sudah diperbarui.
+- [ ] Katalog barang di `/admin/inventaris` sudah dicocokkan dengan hasil _stock opname_ pergantian periode (barang sampel dihapus, foto & jumlah stok diperbarui).
+- [ ] Tanggal jatuh tempo domain sudah dicatat di Bagian 2 dan dipasang pengingat kalender organisasi.
+- [ ] Dilakukan 1 kali tes cepat: buka `/api/health` (hasil `ok: true`), login ke `/admin`, dan buat 1 shortlink tes di `/pendekkan`.
+
+---
+
+## 8. Melanjutkan Pengembangan dengan AI Agent
+
+Jika di periode berikutnya pengurus ingin menambah layanan baru, mengubah desain, atau memperbaiki bug menggunakan AI coding agent (seperti Antigravity, Cursor, atau Claude Code), cukup buka repositori ini dan berikan instruksi pembuka berikut:
+
+> _"Baca `AGENTS.md`, `PRD.md`, `DECISIONS.md`, dan `HANDOVER.md` terlebih dahulu sebelum menyentuh kode. Ikuti seluruh aturan keamanan RLS, validasi Zod di server, desain palet resmi E-BIO (anti AI-slop), dan review gate database sebelum mengubah skema."_

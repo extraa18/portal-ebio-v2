@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sendOverdueInventoryReminders } from "@/modules/inventory/service";
-import { getConfiguredPortalOrigin } from "@/modules/telegram/queue";
+import { getConfiguredPortalOrigin, processTelegramRetryQueue } from "@/modules/telegram/queue";
 import { verifySecretToken } from "@/modules/telegram/webhook";
 
 function isAuthorizedCron(request: NextRequest): boolean {
@@ -16,9 +16,27 @@ async function handleOverdue(request: NextRequest) {
     return NextResponse.json({ ok: false, message: "Unauthorized." }, { status: 401 });
   }
 
-  const origin = getConfiguredPortalOrigin(request.nextUrl.origin);
-  const summary = await sendOverdueInventoryReminders(origin);
-  return NextResponse.json({ ok: true, ...summary });
+  try {
+    const origin = getConfiguredPortalOrigin(request.nextUrl.origin);
+    const summary = await sendOverdueInventoryReminders(origin);
+
+    // Piggyback Telegram retry queue on the daily Vercel Hobby cron so failed notifications
+    // automatically self-heal without consuming an extra cron slot (DEC-019).
+    let telegramRetry: Awaited<ReturnType<typeof processTelegramRetryQueue>> | null = null;
+    try {
+      telegramRetry = await processTelegramRetryQueue({ limit: 25 });
+    } catch (retryErr) {
+      console.error("[cron/inventory-overdue] Piggyback Telegram retry failed:", retryErr);
+    }
+
+    return NextResponse.json({ ok: true, ...summary, telegramRetry });
+  } catch (err) {
+    console.error("[cron/inventory-overdue] Failed:", err);
+    return NextResponse.json(
+      { ok: false, message: "Cron pengingat inventaris gagal dijalankan." },
+      { status: 500 },
+    );
+  }
 }
 
 export async function GET(request: NextRequest) {

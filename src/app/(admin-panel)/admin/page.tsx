@@ -17,7 +17,8 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminHomePage() {
-  const [{ admin }, summary] = await Promise.all([requireAdminPage(), getAdminDashboardSummary()]);
+  const { admin } = await requireAdminPage();
+  const summary = await getAdminDashboardSummary();
 
   const { counts, recentActiveTickets, topLinks } = summary;
 

@@ -15,8 +15,16 @@ async function handleRetry(request: NextRequest) {
     return NextResponse.json({ ok: false, message: "Unauthorized." }, { status: 401 });
   }
 
-  const summary = await processTelegramRetryQueue({ limit: 25 });
-  return NextResponse.json({ ok: true, ...summary });
+  try {
+    const summary = await processTelegramRetryQueue({ limit: 25 });
+    return NextResponse.json({ ok: true, ...summary });
+  } catch (err) {
+    console.error("[cron/telegram-retry] Failed:", err);
+    return NextResponse.json(
+      { ok: false, message: "Cron antrean Telegram gagal dijalankan." },
+      { status: 500 },
+    );
+  }
 }
 
 export async function GET(request: NextRequest) {

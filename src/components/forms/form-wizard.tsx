@@ -669,7 +669,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                     {isCompleted ? <Check className="size-3.5" /> : idx + 1}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-mono text-[10px] font-semibold tracking-wider uppercase opacity-75">
+                    <span className="block font-mono text-[10px] font-semibold tracking-wider uppercase">
                       Langkah {idx + 1}/{config.steps.length}
                     </span>
                     <span className="block truncate text-xs font-bold sm:text-[13px]">

@@ -27,7 +27,7 @@ import {
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CopyUrlButton } from "@/components/shortener/copy-url-button";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -666,10 +666,10 @@ export function InventoryPortal({
             <Card className="shadow-[var(--shadow-card)]">
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-base">
+                  <h2 className="font-heading text-navy-900 flex items-center gap-2 text-base font-bold tracking-tight">
                     <CalendarDays className="text-navy-700 size-4" aria-hidden="true" />
                     <span>1. Tentukan Jadwal Peminjaman</span>
-                  </CardTitle>
+                  </h2>
                   {loadingAvailability ? (
                     <span className="text-navy-700 inline-flex items-center gap-1.5 text-xs font-medium">
                       <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
@@ -815,8 +815,8 @@ export function InventoryPortal({
                                 className="h-full w-full object-cover"
                               />
                             ) : (
-                              <div className="text-navy-700/40 flex h-full w-full flex-col items-center justify-center gap-1.5">
-                                <Box className="size-9" aria-hidden="true" />
+                              <div className="text-navy-700 flex h-full w-full flex-col items-center justify-center gap-1.5">
+                                <Box className="text-navy-700/45 size-9" aria-hidden="true" />
                                 <span className="font-mono text-[11px] font-semibold uppercase">
                                   {item.category}
                                 </span>
@@ -921,10 +921,10 @@ export function InventoryPortal({
             {/* Checkout / Borrower Details Form */}
             <Card className="border-navy-200 shadow-[var(--shadow-card)]">
               <CardHeader className="border-border border-b pb-4">
-                <CardTitle className="flex items-center gap-2 text-lg">
+                <h2 className="font-heading text-navy-900 flex items-center gap-2 text-lg font-bold tracking-tight">
                   <ClipboardList className="text-navy-700 size-5" aria-hidden="true" />
                   <span>3. Data Peminjam &amp; Ringkasan</span>
-                </CardTitle>
+                </h2>
                 <CardDescription>
                   Lengkapi keperluan kegiatan dan identitas PJ untuk menerbitkan tiket{" "}
                   <span className="font-mono font-semibold">INV</span>.
@@ -1149,10 +1149,10 @@ export function InventoryPortal({
       {tab === "kembali" ? (
         <Card className="shadow-[var(--shadow-card)]">
           <CardHeader className="border-border border-b">
-            <CardTitle className="flex items-center gap-2 text-lg">
+            <h2 className="font-heading text-navy-900 flex items-center gap-2 text-lg font-bold tracking-tight">
               <PackageCheck className="text-navy-700 size-5" aria-hidden="true" />
               <span>Konfirmasi Pengembalian Barang</span>
-            </CardTitle>
+            </h2>
             <CardDescription>
               Pilih pinjaman aktif di bawah ini, lalu unggah foto bukti barang yang dikembalikan.
               Foto otomatis dikompres di browser agar cepat diunggah.
@@ -1379,7 +1379,9 @@ export function InventoryPortal({
           <CardHeader className="border-border border-b">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <CardTitle className="text-lg">Riwayat Transaksi Inventaris</CardTitle>
+                <h2 className="font-heading text-navy-900 text-lg font-bold tracking-tight">
+                  Riwayat Transaksi Inventaris
+                </h2>
                 <CardDescription>
                   Status peminjaman terbaru. Demi privasi, nomor kontak dan foto bukti hanya dapat
                   diakses pengurus di Admin Panel.

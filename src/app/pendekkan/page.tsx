@@ -15,7 +15,7 @@ function getDisplayHost(): string {
   try {
     return new URL(raw).host;
   } catch {
-    return "ebio.my.id";
+    return "portal-ebio-v2.vercel.app";
   }
 }
 

@@ -1,27 +1,31 @@
-# Portal E-BIO v2
+# Portal E-BIO PENS
 
-Portal layanan operasional dan pemendek tautan resmi **Organisasi E-BIO PENS** (_EEPIS Bidikmisi Organization_), dibangun sebagai pengganti terpadu `ebio.rf.gd` dan `sopebio.rf.gd`.
+Portal layanan operasional dan pemendek tautan resmi **Organisasi E-BIO PENS** (_EEPIS Bidikmisi Organization_). Menyatukan **URL Shortener + QR Code**, **Permintaan Surat (`SRT`)**, **Request Desain (`DSN`)**, **Konsul Desain (`KSL`)**, **Inventaris E-BIO (`INV`)**, pelacakan status publik bebas PII (`/lacak/[kode]`), integrasi opsional **Bot Telegram**, dan **Admin Panel tanpa coding** dalam satu aplikasi terpadu.
 
 ## Stack Teknis
 
-- **Framework:** Next.js 16 (App Router) + TypeScript
-- **UI & Animasi:** Tailwind CSS v4, shadcn/ui, Framer Motion, Lucide Icons
-- **Database, Auth & Storage:** Supabase (PostgreSQL + RLS, Google OAuth, Private Storage)
-- **ORM & Validasi:** Drizzle ORM + Zod (server-side validation)
-- **Testing:** Vitest
+- **Framework:** Next.js 16 (App Router, Turbopack, `src/proxy.ts`) + React 19 + TypeScript
+- **Styling & UI:** Tailwind CSS v4, shadcn/ui, Framer Motion, Lucide Icons
+- **Database, Auth & Storage:** Supabase (PostgreSQL + RLS penuh pada 13 tabel, Google OAuth + whitelist `admins`, Storage publik katalog & privat bukti pengembalian)
+- **ORM & Validasi:** Drizzle ORM (`postgres.js`, `prepare: false` untuk Supavisor port 6543) + Zod (server-side validation pada seluruh input)
+- **Testing & Kualitas:** Vitest, ESLint, Prettier, TypeScript strict mode
+- **Hosting & Cron:** Vercel (region `bom1` Mumbai — sezona dengan Supabase `ap-south-1` — + 2 cron harian di `vercel.json`)
 
-## Dokumen Proyek
+## Dokumen Penting
 
-- [`PRD.md`](./PRD.md) — Spesifikasi produk dan tahapan pengembangan
-- [`RINGKASAN.md`](./RINGKASAN.md) — Acuan data dan alur sistem lama
-- [`AGENTS.md`](./AGENTS.md) — Aturan kerja proyek, keamanan, dan anti AI-slop
-- [`DECISIONS.md`](./DECISIONS.md) — Catatan keputusan arsitektur, database, dan visual
-- [`HANDOVER.md`](./HANDOVER.md) — Panduan serah terima non-teknis untuk pengurus berikutnya
+| Dokumen                          | Kegunaan                                                                                                                                           |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`HANDOVER.md`](./HANDOVER.md)   | **Panduan serah terima non-teknis** untuk pengurus E-BIO (operasional harian, ganti CP/admin, ganti domain 5 menit, bot Telegram, troubleshooting) |
+| [`AGENTS.md`](./AGENTS.md)       | Aturan kerja, arsitektur, keamanan, dan anti AI-slop untuk developer & AI agent berikutnya                                                         |
+| [`DECISIONS.md`](./DECISIONS.md) | Log keputusan arsitektur, database, visual, performa, dan audit (`DEC-001` s/d `DEC-019`)                                                          |
+| [`PRD.md`](./PRD.md)             | Spesifikasi produk dan tahapan pembangunan                                                                                                         |
+| [`RINGKASAN.md`](./RINGKASAN.md) | Referensi data dan alur sistem lama (`ebio.rf.gd` & `sopebio.rf.gd`)                                                                               |
+| [`.env.example`](./.env.example) | Daftar seluruh environment variable yang dibutuhkan (tanpa secret asli)                                                                            |
 
 ## Menjalankan di Lokal
 
-1. Salin `.env.example` menjadi `.env.local` lalu lengkapi kredensial Supabase dan database.
-2. Instal dependensi dan jalankan migrasi + RLS + seed:
+1. Salin `.env.example` menjadi `.env.local` lalu lengkapi kredensial Supabase, database, dan secret lokal (`IP_HASH_SALT`, `CRON_SECRET`).
+2. Instal dependensi dan siapkan database:
    ```bash
    npm install
    npm run db:migrate
@@ -33,10 +37,31 @@ Portal layanan operasional dan pemendek tautan resmi **Organisasi E-BIO PENS** (
    ```bash
    npm run dev
    ```
-4. Verifikasi kualitas kode & tes:
+4. Verifikasi penuh sebelum commit/push:
    ```bash
+   npm run format
    npm run typecheck
    npm run lint
    npm run test
    npm run build
    ```
+
+## Daftar Skrip `package.json`
+
+- `npm run dev` — Menjalankan server pengembangan lokal (`http://localhost:3000`).
+- `npm run build` / `npm run start` — Membangun dan menjalankan bundle produksi.
+- `npm run typecheck` — Pemeriksaan tipe TypeScript (`tsc --noEmit`).
+- `npm run lint` — Pemeriksaan ESLint.
+- `npm run format` — Merapikan seluruh file dengan Prettier.
+- `npm run test` — Menjalankan seluruh unit test Vitest (`src/**/*.test.ts`).
+- `npm run db:migrate` — Menerapkan migrasi skema Drizzle ke database (`DIRECT_URL`).
+- `npm run db:rls` — Menerapkan seluruh kebijakan RLS, trigger, dan storage policies (`src/db/rls.sql`).
+- `npm run db:seed` — Mengisi nilai bawaan tabel `settings`, counter tiket, dan admin awal (idempoten).
+- `npm run db:verify` — Menguji koneksi pooler, 13 tabel + 35 policy RLS, isolasi anon, dan bucket storage.
+
+## Pemantauan & Cron Otomatis
+
+- **Health Check:** `GET /api/health` memverifikasi respons aplikasi dan koneksi database (`Cache-Control: no-store`).
+- **Cron Harian (`vercel.json`, terproteksi `CRON_SECRET`):**
+  - `01:00 UTC` (08:00 WIB) → `/api/cron/inventory-overdue` (pengingat pinjaman inventaris terlambat + pemulihan antrean Telegram gagal).
+  - `02:00 UTC` (09:00 WIB) → `/api/cron/retention` (anonimisasi kontak 180 hari, hapus foto bukti 90 hari, rollup klik 365 hari, hapus tiket lama 730 hari dengan menghormati saklar _Tahan Data_, dan bersihkan `rate_limits`).

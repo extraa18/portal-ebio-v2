@@ -63,9 +63,19 @@ Baca [`PRD.md`](./PRD.md) dan [`RINGKASAN.md`](./RINGKASAN.md) terlebih dahulu s
 
 ---
 
-## 5. Dokumen Hidup yang Wajib Dipelihara
+## 5. Catatan Arsitektur & Keandalan Produksi
 
-Setiap tahap selesai, perbarui dokumen berikut bila relevan:
+Pastikan setiap perubahan di masa mendatang tetap mematuhi pola yang sudah terverifikasi di produksi:
+
+- **Singleton DB Pool & Supavisor (`src/db/index.ts`):** `postgres.js` memakai `prepare: false` (Transaction Pooler port `6543`) dan wajib di-cache pada `globalThis` di mode dev maupun produksi (`DEC-018`). **Hindari menembakkan banyak query tulis paralel (`Promise.all`) ke tabel yang sama** melalui Supavisor — gunakan single SQL batch upsert (seperti `setSettingValuesBatch`) atau single atomic CTE (seperti `recordLinkClick`).
+- **Caching Dinamis + Instant Invalidation (`src/lib/settings.ts`):** Pembacaan `public.settings` dikonsolidasi ke 1 query `unstable_cache` (tag `portal-settings`) dan halaman form `/sop/{surat,desain,konsul}` memakai ISR `revalidate = 300`. Setiap mutasi pengaturan admin wajib memanggil `invalidateSettingsCache()`.
+- **Auth Guard Eksplisit (`src/lib/auth/admin.ts`, `src/proxy.ts`):** Seluruh halaman & API admin wajib memakai `requireAdminPage()` / `requireAdminApi()` di sisi server **sebelum** menjalankan query data (jangan hanya mengandalkan RLS). `src/proxy.ts` memakai `getClaims()` lokal agar navigasi cepat.
+- **Kesiapan Ganti Domain:** Jangan pernah meng-hardcode domain (`ebio.my.id` atau `vercel.app`) di UI maupun pesan; selalu baca dari `NEXT_PUBLIC_APP_URL`.
+- **Verifikasi Wajib Sebelum Push:** Jalankan `npm run format`, `npm run typecheck`, `npm run lint`, `npm run test`, dan `npm run build` hingga semua exit code `0`.
+
+## 6. Dokumen Hidup yang Wajib Dipelihara
+
+Setiap perubahan signifikan selesai, perbarui dokumen berikut bila relevan:
 
 - [`DECISIONS.md`](./DECISIONS.md) — Catatan keputusan arsitektur, database, visual, dan usulan fitur beserta alasannya.
 - [`HANDOVER.md`](./HANDOVER.md) — Panduan operasional non-teknis untuk serah terima ke pengurus E-BIO berikutnya.
@@ -73,7 +83,7 @@ Setiap tahap selesai, perbarui dokumen berikut bila relevan:
 
 ---
 
-## 6. Aturan Pemanfaatan MCP untuk Desain UI & Verifikasi Visual
+## 7. Aturan Pemanfaatan MCP untuk Desain UI & Verifikasi Visual
 
 MCP desain/komponen (`shadcn`, `21st`, `magicui`, `figma_figma`) dan subagent `browser` (Chrome DevTools) dapat dimanfaatkan sebagai alat bantu dengan syarat ketat:
 

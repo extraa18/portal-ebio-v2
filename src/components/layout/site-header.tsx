@@ -186,7 +186,7 @@ export function SiteHeader() {
               </Button>
             </div>
 
-            <nav aria-label="Menu Mobile" className="p-4">
+            <nav aria-label="Seluler" className="p-4">
               <ul className="space-y-1.5">
                 {PRIMARY_NAV.map((item) => {
                   const active = isCurrentRoute(item.href);

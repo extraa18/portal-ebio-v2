@@ -22,9 +22,9 @@ interface ServiceCardData {
   title: string;
   description: string;
   prepare: string;
-  stageLabel: string;
-  href?: string;
-  ctaLabel?: string;
+  metaLabel: string;
+  href: string;
+  ctaLabel: string;
   spanClass: string;
   accentBarClass: string;
   iconBgClass: string;
@@ -39,7 +39,7 @@ const SERVICES: readonly ServiceCardData[] = [
     description:
       "Ajukan surat undangan, peminjaman tempat, sertifikat, pemberitahuan, izin kegiatan, atau pengantar proposal tanpa perlu menyalin format chat manual.",
     prepare: "Siapkan tujuan surat, jadwal acara, NRP PJ/Ketupel, dan batas tanggal surat.",
-    stageLabel: "Aktif",
+    metaLabel: "~2 menit · Tanpa login",
     href: "/sop/surat",
     ctaLabel: "Ajukan Surat",
     spanClass: "md:col-span-7",
@@ -54,7 +54,7 @@ const SERVICES: readonly ServiceCardData[] = [
     description:
       "Kirim brief desain feed, story, poster, atau sertifikat lengkap dengan target tanggal tayang, tautan referensi, dan caption.",
     prepare: "Ajukan minimal 3 hari kerja sebelum tanggal publikasi.",
-    stageLabel: "Aktif",
+    metaLabel: "Min. H-3 publikasi",
     href: "/sop/desain",
     ctaLabel: "Request Desain",
     spanClass: "md:col-span-5",
@@ -69,7 +69,7 @@ const SERVICES: readonly ServiceCardData[] = [
     description:
       "Butuh masukan konsep visual, warna, atau review draft sebelum naik tayang? Isi ringkasan singkat dan lampirkan tautan Drive bila sudah ada.",
     prepare: "Cukup 2 langkah ringkas — kurang dari 1 menit.",
-    stageLabel: "Aktif",
+    metaLabel: "2 langkah · < 1 menit",
     href: "/sop/konsul",
     ctaLabel: "Mulai Konsul",
     spanClass: "md:col-span-5",
@@ -84,7 +84,7 @@ const SERVICES: readonly ServiceCardData[] = [
     description:
       "Cek ketersediaan perlengkapan organisasi di katalog, ajukan peminjaman beberapa barang sekaligus sesuai tanggal proker, lalu konfirmasi pengembalian dengan foto bukti.",
     prepare: "Stok dicek otomatis per rentang tanggal agar tidak bentrok antar panitia.",
-    stageLabel: "Aktif",
+    metaLabel: "Stok real-time per tanggal",
     href: "/sop/inventaris",
     ctaLabel: "Buka Inventaris",
     spanClass: "md:col-span-7",
@@ -129,7 +129,7 @@ function ServiceIcon({ type }: { type: ServiceCardData["icon"] }) {
   }
 }
 
-export function LandingHub() {
+export function LandingHub({ hostLabel = "portal-ebio-v2.vercel.app" }: { hostLabel?: string }) {
   return (
     <div className="space-y-16 pb-16 sm:space-y-20 sm:pb-24">
       {/* =====================================================================
@@ -198,14 +198,14 @@ export function LandingHub() {
                     <h2 className="font-heading text-xl font-bold text-white">Pendekkan Tautan</h2>
                   </div>
                 </div>
-                <span className="border-gold-400/50 bg-gold-400/15 text-gold-400 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap">
-                  Aktif
+                <span className="text-navy-100 shrink-0 rounded-md border border-white/20 bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap">
+                  PNG &amp; SVG
                 </span>
               </div>
 
               <p className="text-navy-100/90 text-sm leading-relaxed">
                 Ubah tautan pendaftaran atau dokumen panjang menjadi alamat ringkas langsung di akar
-                domain E-BIO, lengkap dengan QR code PNG &amp; SVG untuk poster.
+                domain portal, lengkap dengan QR code hitam-putih siap cetak untuk poster.
               </p>
 
               {/* Concrete Example Preview (Not dummy John Doe) */}
@@ -215,7 +215,7 @@ export function LandingHub() {
                   <QrCode className="text-gold-400 size-4" aria-hidden="true" />
                 </div>
                 <p className="text-gold-400 truncate font-mono text-sm font-semibold">
-                  ebio.my.id/webinar-beasiswa
+                  {hostLabel}/webinar-beasiswa
                 </p>
                 <p className="text-navy-100/80 text-xs">
                   Cek ketersediaan alias real-time · Statistik klik harian · Tautan tetap aktif
@@ -258,9 +258,8 @@ export function LandingHub() {
             </h2>
           </div>
           <p className="text-foreground-muted max-w-sm text-sm">
-            Keempat layanan berikut menggantikan formulir lama di{" "}
-            <span className="text-foreground font-mono text-xs">sopebio.rf.gd</span> dengan arsip
-            tiket terpusat.
+            Setiap pengajuan langsung tercatat dengan nomor tiket unik dan diteruskan ke CP layanan
+            terkait tanpa perlu menyalin template manual.
           </p>
         </div>
 
@@ -311,28 +310,15 @@ export function LandingHub() {
                   {service.prepare}
                 </p>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  {service.href ? (
-                    <>
-                      <span className="rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-success-fg)]">
-                        {service.stageLabel}
-                      </span>
-                      <Button asChild variant="default" size="sm">
-                        <Link href={service.href}>
-                          <span>{service.ctaLabel ?? "Buka Layanan"}</span>
-                          <ArrowRight className="size-3.5" aria-hidden="true" />
-                        </Link>
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <span className="border-border bg-surface-subtle text-foreground-muted rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold">
-                        {service.stageLabel}
-                      </span>
-                      <span className="text-navy-700 inline-flex items-center gap-1 text-xs font-semibold">
-                        <span>Rancangan skema siap</span>
-                      </span>
-                    </>
-                  )}
+                  <span className="text-foreground-muted font-mono text-[11px] font-semibold">
+                    {service.metaLabel}
+                  </span>
+                  <Button asChild variant="default" size="sm">
+                    <Link href={service.href}>
+                      <span>{service.ctaLabel}</span>
+                      <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </Link>
+                  </Button>
                 </div>
               </div>
             </motion.article>

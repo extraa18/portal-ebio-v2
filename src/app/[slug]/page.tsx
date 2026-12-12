@@ -38,7 +38,13 @@ function formatDateId(date: Date): string {
 
 export default async function ShortlinkRedirectPage({ params }: ShortlinkRedirectPageProps) {
   const { slug: rawSlug } = await params;
-  const normalized = normalizeSlug(decodeURIComponent(rawSlug));
+  let decodedSlug: string;
+  try {
+    decodedSlug = decodeURIComponent(rawSlug);
+  } catch {
+    notFound();
+  }
+  const normalized = normalizeSlug(decodedSlug);
 
   // Reject non-slug probes and missing slugs with real HTTP 404 (renders friendly Indonesian not-found page)
   if (!SLUG_PATTERN.test(normalized)) {

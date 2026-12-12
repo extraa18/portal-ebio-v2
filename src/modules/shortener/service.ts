@@ -230,20 +230,17 @@ export async function recordLinkClick(params: {
 }): Promise<void> {
   const db = getDb();
 
-  await Promise.all([
-    db.insert(linkClicks).values({
-      linkId: params.linkId,
-      device: params.device,
-      referrer: params.referrer,
-      ipHash: params.ipHash,
-    }),
-    db
-      .update(links)
-      .set({
-        clickCount: sql`${links.clickCount} + 1`,
-      })
-      .where(eq(links.id, params.linkId)),
-  ]);
+  // Single atomic CTE statement: 1 DB roundtrip + 1 pool connection even during traffic spikes
+  await db.execute(sql`
+    with inserted as (
+      insert into public.link_clicks (link_id, device, referrer, ip_hash)
+      values (${params.linkId}, ${params.device}, ${params.referrer}, ${params.ipHash})
+      returning link_id
+    )
+    update public.links
+    set click_count = click_count + 1
+    where id = (select link_id from inserted)
+  `);
 }
 
 export type AdminLinkFilter = "all" | "active" | "inactive" | "expired";

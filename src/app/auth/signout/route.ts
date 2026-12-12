@@ -12,5 +12,11 @@ export async function POST(request: NextRequest) {
     await supabase.auth.signOut();
   }
 
-  return NextResponse.redirect(new URL("/admin/login?signed_out=1", requestUrl.origin), 303);
+  const response = NextResponse.redirect(
+    new URL("/admin/login?signed_out=1", requestUrl.origin),
+    303,
+  );
+  // Clear auth cookies and cached authenticated views cleanly on shared org devices
+  response.headers.set("Clear-Site-Data", '"cookies", "cache"');
+  return response;
 }

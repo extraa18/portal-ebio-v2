@@ -1,7 +1,21 @@
 import Image from "next/image";
 import Link from "next/link";
 
+function getFooterHostLabel(): string {
+  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (raw) {
+    try {
+      return new URL(raw).host;
+    } catch {
+      // Fallback below
+    }
+  }
+  return "Portal E-BIO PENS";
+}
+
 export function SiteFooter() {
+  const hostLabel = getFooterHostLabel();
+
   return (
     <footer className="border-gold-400 bg-navy-900 border-t-4 text-white">
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
@@ -111,7 +125,7 @@ export function SiteFooter() {
 
         <div className="text-navy-200 mt-10 flex flex-col gap-2 border-t border-white/15 pt-6 text-xs sm:flex-row sm:items-center sm:justify-between">
           <p>Dikelola oleh Departemen Media &amp; Informasi — E-BIO PENS.</p>
-          <p className="text-navy-200/80 font-mono text-[11px]">ebio.my.id · Portal E-BIO v2</p>
+          <p className="text-navy-200/80 font-mono text-[11px]">{hostLabel}</p>
         </div>
       </div>
     </footer>

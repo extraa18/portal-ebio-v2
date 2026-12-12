@@ -214,7 +214,7 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
     const grouped = await tx.execute(sql`
       select
         link_id,
-        (clicked_at at time zone 'Asia/Jakarta')::date as stat_date,
+        to_char((clicked_at at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD') as stat_date,
         count(*)::int as total_clicks,
         count(distinct ip_hash)::int as unique_visitors
       from public.link_clicks

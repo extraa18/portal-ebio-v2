@@ -15,8 +15,16 @@ async function handleRetention(request: NextRequest) {
     return NextResponse.json({ ok: false, message: "Unauthorized." }, { status: 401 });
   }
 
-  const summary = await runDataRetentionCleanup();
-  return NextResponse.json({ ok: true, summary });
+  try {
+    const summary = await runDataRetentionCleanup();
+    return NextResponse.json({ ok: true, summary });
+  } catch (err) {
+    console.error("[cron/retention] Failed:", err);
+    return NextResponse.json(
+      { ok: false, message: "Cron retensi data gagal dijalankan." },
+      { status: 500 },
+    );
+  }
 }
 
 export async function GET(request: NextRequest) {

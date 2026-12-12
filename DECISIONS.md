@@ -370,9 +370,41 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
-## Catatan Tahap Mendatang (Diisi Bertahap)
+### DEC-019 — Hardening Produksi, Keamanan Lanjutan, Aksesibilitas 100%, Anti AI-Slop & Kesiapan Ganti Domain
 
-- **Tahap 8:** Temuan audit keamanan, mobile 360px, aksesibilitas, dan anti AI-slop.
+- **Tanggal:** 2026-12-13
+- **Tahap:** Tahap 8 (Finalisasi, Hardening & Serah Terima)
+- **Status:** Ditetapkan
+- **Keputusan & Perbaikan Terverifikasi:**
+  1. **Penguncian `/dev/styleguide` & Halaman Transparansi `/privasi`:**
+     - `/dev/styleguide` dikunci dengan `requireAdminPage()` + `robots: noindex/nofollow` dan tautannya dipindahkan dari footer publik ke tombol kecil **Design System** di `/admin/pengaturan`.
+     - Menambahkan halaman statis publik `/privasi` (Kebijakan Privasi & Retensi Data, termasuk pengungkapan scope minimal Google OAuth khusus pengurus) dan memasukkan `"privasi"` ke `SYSTEM_RESERVED_SLUGS` untuk memenuhi syarat penerbitan **Google Auth Platform Production** sekaligus transparansi PRD Bagian 13.
+  2. **Header Keamanan & Isolasi Sesi (`next.config.ts`, `src/app/auth/signout/route.ts`):**
+     - Menambahkan header `Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `Cross-Origin-Opener-Policy: same-origin-allow-popups`, serta `Clear-Site-Data: "cookies", "cache"` pada `POST /auth/signout` (memilih tanpa `"storage"` agar draft form publik di `localStorage` tidak terhapus jika pengurus memakai perangkat pribadi).
+     - Menambahkan `images.remotePatterns` untuk `https://*.supabase.co/storage/v1/object/public/**`.
+  3. **Ketahanan Jangka Panjang & Nol-Maintenance di Paket Gratis:**
+     - **Perbaikan bug rollup 12 bulan (`src/modules/admin/retention.ts`):** Memformat `stat_date` langsung di SQL via `to_char(..., 'YYYY-MM-DD')` agar tidak pernah rusak bila driver Postgres mengembalikan objek `Date` JS.
+     - **Auto-retry Telegram gratis (`src/app/api/cron/inventory-overdue/route.ts`):** Menggabungkan `processTelegramRetryQueue({ limit: 25 })` secara terisolasi (`try/catch` terpisah) ke dalam cron harian yang sudah terdaftar di `vercel.json`, sehingga antrean Telegram gagal otomatis pulih tanpa melebihi kuota 2 cron Vercel Hobby.
+     - **Single-CTE pencatatan klik (`src/modules/shortener/service.ts`):** Mengganti penulisan klik 2-koneksi paralel menjadi 1 statement SQL atomik (`WITH inserted AS (INSERT ...) UPDATE ...`) yang hanya memakai 1 koneksi pool dan 1 roundtrip saat lonjakan klik event besar.
+     - **Jaring pengaman error & pemantauan:** Menambahkan `src/app/error.tsx`, `src/app/(admin-panel)/admin/error.tsx`, `src/app/global-error.tsx` berbahasa Indonesia, endpoint `GET /api/health` (`select 1`, `Cache-Control: no-store`), urutan `await requireAdminPage()` sebelum fetch KPI di `/admin`, serta `try/catch` pada `decodeURIComponent` di `/[slug]`.
+  4. **Audit Anti AI-Slop, Kesiapan Ganti Domain & Aksesibilitas 100% (Chrome 360px + Lighthouse):**
+     - Menghapus 5 badge `"Aktif"` berulang di Beranda (diganti informasi layanan konkret: estimasi waktu, aturan H-3, stok real-time), menghapus rujukan sistem lama `sopebio.rf.gd` dan label tahap pengembangan (`Tahap 4`, `Tahap 6`) dari UI produksi, serta mengganti seluruh hardcode `ebio.my.id` di tampilan publik agar selalu mengikuti `NEXT_PUBLIC_APP_URL` secara otomatis saat domain berganti di tengah periode.
+     - Memperbaiki seluruh temuan Lighthouse A11y pada form SOP & Inventaris: menghapus `opacity-75` pada indikator langkah `FormWizard` (`3.8:1 → >5.8:1`), menggelapkan label kategori placeholder foto inventaris (`2.02:1 → 9.1:1`), serta menyamakan seluruh judul seksi utama Inventaris menjadi `<h2>` (`h1 → h2 → h3` tanpa lompatan level).
+  5. **PWA Dasar & Open Graph (`src/app/manifest.ts`, `src/app/opengraph-image.tsx`, `src/app/layout.tsx`):**
+     - Menambahkan Web App Manifest (`Portal E-BIO PENS`, tema `#104A7B`, kanvas `#F8F7F4`), dynamic OG image `1200×630` berbasis identitas visual resmi E-BIO (tanpa gradien generik), serta `metadataBase` dinamis mengikuti `NEXT_PUBLIC_APP_URL`.
+
+---
+
+## Ringkasan Status Seluruh Tahap
+
+- **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**
+- **Tahap 2:** Modul URL Shortener, redirect `/[slug]`, QR hitam-putih, rate limiter Postgres — **Selesai**
+- **Tahap 3:** Engine form dinamis, Permintaan Surat (`SRT`) & pelacakan bebas PII `/lacak/[kode]` — **Selesai**
+- **Tahap 4:** Integrasi Bot Telegram opsional, outbox/retry queue, tombol inline `Ambil`/`Selesai` — **Selesai**
+- **Tahap 5:** Modul Kreatif MEDFO — Request Desain (`DSN`) & Konsul Desain (`KSL`) — **Selesai**
+- **Tahap 6:** Modul Inventaris E-BIO — katalog visual, anti-overbooking `FOR UPDATE`, kompresi foto & storage privat — **Selesai**
+- **Tahap 7:** Admin Panel lengkap, pengaturan tanpa coding, rekap CSV aman & cron retensi data + optimasi latensi (`DEC-018`) — **Selesai**
+- **Tahap 8:** Audit keamanan, hardening, aksesibilitas 100%, anti AI-slop, PWA/OG, uji menyeluruh & `HANDOVER.md` final — **Selesai**
 
 ---
 

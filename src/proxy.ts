@@ -34,8 +34,9 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  // Trigger token refresh if the session is expiring
-  await supabase.auth.getUser();
+  // Verify & refresh session cookies locally via JWKS (`getClaims`) without a blocking
+  // HTTPS roundtrip to Supabase Auth on every admin tab switch (DEC-018).
+  await supabase.auth.getClaims();
 
   return supabaseResponse;
 }

@@ -1,6 +1,6 @@
 # HANDOVER.md — Panduan Serah Terima Portal E-BIO v2
 
-> **Status dokumen:** Tahap 6 selesai (seluruh layanan publik — Shortener, Surat, Request/Konsul Desain MEDFO, dan Inventaris E-BIO `/sop/inventaris` & `/admin/inventaris` — serta Bot Telegram sudah aktif). Dokumen ini akan terus dilengkapi hingga Tahap 7–8.
+> **Status dokumen:** Tahap 7 selesai (seluruh fitur operasional & Admin Panel lengkap — Ringkasan KPI, Manajemen Tiket, Inventaris, Shortener, Bot Telegram, Rekap & Ekspor CSV, Pengaturan Tanpa Coding, serta Cron Retensi Data — sudah aktif). Tahap 8 akan menyelesaikan audit final & polish serah terima.
 
 Panduan ini ditulis untuk **pengurus non-teknis** (Kadep MEDFO, Sekretaris, PJ Inventaris, dan BPH E-BIO PENS) agar dapat menjalankan, memperbarui, dan merawat Portal E-BIO v2 tanpa perlu menyentuh kode program.
 
@@ -36,22 +36,32 @@ Portal E-BIO v2 menyatukan seluruh layanan digital E-BIO PENS di satu alamat (me
 
 ## 3. Pengelolaan Harian (Tanpa Coding)
 
-Bagian ini akan diisi langkah demi langkah setelah Admin Panel (Tahap 7) selesai dibangun:
+Semua pengaturan harian pengurus dapat dilakukan langsung dari **Admin Panel** tanpa menyentuh kode:
 
 1. **Cara masuk ke Admin Panel:**
    - Buka alamat `/admin` (atau klik tombol **Admin** di pojok kanan atas portal).
    - Klik **Masuk dengan Akun Google** lalu pilih email Google yang sudah terdaftar di whitelist pengurus.
    - Jika muncul halaman **Akun belum terdaftar sebagai pengurus**, hubungi Kadep MEDFO / Admin aktif untuk menambahkan email Anda ke daftar admin, lalu klik **Coba Akun Google Lain**.
    - Setelah selesai bekerja di perangkat bersama, selalu klik tombol **Keluar** di pojok kanan atas Admin Panel.
-2. **Cara menambah atau menghapus Admin baru saat ganti kepengurusan** _(menyusul Tahap 7)_
-3. **Cara mengubah daftar Departemen & Jenis Surat** _(menyusul Tahap 7)_
-4. **Cara mengganti nomor WhatsApp CP tiap layanan** _(menyusul Tahap 7)_
+2. **Cara menambah atau menghapus Admin baru saat ganti kepengurusan:**
+   - Buka **Admin Panel → Pengaturan** (`/admin/pengaturan`) lalu pilih tab **Whitelist Admin** _(khusus akun berstatus Admin Penuh)_.
+   - Masukkan email Google pengurus baru, nama tampilan, dan pilih peran (**Admin Penuh** untuk pengurus inti/Kadep MEDFO yang boleh mengubah pengaturan, atau **Operator / CP** untuk staf yang menangani tiket). Klik **Tambah**.
+   - Untuk pengurus periode sebelumnya yang sudah demisioner, klik **Nonaktifkan** atau **Hapus** lalu konfirmasi. _(Sistem mencegah Anda menghapus akun sendiri agar tidak terkunci keluar.)_
+3. **Cara mengubah daftar Departemen, Jenis Surat, Jenis Desain & Platform Publikasi:**
+   - Buka **Admin Panel → Pengaturan** → tab **Pilihan Form**.
+   - Ketik nama pilihan baru lalu klik **Tambah**, atau klik **Nonaktifkan / Hapus** pada pilihan lama, kemudian klik **Simpan Semua Pilihan Form**. Perubahan langsung tampil di formulir publik tanpa perlu deploy ulang.
+4. **Cara mengganti nomor WhatsApp CP & kalimat salam tiap layanan:**
+   - Buka **Admin Panel → Pengaturan** → tab **Kontak CP**.
+   - Perbarui **Nama Tampilan CP**, **Nomor WhatsApp CP** (format `628...` atau `08...`), dan **Kalimat Pembuka Pesan** untuk Sekretaris, Request Desain, Konsul Desain, Inventaris, maupun Admin Support, lalu klik **Simpan Kontak & Pesan**.
 5. **Cara memperbarui katalog barang Inventaris & memantau pinjaman:**
    - Buka **Admin Panel → Inventaris** (`/admin/inventaris`).
    - Di tab **Katalog Barang**, klik **Tambah Barang** untuk memasukkan perlengkapan baru (nama, kategori, stok, lokasi rak/box, kondisi, dan foto opsional) atau klik **Edit / Hapus / Nonaktifkan** pada barang yang ada. _(Barang yang sudah pernah dipinjam tidak dapat dihapus permanen agar riwayat tetap utuh — cukup klik **Nonaktifkan**.)_
    - Di tab **Peminjaman & Bukti**, pantau daftar barang yang sedang dipinjam atau **Terlambat**, klik **Lihat Foto Bukti** untuk memeriksa foto pengembalian privat, atau klik **Tandai Dikembalikan / Batalkan** bila diperlukan.
    - Di tab **Kebijakan Pinjam**, aktifkan/matikan saklar **Peminjaman butuh persetujuan** dan atur batas maksimal hari pinjam tanpa menyentuh kode.
-6. **Cara mengatur masa simpan data (retensi) & menahan data tiket penting** _(menyusul Tahap 7)_
+6. **Cara mengatur masa simpan data (retensi), menahan arsip tiket penting, & unduh rekap LPJ:**
+   - Buka **Admin Panel → Pengaturan** → tab **Shortener & Retensi** untuk mengubah angka hari pembersihan otomatis (tiket lama, anonimisasi kontak, hapus foto bukti, ringkas klik shortlink), menambah **Slug Dicadangkan**, atau memblokir domain spam.
+   - Untuk melindungi tiket tertentu agar tidak pernah dihapus/dianonimkan (misalnya arsip surat resmi), buka **Admin Panel → Tiket** → klik tiketnya → centang **Tahan Data**.
+   - Untuk laporan bulanan & LPJ, buka **Admin Panel → Rekap & CSV** (`/admin/rekap`) lalu klik **Unduh Rekap Tiket (CSV)** atau **Unduh Rekap Inventaris (CSV)**.
 
 ---
 

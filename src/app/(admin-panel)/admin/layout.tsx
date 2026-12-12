@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, LogOut, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
+import { AdminNavBar } from "@/components/admin/admin-nav-bar";
 import { Button } from "@/components/ui/button";
 import { requireAdminPage } from "@/lib/auth/admin";
 
@@ -56,35 +57,7 @@ export default async function AdminPanelLayout({ children }: { children: ReactNo
           </div>
         </div>
 
-        {/* Admin Sub-Navigation Bar */}
-        <nav aria-label="Navigasi Admin" className="border-border bg-surface-subtle/60 border-t">
-          <div className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-4 py-1.5 sm:px-6">
-            <Link
-              href="/admin"
-              className="text-foreground hover:bg-surface hover:text-navy-900 inline-flex min-h-9 items-center rounded-[10px] px-3 text-xs font-semibold whitespace-nowrap transition-colors"
-            >
-              Ringkasan
-            </Link>
-            <Link
-              href="/admin/shortener"
-              className="text-foreground hover:bg-surface hover:text-navy-900 inline-flex min-h-9 items-center rounded-[10px] px-3 text-xs font-semibold whitespace-nowrap transition-colors"
-            >
-              Shortener
-            </Link>
-            <Link
-              href="/admin/telegram"
-              className="text-foreground hover:bg-surface hover:text-navy-900 inline-flex min-h-9 items-center rounded-[10px] px-3 text-xs font-semibold whitespace-nowrap transition-colors"
-            >
-              Telegram
-            </Link>
-            <Link
-              href="/admin/inventaris"
-              className="text-foreground hover:bg-surface hover:text-navy-900 inline-flex min-h-9 items-center rounded-[10px] px-3 text-xs font-semibold whitespace-nowrap transition-colors"
-            >
-              Inventaris
-            </Link>
-          </div>
-        </nav>
+        <AdminNavBar />
       </header>
 
       <main

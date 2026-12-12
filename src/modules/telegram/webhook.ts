@@ -318,7 +318,7 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
 
   const syncTelegramMessage = async (ticket: TicketRow) => {
     const trackingUrl = `${origin}/lacak/${ticket.code}`;
-    const adminUrl = `${origin}/admin`;
+    const adminUrl = `${origin}/admin/tiket/${ticket.id}`;
     const nextHtml = formatTelegramTicketHtml({ ticket, trackingUrl, adminUrl });
     const nextMarkup = buildTicketInlineKeyboard({
       ticketId: ticket.id,

@@ -97,20 +97,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
-Tambahan instruksi pemanfaatan MCP untuk desain UI:
-
-- Sebelum mulai mendesain `/dev/styleguide` dan 2 arah visual landing page,
-  inventarisir dulu semua MCP server yang saat ini aktif di lingkunganmu,
-  sebutkan daftarnya kepadaku, dan jelaskan mana yang relevan untuk membantu
-  desain UI, pencarian komponen, atau pengecekan visual mobile 360px.
-- Kamu boleh memanfaatkan MCP desain/komponen/dokumentasi yang aktif sebagai
-  opsi alat bantu, dengan syarat ketat:
-  1. Seluruh hasil tetap wajib mematuhi aturan Anti AI-slop di PRD.md dan palet
-     resmi logo E-BIO di DEC-002 (tidak boleh menelan mentah-mentah gaya
-     template, gradien generik, atau efek berlebihan dari MCP).
-  2. Tetap gunakan stack proyek (Tailwind CSS v4 + shadcn/ui + Framer Motion)
-     tanpa menambah library UI berat di luar kebutuhan.
-  3. Jika ada MCP browser/visual inspection yang aktif, gunakan untuk mengecek
-     tampilan hasil desain di lebar 360px dan desktop sebelum melapor selesai.
-
 <!-- END:nextjs-agent-upgrade -->

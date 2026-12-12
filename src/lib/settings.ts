@@ -1,38 +1,77 @@
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
+import { cache } from "react";
 import { getDb } from "@/db";
 import { DEFAULT_SETTINGS, SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
 import { settings } from "@/db/schema";
+
+export const SETTINGS_CACHE_TAG = "portal-settings";
 
 function getDefaultSettingValue<T>(key: string, fallback: T): T {
   const entry = DEFAULT_SETTINGS.find((item) => item.key === key);
   return (entry?.value as T | undefined) ?? fallback;
 }
 
+async function fetchAllSettingsFromDb(): Promise<Record<string, unknown>> {
+  const db = getDb();
+  const rows = await db.select({ key: settings.key, value: settings.value }).from(settings);
+  const map: Record<string, unknown> = {};
+  for (const row of rows) {
+    map[row.key] = row.value;
+  }
+  return map;
+}
+
+const getCachedSettingsMap = unstable_cache(fetchAllSettingsFromDb, ["portal-settings-map-v1"], {
+  revalidate: 300,
+  tags: [SETTINGS_CACHE_TAG],
+});
+
 /**
- * Reads a dynamic configuration entry from `public.settings`, falling back to
+ * Loads the entire `public.settings` table in a single cached query (5-min TTL + instant
+ * on-demand invalidation via `revalidateTag` on Admin Panel saves), deduplicated per request
+ * via `React.cache()`. Falls back safely outside Next.js (Vitest/CLI scripts).
+ */
+export const getAllSettingsMap = cache(async (): Promise<Record<string, unknown>> => {
+  try {
+    return await getCachedSettingsMap();
+  } catch {
+    try {
+      return await fetchAllSettingsFromDb();
+    } catch {
+      return {};
+    }
+  }
+});
+
+/**
+ * Reads a dynamic configuration entry from cached `public.settings`, falling back to
  * `DEFAULT_SETTINGS` if the key has not been customized yet.
  */
 export async function getSettingValue<T>(key: string, fallback: T): Promise<T> {
-  try {
-    const db = getDb();
-    const [row] = await db
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, key))
-      .limit(1);
-
-    if (row?.value !== undefined && row.value !== null) {
-      return row.value as T;
-    }
-  } catch {
-    // Graceful fallback to defaults during build or if DB is temporarily unreachable
+  const map = await getAllSettingsMap();
+  const val = map[key];
+  if (val !== undefined && val !== null) {
+    return val as T;
   }
-
   return getDefaultSettingValue<T>(key, fallback);
 }
 
 /**
- * Upserts a dynamic configuration entry into `public.settings` with admin attribution.
+ * Invalidates cached settings & ISR form pages immediately after an admin edits configuration.
+ */
+export function invalidateSettingsCache(): void {
+  try {
+    revalidateTag(SETTINGS_CACHE_TAG, { expire: 0 });
+    revalidatePath("/sop", "layout");
+  } catch {
+    // Safe no-op when invoked outside Next.js request context (e.g., CLI seed scripts)
+  }
+}
+
+/**
+ * Upserts a dynamic configuration entry into `public.settings` with admin attribution
+ * and immediately invalidates the shared settings cache.
  */
 export async function setSettingValue(params: {
   key: string;
@@ -60,6 +99,8 @@ export async function setSettingValue(params: {
         updatedAt: sql`now()`,
       },
     });
+
+  invalidateSettingsCache();
 }
 
 /**

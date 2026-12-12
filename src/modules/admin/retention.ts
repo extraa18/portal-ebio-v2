@@ -1,0 +1,279 @@
+import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { getDb } from "@/db";
+import { linkClicks, linkDailyStats, loans, rateLimits, tickets } from "@/db/schema";
+import { getSettingValue } from "@/lib/settings";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getServiceFormConfig } from "@/modules/forms/registry";
+import { getPiiFieldNames } from "@/modules/forms/validators";
+import { PROOFS_BUCKET } from "@/modules/inventory/storage";
+import type { ServiceType } from "@/types";
+
+export interface RetentionPolicy {
+  ticketRetentionDays: number;
+  contactAnonymizeAfterDays: number;
+  returnPhotoRetentionDays: number;
+  rawClickRetentionDays: number;
+}
+
+export const DEFAULT_RETENTION_POLICY: RetentionPolicy = {
+  ticketRetentionDays: 730,
+  contactAnonymizeAfterDays: 180,
+  returnPhotoRetentionDays: 90,
+  rawClickRetentionDays: 365,
+};
+
+const FALLBACK_PII_KEYS = [
+  "namaPj",
+  "nrpPj",
+  "kontakPj",
+  "namaKetupel",
+  "nrpKetupel",
+  "borrowerName",
+  "borrowerContact",
+  "penanggungJawab",
+  "ketuaPelaksana",
+  "contactPerson",
+] as const;
+
+export async function getRetentionPolicy(): Promise<RetentionPolicy> {
+  const raw = await getSettingValue<Partial<RetentionPolicy>>(
+    "retention_policy",
+    DEFAULT_RETENTION_POLICY,
+  );
+  return {
+    ticketRetentionDays:
+      typeof raw?.ticketRetentionDays === "number" && raw.ticketRetentionDays >= 30
+        ? raw.ticketRetentionDays
+        : DEFAULT_RETENTION_POLICY.ticketRetentionDays,
+    contactAnonymizeAfterDays:
+      typeof raw?.contactAnonymizeAfterDays === "number" && raw.contactAnonymizeAfterDays >= 7
+        ? raw.contactAnonymizeAfterDays
+        : DEFAULT_RETENTION_POLICY.contactAnonymizeAfterDays,
+    returnPhotoRetentionDays:
+      typeof raw?.returnPhotoRetentionDays === "number" && raw.returnPhotoRetentionDays >= 7
+        ? raw.returnPhotoRetentionDays
+        : DEFAULT_RETENTION_POLICY.returnPhotoRetentionDays,
+    rawClickRetentionDays:
+      typeof raw?.rawClickRetentionDays === "number" && raw.rawClickRetentionDays >= 30
+        ? raw.rawClickRetentionDays
+        : DEFAULT_RETENTION_POLICY.rawClickRetentionDays,
+  };
+}
+
+/**
+ * Strips all explicitly tagged `isPii: true` fields (plus known fallback keys) from a ticket's
+ * JSONB payload while keeping operational non-PII metadata intact for historical reporting (DEC-009).
+ */
+export function stripPiiFromPayload(
+  service: ServiceType,
+  payload: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  if (!payload || typeof payload !== "object") return {};
+
+  const piiKeys = new Set<string>(FALLBACK_PII_KEYS);
+  if (service !== "inventaris") {
+    const config = getServiceFormConfig(service);
+    if (config) {
+      for (const key of getPiiFieldNames(config)) {
+        piiKeys.add(key);
+      }
+    }
+  }
+
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (piiKeys.has(key)) continue;
+    sanitized[key] = value;
+  }
+  return sanitized;
+}
+
+export interface RetentionRunSummary {
+  policy: RetentionPolicy;
+  anonymizedTickets: number;
+  deletedReturnPhotos: number;
+  rolledUpClicks: number;
+  purgedTickets: number;
+  purgedRateLimits: number;
+}
+
+/**
+ * Executes the daily automated data-retention pipeline per PRD Section 13 & DEC-009:
+ * 1. Anonymize personal contact info on completed tickets (> contactAnonymizeAfterDays, unless retainPermanently).
+ * 2. Delete private return proof photos (> returnPhotoRetentionDays, unless linked ticket has retainPermanently).
+ * 3. Roll up raw shortlink clicks (> rawClickRetentionDays) into `link_daily_stats` and delete raw rows.
+ * 4. Purge expired tickets (> ticketRetentionDays, unless retainPermanently).
+ * 5. Clean up expired `rate_limits` buckets.
+ */
+export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
+  const db = getDb();
+  const policy = await getRetentionPolicy();
+  const now = Date.now();
+
+  const anonymizeCutoff = new Date(now - policy.contactAnonymizeAfterDays * 86_400_000);
+  const photoCutoff = new Date(now - policy.returnPhotoRetentionDays * 86_400_000);
+  const clickCutoff = new Date(now - policy.rawClickRetentionDays * 86_400_000);
+  const ticketCutoff = new Date(now - policy.ticketRetentionDays * 86_400_000);
+
+  // 1. Anonymize PII on eligible completed tickets + linked loans
+  const ticketsToAnonymize = await db
+    .select({
+      id: tickets.id,
+      service: tickets.service,
+      payload: tickets.payload,
+    })
+    .from(tickets)
+    .where(
+      and(
+        eq(tickets.retainPermanently, false),
+        isNull(tickets.contactAnonymizedAt),
+        isNotNull(tickets.completedAt),
+        lt(tickets.completedAt, anonymizeCutoff),
+      ),
+    )
+    .limit(200);
+
+  let anonymizedTickets = 0;
+  for (const row of ticketsToAnonymize) {
+    const cleanPayload = stripPiiFromPayload(row.service, row.payload);
+    await db.transaction(async (tx) => {
+      await tx
+        .update(tickets)
+        .set({
+          requesterName: null,
+          requesterContact: null,
+          payload: cleanPayload,
+          contactAnonymizedAt: sql`now()`,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(tickets.id, row.id));
+
+      await tx
+        .update(loans)
+        .set({
+          borrowerName: null,
+          borrowerContact: null,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(loans.ticketId, row.id));
+    });
+    anonymizedTickets += 1;
+  }
+
+  // 2. Delete private return proof photos older than retention policy (respecting retainPermanently)
+  const loansWithOldPhotos = await db
+    .select({
+      loanId: loans.id,
+      returnPhotoPath: loans.returnPhotoPath,
+    })
+    .from(loans)
+    .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+    .where(
+      and(
+        eq(tickets.retainPermanently, false),
+        isNotNull(loans.returnPhotoPath),
+        isNull(loans.returnPhotoDeletedAt),
+        isNotNull(loans.returnedAt),
+        lt(loans.returnedAt, photoCutoff),
+      ),
+    )
+    .limit(100);
+
+  let deletedReturnPhotos = 0;
+  if (loansWithOldPhotos.length > 0) {
+    const paths = loansWithOldPhotos
+      .map((r) => r.returnPhotoPath)
+      .filter((p): p is string => Boolean(p));
+
+    if (paths.length > 0) {
+      const supabase = createSupabaseAdminClient();
+      const { error } = await supabase.storage.from(PROOFS_BUCKET).remove(paths);
+      if (!error) {
+        await db
+          .update(loans)
+          .set({
+            returnPhotoPath: null,
+            returnPhotoDeletedAt: sql`now()`,
+            updatedAt: sql`now()`,
+          })
+          .where(
+            inArray(
+              loans.id,
+              loansWithOldPhotos.map((r) => r.loanId),
+            ),
+          );
+        deletedReturnPhotos = loansWithOldPhotos.length;
+      } else {
+        console.error("[retention] Failed deleting old return photos:", error.message);
+      }
+    }
+  }
+
+  // 3. Roll up raw shortlink clicks older than `rawClickRetentionDays` into `link_daily_stats`
+  const rolledUpClicks = await db.transaction(async (tx) => {
+    const grouped = await tx.execute(sql`
+      select
+        link_id,
+        (clicked_at at time zone 'Asia/Jakarta')::date as stat_date,
+        count(*)::int as total_clicks,
+        count(distinct ip_hash)::int as unique_visitors
+      from public.link_clicks
+      where clicked_at < ${clickCutoff.toISOString()}::timestamptz
+      group by link_id, (clicked_at at time zone 'Asia/Jakarta')::date
+    `);
+
+    const statRows = grouped as unknown as Array<{
+      link_id: number;
+      stat_date: string;
+      total_clicks: number;
+      unique_visitors: number;
+    }>;
+
+    let totalRolled = 0;
+    for (const s of statRows) {
+      totalRolled += Number(s.total_clicks);
+      await tx
+        .insert(linkDailyStats)
+        .values({
+          linkId: Number(s.link_id),
+          statDate: String(s.stat_date).slice(0, 10),
+          totalClicks: Number(s.total_clicks),
+          uniqueVisitors: Number(s.unique_visitors),
+        })
+        .onConflictDoUpdate({
+          target: [linkDailyStats.linkId, linkDailyStats.statDate],
+          set: {
+            totalClicks: sql`${linkDailyStats.totalClicks} + ${Number(s.total_clicks)}`,
+            uniqueVisitors: sql`${linkDailyStats.uniqueVisitors} + ${Number(s.unique_visitors)}`,
+          },
+        });
+    }
+
+    if (totalRolled > 0) {
+      await tx.delete(linkClicks).where(lt(linkClicks.clickedAt, clickCutoff));
+    }
+
+    return totalRolled;
+  });
+
+  // 4. Purge expired tickets (> ticketRetentionDays, unless retainPermanently = true)
+  const purgedTicketRows = await db
+    .delete(tickets)
+    .where(and(eq(tickets.retainPermanently, false), lt(tickets.createdAt, ticketCutoff)))
+    .returning({ id: tickets.id });
+
+  // 5. Purge expired rate limit buckets
+  const purgedRateRows = await db
+    .delete(rateLimits)
+    .where(lt(rateLimits.resetAt, sql`now()`))
+    .returning({ key: rateLimits.key });
+
+  return {
+    policy,
+    anonymizedTickets,
+    deletedReturnPhotos,
+    rolledUpClicks,
+    purgedTickets: purgedTicketRows.length,
+    purgedRateLimits: purgedRateRows.length,
+  };
+}

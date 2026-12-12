@@ -333,9 +333,78 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-017 — Admin Panel Lengkap, Cron Retensi Data & Ekspor CSV Aman
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 7 (Admin Panel, Pengaturan Dinamis, Rekap CSV & Retensi Data)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Pemisahan Peran `admin` vs `operator` di Server (`requireAdminApi`):**
+     - Pengurus dengan peran `operator` (CP layanan) dapat memantau dashboard, mengelola tiket (ubah status, catatan publik/internal, balas WA), mengelola shortener, dan memproses inventaris.
+     - Perubahan pengaturan global (`/api/admin/settings`), manajemen whitelist pengurus (`/api/admin/admins`), dan pemicu manual retensi data (`/api/admin/retention/run`) dikunci dengan `requireAdminApi({ superAdminOnly: true })` serta memiliki proteksi anti-lockout (admin tidak dapat menghapus, menonaktifkan, atau menurunkan peran akunnya sendiri).
+  2. **Cron Retensi Data Terpadu (`/api/cron/retention`, dijadwalkan harian lewat `vercel.json`):**
+     - Membaca angka hari dinamis dari `settings.retention_policy` (default: 180 hari anonimisasi kontak pasca `completed_at`, 90 hari hapus foto bukti pasca `returned_at`, 365 hari ringkas klik mentah ke `link_daily_stats`, 730 hari hapus tiket lama).
+     - Mematuhi `DEC-009`: menyapu semua field `isPii: true` dalam JSONB `tickets.payload` memakai `stripPiiFromPayload()` serta `loans.borrower_name`/`borrower_contact`, dan selalu menghormati saklar **"Tahan Data"** (`tickets.retain_permanently = true`) baik saat anonimisasi kontak, pembersihan foto bukti, maupun penghapusan tiket.
+  3. **Ekspor CSV Siap Excel & Bebas Formula Injection (`src/modules/admin/csv.ts`):**
+     - Seluruh sel yang diawali karakter formula spreadsheet (`=`, `+`, `-`, `@`, `\t`) diberi awalan petik tunggal `'` dan dibungkus standar RFC 4180 + UTF-8 BOM (`\uFEFF`) agar file rekap tiket & inventaris terbuka rapi langsung di Microsoft Excel tanpa risiko _CSV injection_.
+  4. **Jadwal Cron Kompatibel Paket Gratis Vercel Hobby (`vercel.json`):**
+     - Menjadwalkan `/api/cron/inventory-overdue` pukul `01:00 UTC` (08:00 WIB) dan `/api/cron/retention` pukul `02:00 UTC` (09:00 WIB) sekali per hari sesuai kuota cron Vercel Hobby, keduanya terproteksi `CRON_SECRET`.
+
+---
+
+### DEC-017 — Admin Panel Lengkap, Cron Retensi Data & Ekspor CSV Aman
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 7 (Admin Panel, Pengaturan Dinamis, Rekap CSV & Retensi Data)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Pemisahan Peran `admin` vs `operator` di Server (`requireAdminApi`):**
+     - Pengurus dengan peran `operator` (CP layanan) dapat memantau dashboard, mengelola tiket (ubah status, catatan publik/internal, balas WA), mengelola shortener, dan memproses inventaris.
+     - Perubahan pengaturan global (`/api/admin/settings`), manajemen whitelist pengurus (`/api/admin/admins`), dan pemicu manual retensi data (`/api/admin/retention/run`) dikunci dengan `requireAdminApi({ superAdminOnly: true })` serta memiliki proteksi anti-lockout (admin tidak dapat menghapus, menonaktifkan, atau menurunkan peran akunnya sendiri).
+  2. **Cron Retensi Data Terpadu (`/api/cron/retention`, dijadwalkan harian lewat `vercel.json`):**
+     - Membaca angka hari dinamis dari `settings.retention_policy` (default: 180 hari anonimisasi kontak pasca `completed_at`, 90 hari hapus foto bukti pasca `returned_at`, 365 hari ringkas klik mentah ke `link_daily_stats`, 730 hari hapus tiket lama).
+     - Mematuhi `DEC-009`: menyapu semua field `isPii: true` dalam JSONB `tickets.payload` memakai `stripPiiFromPayload()` serta `loans.borrower_name`/`borrower_contact`, dan selalu menghormati saklar **"Tahan Data"** (`tickets.retain_permanently = true`) baik saat anonimisasi kontak, pembersihan foto bukti, maupun penghapusan tiket.
+  3. **Ekspor CSV Siap Excel & Bebas Formula Injection (`src/modules/admin/csv.ts`):**
+     - Seluruh sel yang diawali karakter formula spreadsheet (`=`, `+`, `-`, `@`, `\t`) diberi awalan petik tunggal `'` dan dibungkus standar RFC 4180 + UTF-8 BOM (`\uFEFF`) agar file rekap tiket & inventaris terbuka rapi langsung di Microsoft Excel tanpa risiko _CSV injection_.
+  4. **Jadwal Cron Kompatibel Paket Gratis Vercel Hobby (`vercel.json`):**
+     - Menjadwalkan `/api/cron/inventory-overdue` pukul `01:00 UTC` (08:00 WIB) dan `/api/cron/retention` pukul `02:00 UTC` (09:00 WIB) sekali per hari sesuai kuota cron Vercel Hobby, keduanya terproteksi `CRON_SECRET`.
+
+---
+
+### DEC-018 — Optimasi Latensi Produksi (Co-Location Region, Singleton DB Pool, Tag Cache & Auth Dedup)
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Optimasi Performa Pasca-Tahap 7
+- **Status:** Ditetapkan
+- **Akar Masalah Terukur di Produksi:**
+  - Benchmark live ke `portal-ebio-v2.vercel.app` menemukan TTFB `2.5–4.1 detik` pada rute dinamis karena kombinasi: (1) Vercel Serverless Function berjalan di default `iad1` (Washington DC, AS) sementara Supabase Postgres berada di `ap-south-1` (Mumbai), (2) `src/db/index.ts` tidak men-cache singleton pool pada `NODE_ENV === "production"` sehingga tiap `getDb()` membuka handshake TCP+TLS baru (~1.150 ms), (3) halaman form `/sop/*` memakai `force-dynamic` dengan query `settings` terpisah, (4) triple auth roundtrip (`proxy.ts` + `admin/layout.tsx` + `page.tsx`), dan (5) belum adanya `loading.tsx` skeleton.
+- **Keputusan Perbaikan:**
+  1. **Singleton DB pool di production (`src/db/index.ts`):** Menyimpan `postgresClient` & `drizzleDb` pada `globalThis` juga di mode produksi agar warm Serverless isolate memakai ulang koneksi tanpa TLS handshake berulang.
+  2. **Co-location Vercel Region (`vercel.json`):** Menetapkan `"regions": ["bom1"]` (Mumbai — zona `ap-south-1` yang sama dengan Supabase DB) untuk memangkas roundtrip server ↔ database dari ~250 ms menjadi < 10 ms.
+  3. **Cache `public.settings` 1 query + ISR untuk halaman form (`src/lib/settings.ts`, `/sop/surat`, `/sop/desain`, `/sop/konsul`):** Membaca seluruh tabel `settings` dalam 1 query yang dibungkus `unstable_cache` (tag `portal-settings`, TTL 300 dtk) + `React.cache()`, dan mengubah 3 halaman form SOP ke ISR (`revalidate = 300`) agar disajikan langsung dari Edge Cache Singapore (`sin1`) + otomatis ter-prefetch Next.js `<Link>`. Setiap simpan di Admin langsung memanggil `revalidateTag("portal-settings", { expire: 0 })` & `revalidatePath("/sop", "layout")` sehingga perubahan admin tetap langsung berlaku instan.
+  4. **Deduplikasi Auth Admin (`src/lib/auth/admin.ts`, `src/proxy.ts`):** `proxy.ts` memakai verifikasi JWT lokal `supabase.auth.getClaims()` (0 network roundtrip), `getAuthenticatedAdmin()` dibungkus `React.cache()` (menghilangkan duplikasi antara `layout.tsx` & `page.tsx`), dan lookup whitelist `admins` di-cache dengan tag `portal-admins` (langsung di-invalidate saat mutasi whitelist).
+  5. **Respons Navigasi Instan & Gambar Bawah Lipatan:** Menambahkan `loading.tsx` di `/sop`, `/lacak/[kode]`, dan `/admin`, serta mengganti gambar footer di bawah lipatan menjadi `loading="lazy"` sesuai panduan *Modern Web Guidance*.
+
+---
+
+### DEC-018 — Optimasi Latensi Produksi (Co-Location Region, Singleton DB Pool, Tag Cache & Auth Dedup)
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Optimasi Performa Pasca-Tahap 7
+- **Status:** Ditetapkan
+- **Akar Masalah Terukur di Produksi:**
+  - Benchmark live ke `portal-ebio-v2.vercel.app` menemukan TTFB `2.5–4.1 detik` pada rute dinamis karena kombinasi: (1) Vercel Serverless Function berjalan di default `iad1` (Washington DC, AS) sementara Supabase Postgres berada di `ap-south-1` (Mumbai), (2) `src/db/index.ts` tidak men-cache singleton pool pada `NODE_ENV === "production"` sehingga tiap `getDb()` membuka handshake TCP+TLS baru (~1.150 ms), (3) halaman form `/sop/*` memakai `force-dynamic` dengan query `settings` terpisah, (4) triple auth roundtrip (`proxy.ts` + `admin/layout.tsx` + `page.tsx`), dan (5) belum adanya `loading.tsx` skeleton.
+- **Keputusan Perbaikan:**
+  1. **Singleton DB pool di production (`src/db/index.ts`):** Menyimpan `postgresClient` & `drizzleDb` pada `globalThis` juga di mode produksi agar warm Serverless isolate memakai ulang koneksi tanpa TLS handshake berulang.
+  2. **Co-location Vercel Region (`vercel.json`):** Menetapkan `"regions": ["bom1"]` (Mumbai — zona `ap-south-1` yang sama dengan Supabase DB) untuk memangkas roundtrip server ↔ database dari ~250 ms menjadi < 10 ms.
+  3. **Cache `public.settings` 1 query + ISR untuk halaman form (`src/lib/settings.ts`, `/sop/surat`, `/sop/desain`, `/sop/konsul`):** Membaca seluruh tabel `settings` dalam 1 query yang dibungkus `unstable_cache` (tag `portal-settings`, TTL 300 dtk) + `React.cache()`, dan mengubah 3 halaman form SOP ke ISR (`revalidate = 300`) agar disajikan langsung dari Edge Cache Singapore (`sin1`) + otomatis ter-prefetch Next.js `<Link>`. Setiap simpan di Admin langsung memanggil `revalidateTag("portal-settings", { expire: 0 })` & `revalidatePath("/sop", "layout")` sehingga perubahan admin tetap langsung berlaku instan.
+  4. **Deduplikasi Auth Admin (`src/lib/auth/admin.ts`, `src/proxy.ts`):** `proxy.ts` memakai verifikasi JWT lokal `supabase.auth.getClaims()` (0 network roundtrip), `getAuthenticatedAdmin()` dibungkus `React.cache()` (menghilangkan duplikasi antara `layout.tsx` & `page.tsx`), dan lookup whitelist `admins` di-cache dengan tag `portal-admins` (langsung di-invalidate saat mutasi whitelist).
+  5. **Respons Navigasi Instan & Gambar Bawah Lipatan:** Menambahkan `loading.tsx` di `/sop`, `/lacak/[kode]`, dan `/admin`, serta mengganti gambar footer di bawah lipatan menjadi `loading="lazy"` sesuai panduan _Modern Web Guidance_.
+
+---
+
 ## Catatan Tahap Mendatang (Diisi Bertahap)
 
-- **Tahap 7:** Desain cron retensi data dan fitur ekspor CSV.
 - **Tahap 8:** Temuan audit keamanan, mobile 360px, aksesibilitas, dan anti AI-slop.
 
 ---

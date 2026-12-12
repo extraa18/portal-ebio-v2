@@ -6,7 +6,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { SURAT_FORM_CONFIG } from "@/modules/forms/configs/surat";
 import { getDynamicOptionsForForm } from "@/modules/tickets/service";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Permintaan Surat (SRT)",

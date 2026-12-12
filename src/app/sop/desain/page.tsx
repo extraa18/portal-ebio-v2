@@ -7,7 +7,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { DESAIN_FORM_CONFIG } from "@/modules/forms/configs/desain";
 import { getDynamicOptionsForForm } from "@/modules/tickets/service";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Request Desain (DSN) · MEDFO",

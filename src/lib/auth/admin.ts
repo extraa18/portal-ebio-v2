@@ -1,9 +1,13 @@
 import type { User } from "@supabase/supabase-js";
 import { and, eq, sql } from "drizzle-orm";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { getDb } from "@/db";
 import { admins, type AdminRow } from "@/db/schema";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export const ADMIN_WHITELIST_CACHE_TAG = "portal-admins";
 
 export type AdminAuthResult =
   | { status: "unconfigured" }
@@ -22,28 +26,63 @@ export function getSafeRedirectPath(rawNext: string | null | undefined, fallback
   return rawNext;
 }
 
-/**
- * Checks whether the given email belongs to an active whitelisted admin/operator.
- */
-export async function findActiveAdminByEmail(email: string): Promise<AdminRow | null> {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized) return null;
-
+async function fetchActiveAdminRowByEmail(normalizedEmail: string): Promise<AdminRow | null> {
   const db = getDb();
   const [admin] = await db
     .select()
     .from(admins)
-    .where(and(sql`lower(${admins.email}) = ${normalized}`, eq(admins.active, true)))
+    .where(and(sql`lower(${admins.email}) = ${normalizedEmail}`, eq(admins.active, true)))
     .limit(1);
 
   return admin ?? null;
 }
 
+const getCachedAdminRowByEmail = unstable_cache(
+  fetchActiveAdminRowByEmail,
+  ["portal-active-admin-v1"],
+  { revalidate: 120, tags: [ADMIN_WHITELIST_CACHE_TAG] },
+);
+
+export function invalidateAdminWhitelistCache(): void {
+  try {
+    revalidateTag(ADMIN_WHITELIST_CACHE_TAG, { expire: 0 });
+  } catch {
+    // Safe no-op outside Next.js request context
+  }
+}
+
+/**
+ * Checks whether the given email belongs to an active whitelisted admin/operator.
+ * Uses tag-cached lookup (immediately invalidated on admin mutations) with safe fallback.
+ */
+export async function findActiveAdminByEmail(email: string): Promise<AdminRow | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+
+  let row: AdminRow | null = null;
+  try {
+    row = await getCachedAdminRowByEmail(normalized);
+  } catch {
+    row = await fetchActiveAdminRowByEmail(normalized);
+  }
+
+  if (!row) return null;
+
+  // Ensure Date fields stay proper Date instances even after JSON cache serialization
+  return {
+    ...row,
+    createdAt: new Date(row.createdAt),
+    updatedAt: new Date(row.updatedAt),
+  };
+}
+
 /**
  * Verifies the current Supabase Auth user via `getUser()` (never trusts client session or
  * `user_metadata`) and matches their verified email against the active `admins` whitelist.
+ * Wrapped in `React.cache()` so `admin/layout.tsx` and nested `page.tsx` deduplicate into
+ * a single auth check per server request (DEC-018).
  */
-export async function getAuthenticatedAdmin(): Promise<AdminAuthResult> {
+export const getAuthenticatedAdmin = cache(async (): Promise<AdminAuthResult> => {
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
     !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
@@ -73,7 +112,7 @@ export async function getAuthenticatedAdmin(): Promise<AdminAuthResult> {
   }
 
   return { status: "authorized", admin, user };
-}
+});
 
 /**
  * Explicit server guard for Admin pages & Server Components (DEC-009).

@@ -38,10 +38,10 @@ export function getDb(): Database {
 
   const db = drizzle(client, { schema: fullSchema });
 
-  if (process.env.NODE_ENV !== "production") {
-    globalForDb.postgresClient = client;
-    globalForDb.drizzleDb = db;
-  }
+  // Cache singleton pool across warm Serverless invocations in BOTH dev and production
+  // to avoid creating a fresh TCP+TLS handshake to Supabase on every getDb() call (DEC-018).
+  globalForDb.postgresClient = client;
+  globalForDb.drizzleDb = db;
 
   return db;
 }

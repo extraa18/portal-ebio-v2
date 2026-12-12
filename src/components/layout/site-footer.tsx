@@ -14,7 +14,7 @@ export function SiteFooter() {
                 alt="Logo E-BIO PENS"
                 width={32}
                 height={36}
-                loading="eager"
+                loading="lazy"
                 className="h-9 w-8 object-contain"
               />
               <div>
@@ -35,7 +35,7 @@ export function SiteFooter() {
                 alt="Logo PENS"
                 width={48}
                 height={24}
-                loading="eager"
+                loading="lazy"
                 className="h-6 w-12 object-contain opacity-90"
               />
               <span className="h-4 w-px bg-white/20" aria-hidden="true" />
@@ -44,7 +44,7 @@ export function SiteFooter() {
                 alt="Logo KM PENS"
                 width={28}
                 height={28}
-                loading="eager"
+                loading="lazy"
                 className="size-7 object-contain opacity-90"
               />
             </div>

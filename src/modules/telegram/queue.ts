@@ -69,7 +69,7 @@ export async function enqueueNewTicketTelegramNotification(params: {
 
   const cleanOrigin = params.origin.replace(/\/$/, "");
   const trackingUrl = `${cleanOrigin}/lacak/${params.ticket.code}`;
-  const adminUrl = `${cleanOrigin}/admin`;
+  const adminUrl = `${cleanOrigin}/admin/tiket/${params.ticket.id}`;
 
   const payloadHtml = formatTelegramTicketHtml({
     ticket: params.ticket,

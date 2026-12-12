@@ -7,7 +7,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { KONSUL_FORM_CONFIG } from "@/modules/forms/configs/konsul";
 import { getDynamicOptionsForForm } from "@/modules/tickets/service";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Konsul Desain (KSL) · MEDFO",

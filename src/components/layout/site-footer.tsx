@@ -100,11 +100,6 @@ export function SiteFooter() {
                   Admin Panel Pengurus
                 </Link>
               </li>
-              <li>
-                <Link href="/dev/styleguide" className="hover:text-gold-400 transition-colors">
-                  Design System &amp; Styleguide
-                </Link>
-              </li>
             </ul>
           </div>
         </div>

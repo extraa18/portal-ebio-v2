@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Copy, Download, ExternalLink, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, Download, ExternalLink, Search, Trash2 } from "lucide-react";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,11 +15,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmptyState, ErrorAlert, LoadingCardSkeleton } from "@/components/ui/state-feedback";
 import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
+import { requireAdminPage } from "@/lib/auth/admin";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Design System & Styleguide",
+  title: "Design System & Styleguide · Internal",
   description:
     "Panduan tipografi, palet warna resmi E-BIO, skala ruang, komponen UI, dan badge status Portal E-BIO v2.",
+  robots: { index: false, follow: false },
 };
 
 const COLOR_GROUPS = [
@@ -141,14 +145,25 @@ const LOAN_STATUSES: readonly BadgeStatusKey[] = [
   "terlambat",
 ];
 
-export default function StyleguidePage() {
+export default async function StyleguidePage() {
+  await requireAdminPage();
+
   return (
     <PortalShell>
       <div className="mx-auto max-w-6xl space-y-14 px-4 py-10 sm:px-6 sm:py-14">
         {/* Header */}
         <header className="border-border max-w-3xl space-y-3 border-b pb-8">
-          <div className="border-navy-200 bg-navy-50 text-navy-700 inline-flex items-center gap-2 rounded-md border px-2.5 py-1 font-mono text-xs font-semibold">
-            /dev/styleguide · DEC-010
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="border-navy-200 bg-navy-50 text-navy-700 inline-flex items-center gap-2 rounded-md border px-2.5 py-1 font-mono text-xs font-semibold">
+              /dev/styleguide · Khusus Pengurus
+            </div>
+            <Link
+              href="/admin"
+              className="text-navy-700 hover:text-navy-900 inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden="true" />
+              <span>Kembali ke Admin Panel</span>
+            </Link>
           </div>
           <h1 className="font-heading text-navy-900 text-3xl font-extrabold tracking-tight sm:text-4xl">
             Design System Portal E-BIO v2

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { DEFAULT_SETTINGS, SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
 import { settings } from "@/db/schema";
@@ -29,6 +29,37 @@ export async function getSettingValue<T>(key: string, fallback: T): Promise<T> {
   }
 
   return getDefaultSettingValue<T>(key, fallback);
+}
+
+/**
+ * Upserts a dynamic configuration entry into `public.settings` with admin attribution.
+ */
+export async function setSettingValue(params: {
+  key: string;
+  value: unknown;
+  description?: string;
+  updatedByAdminId?: number | null;
+}): Promise<void> {
+  const db = getDb();
+  const defaultMeta = DEFAULT_SETTINGS.find((item) => item.key === params.key);
+  const description = params.description ?? defaultMeta?.description ?? null;
+
+  await db
+    .insert(settings)
+    .values({
+      key: params.key,
+      value: params.value,
+      description,
+      updatedBy: params.updatedByAdminId ?? null,
+    })
+    .onConflictDoUpdate({
+      target: settings.key,
+      set: {
+        value: params.value,
+        updatedBy: params.updatedByAdminId ?? null,
+        updatedAt: sql`now()`,
+      },
+    });
 }
 
 /**

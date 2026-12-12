@@ -1,0 +1,282 @@
+import { desc, eq, sql } from "drizzle-orm";
+import { getDb } from "@/db";
+import { telegramNotifications, tickets, type TicketRow } from "@/db/schema";
+import { getSettingValue, setSettingValue } from "@/lib/settings";
+import type { ServiceType } from "@/types";
+import { isTelegramConfigured, sendTelegramMessage } from "./client";
+import { buildTicketInlineKeyboard, formatTelegramTicketHtml } from "./formatter";
+import {
+  DEFAULT_TELEGRAM_ROUTING,
+  type TelegramInlineKeyboardMarkup,
+  type TelegramRoutingMap,
+} from "./types";
+
+// Exponential retry backoff schedule (seconds): 1m, 5m, 15m, 30m, 60m
+const RETRY_BACKOFF_SECONDS = [60, 300, 900, 1800, 3600] as const;
+
+export function getRetryDelaySeconds(attemptNumber: number): number {
+  const index = Math.min(Math.max(attemptNumber - 1, 0), RETRY_BACKOFF_SECONDS.length - 1);
+  return RETRY_BACKOFF_SECONDS[index] ?? 3600;
+}
+
+export async function getTelegramRouting(): Promise<TelegramRoutingMap> {
+  const raw = await getSettingValue<Partial<TelegramRoutingMap>>(
+    "telegram_routing",
+    DEFAULT_TELEGRAM_ROUTING,
+  );
+  return {
+    surat: { ...DEFAULT_TELEGRAM_ROUTING.surat, ...(raw?.surat ?? {}) },
+    desain: { ...DEFAULT_TELEGRAM_ROUTING.desain, ...(raw?.desain ?? {}) },
+    konsul: { ...DEFAULT_TELEGRAM_ROUTING.konsul, ...(raw?.konsul ?? {}) },
+    inventaris: { ...DEFAULT_TELEGRAM_ROUTING.inventaris, ...(raw?.inventaris ?? {}) },
+  };
+}
+
+export async function saveTelegramRouting(
+  routing: TelegramRoutingMap,
+  updatedByAdminId: number,
+): Promise<void> {
+  await setSettingValue({
+    key: "telegram_routing",
+    value: routing,
+    updatedByAdminId,
+  });
+}
+
+export function getConfiguredPortalOrigin(fallbackOrigin?: string): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (configured && configured.startsWith("http")) {
+    return configured.replace(/\/$/, "");
+  }
+  return (fallbackOrigin ?? "http://localhost:3000").replace(/\/$/, "");
+}
+
+/**
+ * Enqueues a `new_ticket` notification into `telegram_notifications` (outbox pattern).
+ * Safely skips if routing for the service is disabled or unconfigured.
+ * Protected from duplicate rows by partial unique index `telegram_notifications_new_ticket_uidx`.
+ */
+export async function enqueueNewTicketTelegramNotification(params: {
+  ticket: TicketRow;
+  origin: string;
+}): Promise<{ enqueued: true; notificationId: number } | { enqueued: false; reason: string }> {
+  const routing = await getTelegramRouting();
+  const target = routing[params.ticket.service];
+
+  if (!target?.enabled || !target.chatId.trim()) {
+    return { enqueued: false, reason: "routing_disabled" };
+  }
+
+  const cleanOrigin = params.origin.replace(/\/$/, "");
+  const trackingUrl = `${cleanOrigin}/lacak/${params.ticket.code}`;
+  const adminUrl = `${cleanOrigin}/admin`;
+
+  const payloadHtml = formatTelegramTicketHtml({
+    ticket: params.ticket,
+    trackingUrl,
+    adminUrl,
+  });
+  const replyMarkup = buildTicketInlineKeyboard({
+    ticketId: params.ticket.id,
+    status: params.ticket.status,
+    adminUrl,
+    trackingUrl,
+  });
+
+  const db = getDb();
+  const [inserted] = await db
+    .insert(telegramNotifications)
+    .values({
+      ticketId: params.ticket.id,
+      notificationType: "new_ticket",
+      chatId: target.chatId.trim(),
+      threadId: target.threadId,
+      payloadHtml,
+      replyMarkup: replyMarkup as Record<string, unknown> | null,
+      status: "pending",
+    })
+    .onConflictDoNothing()
+    .returning({ id: telegramNotifications.id });
+
+  if (!inserted) {
+    return { enqueued: false, reason: "already_enqueued" };
+  }
+
+  return { enqueued: true, notificationId: inserted.id };
+}
+
+interface ClaimedNotificationRow {
+  id: number;
+  chat_id: string;
+  thread_id: number | null;
+  payload_html: string;
+  reply_markup: TelegramInlineKeyboardMarkup | null;
+  attempts: number;
+  max_attempts: number;
+}
+
+/**
+ * Recovers rows stuck in `processing` for > 5 minutes (per DEC-009), atomically claims
+ * due `pending` rows via `FOR UPDATE SKIP LOCKED`, and attempts Telegram delivery.
+ */
+export async function processTelegramRetryQueue(options?: {
+  limit?: number;
+  onlyId?: number;
+}): Promise<{ processed: number; sent: number; failed: number; skippedConfig: boolean }> {
+  if (!isTelegramConfigured()) {
+    return { processed: 0, sent: 0, failed: 0, skippedConfig: true };
+  }
+
+  const db = getDb();
+  const limit = Math.min(Math.max(options?.limit ?? 15, 1), 50);
+
+  // 1. Recover stale `processing` rows older than 5 minutes (DEC-009)
+  await db.execute(sql`
+    update public.telegram_notifications
+    set status = 'pending',
+        next_retry_at = now(),
+        last_error = coalesce(last_error, 'Recovered from stale processing state'),
+        updated_at = now()
+    where status = 'processing'
+      and updated_at < now() - interval '5 minutes'
+  `);
+
+  // 2. Atomically claim due pending rows without double-delivery across concurrent invocations
+  const claimedRows = options?.onlyId
+    ? await db.execute(sql`
+        update public.telegram_notifications
+        set status = 'processing', updated_at = now()
+        where id = ${options.onlyId}
+          and status = 'pending'
+        returning id, chat_id, thread_id, payload_html, reply_markup, attempts, max_attempts
+      `)
+    : await db.execute(sql`
+        with due as (
+          select id
+          from public.telegram_notifications
+          where status = 'pending'
+            and next_retry_at <= now()
+          order by next_retry_at asc
+          limit ${limit}
+          for update skip locked
+        )
+        update public.telegram_notifications as tn
+        set status = 'processing', updated_at = now()
+        from due
+        where tn.id = due.id
+        returning tn.id, tn.chat_id, tn.thread_id, tn.payload_html, tn.reply_markup, tn.attempts, tn.max_attempts
+      `);
+
+  const rows = claimedRows as unknown as ClaimedNotificationRow[];
+  let sent = 0;
+  let failed = 0;
+
+  for (const row of rows) {
+    const nextAttempt = Number(row.attempts) + 1;
+    const delivery = await sendTelegramMessage({
+      chatId: row.chat_id,
+      threadId: row.thread_id,
+      html: row.payload_html,
+      replyMarkup: row.reply_markup,
+    });
+
+    if (delivery.ok) {
+      sent += 1;
+      await db
+        .update(telegramNotifications)
+        .set({
+          status: "sent",
+          messageId: delivery.result.message_id,
+          attempts: nextAttempt,
+          lastError: null,
+          sentAt: sql`now()`,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(telegramNotifications.id, Number(row.id)));
+    } else {
+      failed += 1;
+      const exhausted = nextAttempt >= Number(row.max_attempts);
+      const delaySec = getRetryDelaySeconds(nextAttempt);
+
+      await db
+        .update(telegramNotifications)
+        .set({
+          status: exhausted ? "failed" : "pending",
+          attempts: nextAttempt,
+          lastError: delivery.error,
+          nextRetryAt: exhausted ? sql`now()` : sql`now() + (${delaySec} || ' seconds')::interval`,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(telegramNotifications.id, Number(row.id)));
+    }
+  }
+
+  return { processed: rows.length, sent, failed, skippedConfig: false };
+}
+
+export interface TelegramNotificationLogItem {
+  id: number;
+  ticketId: number | null;
+  ticketCode: string | null;
+  ticketService: ServiceType | null;
+  notificationType: string;
+  chatId: string;
+  threadId: number | null;
+  messageId: number | null;
+  status: string;
+  attempts: number;
+  maxAttempts: number;
+  lastError: string | null;
+  sentAt: string | null;
+  createdAt: string;
+}
+
+export async function listRecentTelegramNotifications(
+  limit = 25,
+): Promise<TelegramNotificationLogItem[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: telegramNotifications.id,
+      ticketId: telegramNotifications.ticketId,
+      ticketCode: tickets.code,
+      ticketService: tickets.service,
+      notificationType: telegramNotifications.notificationType,
+      chatId: telegramNotifications.chatId,
+      threadId: telegramNotifications.threadId,
+      messageId: telegramNotifications.messageId,
+      status: telegramNotifications.status,
+      attempts: telegramNotifications.attempts,
+      maxAttempts: telegramNotifications.maxAttempts,
+      lastError: telegramNotifications.lastError,
+      sentAt: telegramNotifications.sentAt,
+      createdAt: telegramNotifications.createdAt,
+    })
+    .from(telegramNotifications)
+    .leftJoin(tickets, eq(telegramNotifications.ticketId, tickets.id))
+    .orderBy(desc(telegramNotifications.createdAt))
+    .limit(limit);
+
+  return rows.map((r) => ({
+    ...r,
+    sentAt: r.sentAt ? r.sentAt.toISOString() : null,
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
+export async function resetNotificationForManualRetry(notificationId: number): Promise<boolean> {
+  const db = getDb();
+  const [updated] = await db
+    .update(telegramNotifications)
+    .set({
+      status: "pending",
+      attempts: 0,
+      nextRetryAt: sql`now()`,
+      lastError: null,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(telegramNotifications.id, notificationId))
+    .returning({ id: telegramNotifications.id });
+
+  return Boolean(updated);
+}

@@ -1,0 +1,404 @@
+import crypto from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { getDb } from "@/db";
+import { telegramNotifications, ticketEvents, tickets, type TicketRow } from "@/db/schema";
+import { getPublicTicketByCode } from "@/modules/tickets/service";
+import {
+  answerTelegramCallbackQuery,
+  editTelegramMessage,
+  getTelegramChatMember,
+  getTelegramWebhookSecret,
+  sendTelegramMessage,
+} from "./client";
+import {
+  buildTicketInlineKeyboard,
+  escapeTelegramHtml,
+  formatHelpCommandReplyHtml,
+  formatIdCommandReplyHtml,
+  formatStatusCommandReplyHtml,
+  formatTelegramActorName,
+  formatTelegramTicketHtml,
+} from "./formatter";
+import { getConfiguredPortalOrigin, getTelegramRouting } from "./queue";
+import type { TelegramCallbackQuery, TelegramMessage, TelegramUpdate } from "./types";
+
+const ACTIVE_MEMBER_STATUSES = new Set(["creator", "administrator", "member"]);
+
+/**
+ * Constant-time comparison for webhook secret and cron secret headers.
+ */
+export function verifySecretToken(
+  provided: string | null | undefined,
+  expected: string | null,
+): boolean {
+  if (!provided || !expected) return false;
+  const a = crypto.createHash("sha256").update(provided).digest();
+  const b = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function verifyTelegramWebhookHeader(headerValue: string | null): boolean {
+  return verifySecretToken(headerValue, getTelegramWebhookSecret());
+}
+
+export interface ParsedTelegramCommand {
+  command: "status" | "bantuan" | "id";
+  arg: string;
+}
+
+/**
+ * Parses `/status SRT-0001`, `/bantuan`, `/help`, `/start`, and `/id` (including `@botusername` suffix).
+ */
+export function parseTelegramCommand(rawText: string | undefined): ParsedTelegramCommand | null {
+  if (!rawText) return null;
+  const trimmed = rawText.trim();
+  if (!trimmed.startsWith("/")) return null;
+
+  const [head, ...rest] = trimmed.split(/\s+/);
+  if (!head) return null;
+
+  const baseCmd = head.slice(1).split("@")[0]?.toLowerCase() ?? "";
+  const arg = rest.join(" ").trim();
+
+  if (baseCmd === "status") return { command: "status", arg };
+  if (baseCmd === "bantuan" || baseCmd === "help" || baseCmd === "start") {
+    return { command: "bantuan", arg };
+  }
+  if (baseCmd === "id") return { command: "id", arg };
+
+  return null;
+}
+
+export interface ParsedTicketCallback {
+  action: "claim" | "complete";
+  ticketId: number;
+}
+
+export function parseTicketCallbackData(rawData: string | undefined): ParsedTicketCallback | null {
+  if (!rawData) return null;
+  const match = /^ticket:(claim|complete):(\d+)$/.exec(rawData.trim());
+  if (!match) return null;
+
+  const action = match[1] as "claim" | "complete";
+  const ticketId = Number(match[2]);
+  if (!Number.isSafeInteger(ticketId) || ticketId <= 0) return null;
+
+  return { action, ticketId };
+}
+
+async function isConfiguredCpChat(chatId: number): Promise<boolean> {
+  const chatIdStr = String(chatId);
+  const routing = await getTelegramRouting();
+  return Object.values(routing).some((entry) => entry.chatId.trim() === chatIdStr);
+}
+
+async function handleBotCommand(message: TelegramMessage, origin: string): Promise<void> {
+  const parsed = parseTelegramCommand(message.text);
+  if (!parsed) return;
+
+  const chatId = message.chat.id;
+  const threadId = message.message_thread_id ?? null;
+
+  if (parsed.command === "bantuan") {
+    await sendTelegramMessage({
+      chatId,
+      threadId,
+      html: formatHelpCommandReplyHtml(),
+    });
+    return;
+  }
+
+  if (parsed.command === "id") {
+    await sendTelegramMessage({
+      chatId,
+      threadId,
+      html: formatIdCommandReplyHtml({
+        chatId,
+        chatTitle: message.chat.title,
+        threadId: message.message_thread_id,
+      }),
+    });
+    return;
+  }
+
+  if (parsed.command === "status") {
+    const code = parsed.arg.split(/\s+/)[0]?.trim().toUpperCase() ?? "";
+    if (!code) {
+      await sendTelegramMessage({
+        chatId,
+        threadId,
+        html: "Sertakan kode tiket setelah perintah, contoh: <code>/status SRT-0001</code>.",
+      });
+      return;
+    }
+
+    const ticket = await getPublicTicketByCode(code);
+    if (!ticket) {
+      await sendTelegramMessage({
+        chatId,
+        threadId,
+        html: `Tiket dengan kode <code>${escapeTelegramHtml(code)}</code> tidak ditemukan.`,
+      });
+      return;
+    }
+
+    const trackingUrl = `${origin}/lacak/${ticket.code}`;
+    await sendTelegramMessage({
+      chatId,
+      threadId,
+      html: formatStatusCommandReplyHtml({ ticket, trackingUrl }),
+    });
+  }
+}
+
+async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: string): Promise<void> {
+  const parsed = parseTicketCallbackData(callback.data);
+  if (!parsed) {
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Aksi tombol tidak dikenali.",
+    });
+    return;
+  }
+
+  const msg = callback.message;
+  if (!msg) {
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Pesan tiket tidak ditemukan.",
+      showAlert: true,
+    });
+    return;
+  }
+
+  if (callback.from.is_bot) {
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Akun bot tidak dapat mengambil tiket.",
+      showAlert: true,
+    });
+    return;
+  }
+
+  const chatId = msg.chat.id;
+  const messageId = msg.message_id;
+
+  // 1. Verify the callback originates from a configured CP Telegram group
+  const chatAllowed = await isConfiguredCpChat(chatId);
+  if (!chatAllowed) {
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Grup ini tidak terdaftar sebagai grup CP resmi di pengaturan portal.",
+      showAlert: true,
+    });
+    return;
+  }
+
+  // 2. Verify the presser is an active member of that CP Telegram group
+  const membership = await getTelegramChatMember({ chatId, userId: callback.from.id });
+  if (!membership.ok || !ACTIVE_MEMBER_STATUSES.has(membership.result.status)) {
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Hanya anggota aktif grup CP yang dapat memperbarui status tiket.",
+      showAlert: true,
+    });
+    return;
+  }
+
+  const actorName = formatTelegramActorName(callback.from);
+  const db = getDb();
+
+  const txOutcome = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(tickets)
+      .where(eq(tickets.id, parsed.ticketId))
+      .limit(1);
+
+    if (!existing) {
+      return { kind: "not_found" as const };
+    }
+
+    if (parsed.action === "claim") {
+      if (existing.status === "diproses") {
+        return {
+          kind: "already_claimed" as const,
+          ticket: existing,
+        };
+      }
+      if (existing.status !== "baru") {
+        return {
+          kind: "already_closed" as const,
+          ticket: existing,
+        };
+      }
+
+      const [updated] = await tx
+        .update(tickets)
+        .set({
+          status: "diproses",
+          assignedName: actorName,
+          updatedAt: sql`now()`,
+        })
+        .where(and(eq(tickets.id, parsed.ticketId), eq(tickets.status, "baru")))
+        .returning();
+
+      if (!updated) {
+        return { kind: "conflict" as const };
+      }
+
+      await tx.insert(ticketEvents).values({
+        ticketId: updated.id,
+        type: "assigned",
+        fromStatus: "baru",
+        toStatus: "diproses",
+        actorType: "telegram_cp",
+        actorName,
+        note: `Tiket diambil oleh ${actorName} melalui Telegram.`,
+        isPublic: true,
+      });
+
+      return { kind: "updated" as const, ticket: updated };
+    }
+
+    // action === "complete"
+    if (existing.status === "selesai") {
+      return { kind: "already_done" as const, ticket: existing };
+    }
+    if (existing.status === "ditolak" || existing.status === "dibatalkan") {
+      return { kind: "already_closed" as const, ticket: existing };
+    }
+
+    const finalAssignee = existing.assignedName ?? actorName;
+    const [updated] = await tx
+      .update(tickets)
+      .set({
+        status: "selesai",
+        assignedName: finalAssignee,
+        completedAt: sql`now()`,
+        updatedAt: sql`now()`,
+      })
+      .where(and(eq(tickets.id, parsed.ticketId), inArray(tickets.status, ["baru", "diproses"])))
+      .returning();
+
+    if (!updated) {
+      return { kind: "conflict" as const };
+    }
+
+    await tx.insert(ticketEvents).values({
+      ticketId: updated.id,
+      type: "status_changed",
+      fromStatus: existing.status,
+      toStatus: "selesai",
+      actorType: "telegram_cp",
+      actorName,
+      note: `Tiket ditandai selesai oleh ${actorName} melalui Telegram.`,
+      isPublic: true,
+    });
+
+    return { kind: "updated" as const, ticket: updated };
+  });
+
+  if (txOutcome.kind === "not_found") {
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Tiket sudah tidak ada di database.",
+      showAlert: true,
+    });
+    return;
+  }
+
+  if (txOutcome.kind === "conflict") {
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Status tiket baru saja diperbarui pengurus lain. Coba muat ulang.",
+    });
+    return;
+  }
+
+  const syncTelegramMessage = async (ticket: TicketRow) => {
+    const trackingUrl = `${origin}/lacak/${ticket.code}`;
+    const adminUrl = `${origin}/admin`;
+    const nextHtml = formatTelegramTicketHtml({ ticket, trackingUrl, adminUrl });
+    const nextMarkup = buildTicketInlineKeyboard({
+      ticketId: ticket.id,
+      status: ticket.status,
+      adminUrl,
+      trackingUrl,
+    });
+
+    await editTelegramMessage({
+      chatId,
+      messageId,
+      html: nextHtml,
+      replyMarkup: nextMarkup,
+    });
+
+    await db
+      .update(telegramNotifications)
+      .set({
+        payloadHtml: nextHtml,
+        replyMarkup: nextMarkup as Record<string, unknown> | null,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(telegramNotifications.chatId, String(chatId)),
+          eq(telegramNotifications.messageId, messageId),
+        ),
+      );
+  };
+
+  if (txOutcome.kind === "already_claimed") {
+    await syncTelegramMessage(txOutcome.ticket);
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: `Tiket sudah diambil oleh ${txOutcome.ticket.assignedName ?? "pengurus lain"}.`,
+    });
+    return;
+  }
+
+  if (txOutcome.kind === "already_done") {
+    await syncTelegramMessage(txOutcome.ticket);
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Tiket ini sudah ditandai selesai.",
+    });
+    return;
+  }
+
+  if (txOutcome.kind === "already_closed") {
+    await syncTelegramMessage(txOutcome.ticket);
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: `Tiket sudah ditutup (${txOutcome.ticket.status}).`,
+    });
+    return;
+  }
+
+  // Updated successfully — refresh the Telegram message & show confirmation toast
+  await syncTelegramMessage(txOutcome.ticket);
+  await answerTelegramCallbackQuery({
+    callbackQueryId: callback.id,
+    text:
+      parsed.action === "claim"
+        ? `Tiket ${txOutcome.ticket.code} diambil oleh ${actorName}.`
+        : `Tiket ${txOutcome.ticket.code} ditandai selesai.`,
+  });
+}
+
+export async function processTelegramWebhookUpdate(
+  update: TelegramUpdate,
+  requestOrigin?: string,
+): Promise<void> {
+  const origin = getConfiguredPortalOrigin(requestOrigin);
+
+  if (update.callback_query) {
+    await handleCallbackQuery(update.callback_query, origin);
+    return;
+  }
+
+  if (update.message?.text) {
+    await handleBotCommand(update.message, origin);
+  }
+}

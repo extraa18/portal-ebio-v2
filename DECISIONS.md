@@ -272,9 +272,30 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-014 — Integrasi Bot Telegram Opsional, Outbox + Retry Queue & Verifikasi Anggota Grup CP
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 4 (Bot Telegram & Notifikasi)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Telegram sebagai akselerator opsional berdampingan dengan WhatsApp:**
+     - Setiap layanan (`surat`, `desain`, `konsul`, `inventaris`) memiliki saklar `enabled` di `settings.telegram_routing` (default mati). Jika dimatikan, pengajuan tetap tersimpan 100% di database dan tetap menyediakan tombol **Kirim ke WA CP** & **Salin Pesan** serta pengelolaan lewat Admin Panel.
+  2. **Pola Outbox + Retry Queue non-blocking (`src/modules/telegram/queue.ts`):**
+     - Saat tiket dibuat (`createServiceTicket`), sistem memasukkan 1 baris `pending` ke `telegram_notifications` (dilindungi unique index `telegram_notifications_new_ticket_uidx`), lalu mengeksekusi pengiriman pertama secara asinkron di Next.js `after()` agar kegagalan API Telegram tidak pernah menggagalkan submit form.
+     - Worker antrean (`processTelegramRetryQueue`, dipanggil lewat `/api/cron/telegram-retry` maupun tombol manual di `/admin/telegram`) terlebih dahulu memulihkan baris `processing` yang macet > 5 menit (`DEC-009`), lalu mengklaim baris jatuh tempo secara atomik dengan `FOR UPDATE SKIP LOCKED` dan menerapkan backoff progresif (1m → 5m → 15m → 30m → 60m, maks 5 percobaan).
+  3. **Keamanan Webhook & Verifikasi Penekan Tombol Inline (`src/modules/telegram/webhook.ts`):**
+     - `POST /api/telegram/webhook` memverifikasi header `X-Telegram-Bot-Api-Secret-Token` terhadap `TELEGRAM_WEBHOOK_SECRET` secara _constant-time_ (`crypto.timingSafeEqual`).
+     - Aksi tombol **Ambil** (`ticket:claim:<id>`) dan **Selesai** (`ticket:complete:<id>`) hanya diproses bila: (a) berasal dari `chat_id` grup CP resmi yang terdaftar di `settings.telegram_routing`, dan (b) status penekan di grup tersebut terverifikasi sebagai `creator` / `administrator` / `member` lewat `getChatMember` (bukan bot / orang luar).
+     - Perubahan status dilakukan secara atomik di dalam transaksi Postgres (`completed_at` terisi saat `Selesai` sesuai `DEC-009`), menulis `ticket_events` (`actor_type = 'telegram_cp'`), lalu memanggil `editMessageText` agar seluruh CP melihat siapa yang menangani tiket.
+  4. **Fitur bantu `/id` & Halaman Pengaturan `/admin/telegram` (Usulan disetujui pengguna):**
+     - Menambahkan perintah `/id` agar pengurus non-teknis dapat menyalin `Chat ID` grup dan `Thread ID` topik langsung dari Telegram tanpa bot pihak ketiga, serta halaman `/admin/telegram` berisi tombol **Pasang Webhook Otomatis**, **Cek Koneksi Bot**, **Kirim Pesan Uji**, dan **Proses Antrean** (kompleksitas rendah, dampak perawatan jangka panjang tinggi).
+  5. **Pengaman URL tombol Telegram di lokal:**
+     - Tombol inline bertipe `url` (`Buka di Admin`, `Lacak Publik`) hanya disertakan jika URL menggunakan `https://` publik non-localhost agar pengujian dari lingkungan lokal tidak ditolak Telegram dengan galat `BUTTON_URL_INVALID`.
+
+---
+
 ## Catatan Tahap Mendatang (Diisi Bertahap)
 
-- **Tahap 4:** Desain antrean coba ulang (retry queue) notifikasi Telegram dan verifikasi penekan inline button.
 - **Tahap 5:** Nuansa visual khusus modul MEDFO yang tetap satu keluarga dengan design system.
 - **Tahap 6:** Strategi transaksi anti-overbooking inventaris dan kompresi foto bukti di browser.
 - **Tahap 7:** Desain cron retensi data dan fitur ekspor CSV.

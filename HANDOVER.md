@@ -1,6 +1,6 @@
 # HANDOVER.md — Panduan Serah Terima Portal E-BIO v2
 
-> **Status dokumen:** Tahap 3 selesai (URL Shortener publik `/pendekkan`, Admin Shortener `/admin/shortener`, Formulir Permintaan Surat `/sop/surat`, dan Pelacakan Tiket Publik `/lacak/[kode]` sudah aktif). Dokumen ini akan terus dilengkapi di setiap tahap sampai menjadi panduan serah terima lengkap untuk pengurus E-BIO periode berikutnya.
+> **Status dokumen:** Tahap 4 selesai (Shortener `/pendekkan` & `/admin/shortener`, Formulir Surat `/sop/surat`, Pelacakan Publik `/lacak/[kode]`, serta integrasi Bot Telegram & `/admin/telegram` sudah aktif). Dokumen ini akan terus dilengkapi di setiap tahap sampai menjadi panduan serah terima lengkap untuk pengurus E-BIO periode berikutnya.
 
 Panduan ini ditulis untuk **pengurus non-teknis** (Kadep MEDFO, Sekretaris, PJ Inventaris, dan BPH E-BIO PENS) agar dapat menjalankan, memperbarui, dan merawat Portal E-BIO v2 tanpa perlu menyentuh kode program.
 
@@ -53,12 +53,43 @@ Bagian ini akan diisi langkah demi langkah setelah Admin Panel (Tahap 7) selesai
 
 ## 4. Pengaturan Bot & Grup Telegram
 
-_(Akan dilengkapi secara rinci pada Tahap 4)_
+Telegram bersifat **opsional per layanan** (bisa dinyalakan atau dimatikan kapan saja dari `/admin/telegram`). Jika sedang dimatikan, portal tetap berjalan normal lewat tombol WhatsApp dan Admin Panel.
 
-- Cara membuat bot baru di `@BotFather` (bila perlu membuat ulang).
-- Cara menambahkan bot ke grup Telegram CP dengan fitur **Topics** aktif.
-- Cara menyalin ID grup dan ID masing-masing topik (Surat, Desain, Konsul, Inventaris) ke halaman Pengaturan Admin.
-- Cara memakai tombol **Ambil** / **Selesai** dan perintah `/status` serta `/bantuan`.
+### 4.1 Membuat Bot Baru di `@BotFather` (Sekali Saja per Organisasi)
+
+1. Buka aplikasi Telegram, cari **`@BotFather`** _(pastikan ada centang biru resmi Telegram)_.
+2. Ketuk **Start**, lalu kirim perintah `/newbot`.
+3. Masukkan **Nama Tampilan Bot** (bebas pakai spasi), contoh: `Portal E-BIO PENS`.
+4. Masukkan **Username Bot** _(tanpa spasi, wajib diakhiri `bot`)_, contoh: `ebio_pens_bot`.
+5. Salin **HTTP API Token** yang diberikan `@BotFather` _(rahasia, jangan dibagikan ke grup publik)_.
+   - **Saat serah terima kabinet:** Di `@BotFather`, kirim `/mybots` → pilih bot → **Transfer Ownership** ke akun Telegram pengurus inti periode baru.
+
+### 4.2 Menyiapkan Grup Telegram CP dengan Topics
+
+1. Buat 1 grup Telegram khusus CP Portal E-BIO (atau pakai grup CP yang sudah ada).
+2. Buka profil grup → **Edit** → aktifkan saklar **Topics / Topik** → **Simpan**.
+3. Tambahkan bot (`@username_bot`) ke dalam grup, lalu buka **Administrators / Admin** → jadikan bot sebagai **Admin grup** _(izin default sudah cukup untuk mengirim & mengedit pesan di setiap topik)_.
+4. Buat 4 topik di dalam grup: `Permintaan Surat`, `Request Desain`, `Konsul Desain`, dan `Inventaris`.
+
+### 4.3 Menghubungkan Bot ke Portal (1 Klik lewat Admin Panel)
+
+1. Masukkan 2 variabel lingkungan di dashboard **Vercel → Settings → Environment Variables** (dan `.env.local` bila menjalankan lokal):
+   - `TELEGRAM_BOT_TOKEN` = token dari `@BotFather`
+   - `TELEGRAM_WEBHOOK_SECRET` = kata sandi acak 32 karakter (hanya dipakai server)
+   - Lakukan **Redeploy** sekali di Vercel agar variabel baru terbaca.
+2. Login ke **Admin Panel** di alamat produksi (`https://portal-ebio-v2.vercel.app/admin/telegram`).
+3. Klik **Cek Koneksi Bot** untuk memastikan token benar, lalu klik **Pasang Webhook Otomatis** _(Telegram mewajibkan URL HTTPS produksi, bukan localhost)_.
+4. Masuk ke masing-masing topik di grup Telegram lalu ketik perintah `/id`. Bot akan membalas angka **Chat ID** (contoh `-1002345678901`) dan **Thread ID** (contoh `4`).
+5. Salin angka tersebut ke kolom layanan terkait di `/admin/telegram`, centang **Aktifkan notifikasi Telegram**, klik **Kirim Pesan Uji**, lalu klik **Simpan Pengaturan Routing**.
+
+### 4.4 Cara Pakai Sehari-hari di Grup Telegram
+
+- **Tombol `Ambil`:** Tekan saat kamu mulai mengerjakan pengajuan. Status tiket otomatis berubah menjadi **Diproses**, pesan diperbarui menampilkan namamu, dan halaman `/lacak/[KODE]` langsung menampilkan _"Ditangani oleh [Namamu]"_.
+- **Tombol `Selesai`:** Tekan saat surat/desain/pinjaman sudah beres. Status otomatis berubah menjadi **Selesai**.
+- **Tombol `Buka di Admin`:** Pintasan menuju Admin Panel.
+- **Perintah `/status SRT-0001`:** Mengecek status terkini dan penangani sebuah tiket kapan saja.
+- **Perintah `/id` & `/bantuan`:** Melihat ID grup/topik atau menampilkan daftar perintah bot.
+- **Jika ada pesan gagal terkirim:** Data tiket tetap aman di database. Buka `/admin/telegram` lalu klik **Proses Antrean Sekarang** atau tombol **Coba Lagi** pada baris yang gagal.
 
 ---
 

@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { SURAT_FORM_CONFIG } from "@/modules/forms/configs/surat";
 import { validateFormSubmission } from "@/modules/forms/validators";
+import { processTelegramRetryQueue } from "@/modules/telegram/queue";
 import {
   createServiceTicket,
   getDynamicOptionsForForm,
@@ -97,6 +98,17 @@ export async function POST(request: NextRequest) {
       validatedData: validation.data,
       origin,
     });
+
+    if (result.telegramNotificationId) {
+      const notifId = result.telegramNotificationId;
+      after(async () => {
+        try {
+          await processTelegramRetryQueue({ onlyId: notifId });
+        } catch (err) {
+          console.error("[POST /api/tickets/surat] Async Telegram send failed:", err);
+        }
+      });
+    }
 
     return NextResponse.json(
       {

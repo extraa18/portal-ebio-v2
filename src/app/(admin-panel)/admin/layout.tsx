@@ -71,6 +71,12 @@ export default async function AdminPanelLayout({ children }: { children: ReactNo
             >
               Shortener
             </Link>
+            <Link
+              href="/admin/telegram"
+              className="text-foreground hover:bg-surface hover:text-navy-900 inline-flex min-h-9 items-center rounded-[10px] px-3 text-xs font-semibold whitespace-nowrap transition-colors"
+            >
+              Telegram
+            </Link>
           </div>
         </nav>
       </header>

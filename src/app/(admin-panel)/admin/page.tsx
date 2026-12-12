@@ -100,6 +100,24 @@ export default async function AdminHomePage() {
             </CardContent>
           </Card>
 
+          <Card className="border-l-gold-400 border-l-4">
+            <CardHeader>
+              <span className="w-fit rounded-md border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-success-fg)]">
+                Aktif · Tahap 4
+              </span>
+              <CardTitle className="pt-1 text-base">Bot &amp; Notifikasi Telegram</CardTitle>
+              <CardDescription>
+                Pasang webhook 1 klik, atur ID grup &amp; topik per layanan, kirim pesan uji, dan
+                pantau antrean pengiriman.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild size="sm" variant="default">
+                <Link href="/admin/telegram">Buka Pengaturan Telegram</Link>
+              </Button>
+            </CardContent>
+          </Card>
+
           {UPCOMING_MODULES.slice(1).map((item) => (
             <Card key={item.title}>
               <CardHeader>

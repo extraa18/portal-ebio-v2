@@ -6,6 +6,7 @@ import { getServiceFormConfig } from "@/modules/forms/registry";
 import type { DynamicOptionsMap, FormOptionItem, ServiceFormConfig } from "@/modules/forms/types";
 import { extractPublicSummaryFields } from "@/modules/forms/validators";
 import { SERVICE_PREFIX_MAP, type ServiceType, type TicketStatus } from "@/types";
+import { enqueueNewTicketTelegramNotification } from "@/modules/telegram/queue";
 import {
   buildWhatsAppLink,
   formatHumanDateId,
@@ -85,6 +86,7 @@ export interface CreateServiceTicketResult {
   trackingUrl: string;
   cpName: string;
   whatsapp: WhatsAppLinkPayload;
+  telegramNotificationId?: number;
 }
 
 /**
@@ -194,6 +196,20 @@ export async function createServiceTicket(params: {
     compactMessage,
   });
 
+  // Enqueue Telegram outbox row without ever failing the ticket submission (PRD 4.4)
+  let telegramNotificationId: number | undefined;
+  try {
+    const queued = await enqueueNewTicketTelegramNotification({
+      ticket: createdTicket,
+      origin: cleanOrigin,
+    });
+    if (queued.enqueued) {
+      telegramNotificationId = queued.notificationId;
+    }
+  } catch (err) {
+    console.error("[createServiceTicket] Failed to enqueue Telegram notification:", err);
+  }
+
   return {
     ticket: {
       id: createdTicket.id,
@@ -209,6 +225,7 @@ export async function createServiceTicket(params: {
     trackingUrl,
     cpName: contact.name,
     whatsapp,
+    telegramNotificationId,
   };
 }
 

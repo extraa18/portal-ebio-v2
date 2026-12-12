@@ -1,6 +1,6 @@
 # HANDOVER.md — Panduan Serah Terima Portal E-BIO v2
 
-> **Status dokumen:** Tahap 4 selesai (Shortener `/pendekkan` & `/admin/shortener`, Formulir Surat `/sop/surat`, Pelacakan Publik `/lacak/[kode]`, serta integrasi Bot Telegram & `/admin/telegram` sudah aktif). Dokumen ini akan terus dilengkapi di setiap tahap sampai menjadi panduan serah terima lengkap untuk pengurus E-BIO periode berikutnya.
+> **Status dokumen:** Tahap 5 selesai (Shortener `/pendekkan` & `/admin/shortener`, Permintaan Surat `/sop/surat`, Request Desain `/sop/desain`, Konsul Desain `/sop/konsul`, Pelacakan Publik `/lacak/[kode]`, serta integrasi Bot Telegram & `/admin/telegram` sudah aktif). Dokumen ini akan terus dilengkapi di setiap tahap sampai menjadi panduan serah terima lengkap untuk pengurus E-BIO periode berikutnya.
 
 Panduan ini ditulis untuk **pengurus non-teknis** (Kadep MEDFO, Sekretaris, PJ Inventaris, dan BPH E-BIO PENS) agar dapat menjalankan, memperbarui, dan merawat Portal E-BIO v2 tanpa perlu menyentuh kode program.
 

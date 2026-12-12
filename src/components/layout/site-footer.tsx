@@ -62,8 +62,13 @@ export function SiteFooter() {
                 </Link>
               </li>
               <li>
-                <Link href="/#layanan" className="hover:text-gold-400 transition-colors">
-                  Request &amp; Konsul Desain MEDFO (DSN / KSL)
+                <Link href="/sop/desain" className="hover:text-gold-400 transition-colors">
+                  Request Desain MEDFO (DSN)
+                </Link>
+              </li>
+              <li>
+                <Link href="/sop/konsul" className="hover:text-gold-400 transition-colors">
+                  Konsul Desain MEDFO (KSL)
                 </Link>
               </li>
               <li>

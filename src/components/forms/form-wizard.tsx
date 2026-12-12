@@ -247,9 +247,73 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     });
   }
 
+  const dueDateLabel = useMemo(() => {
+    if (!config.dueDateField) return "Batas Tanggal";
+    const field = config.fields.find((f) => f.name === config.dueDateField);
+    return field?.messageLabel ?? field?.label ?? "Batas Tanggal";
+  }, [config.dueDateField, config.fields]);
+
+  const flushPendingUrls = useCallback((): Record<string, unknown> => {
+    let changed = false;
+    const nextValues: Record<string, unknown> = { ...values };
+    const clearedDrafts: Record<string, string> = {};
+
+    for (const field of config.fields) {
+      if (field.type !== "url-list") continue;
+      const pending = (urlDraftInput[field.name] ?? "").trim();
+      if (!pending) continue;
+      const existing = Array.isArray(nextValues[field.name])
+        ? (nextValues[field.name] as string[])
+        : [];
+      if (!existing.includes(pending)) {
+        nextValues[field.name] = [...existing, pending];
+        changed = true;
+      }
+      clearedDrafts[field.name] = "";
+    }
+
+    if (changed || Object.keys(clearedDrafts).length > 0) {
+      setSessionValues(nextValues);
+      safeWriteLocalStorage(draftStorageKey, JSON.stringify(nextValues));
+      setUrlDraftInput((prev) => ({ ...prev, ...clearedDrafts }));
+    }
+
+    return nextValues;
+  }, [config.fields, draftStorageKey, urlDraftInput, values]);
+
+  function addUrlItem(fieldName: string, currentItems: string[]) {
+    const trimmed = (urlDraftInput[fieldName] ?? "").trim();
+    if (!trimmed) return;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        setFieldErrors((prev) => ({
+          ...prev,
+          [fieldName]: "Tautan harus diawali https:// atau http://.",
+        }));
+        return;
+      }
+    } catch {
+      setFieldErrors((prev) => ({
+        ...prev,
+        [fieldName]: "Format tautan belum valid. Sertakan awalan https://.",
+      }));
+      return;
+    }
+
+    if (currentItems.includes(trimmed)) {
+      setUrlDraftInput((prev) => ({ ...prev, [fieldName]: "" }));
+      return;
+    }
+
+    updateField(fieldName, [...currentItems, trimmed]);
+    setUrlDraftInput((prev) => ({ ...prev, [fieldName]: "" }));
+  }
+
   function handleNextStep() {
     setFormError(null);
-    const outcome = validateFormSubmission(config, values, dynamicOptions, { step });
+    const mergedValues = flushPendingUrls();
+    const outcome = validateFormSubmission(config, mergedValues, dynamicOptions, { step });
     if (!outcome.ok) {
       setFieldErrors(outcome.fieldErrors);
       focusFirstErrorField(outcome.fieldErrors);
@@ -327,7 +391,8 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     }
 
     setFormError(null);
-    const fullValidation = validateFormSubmission(config, values, dynamicOptions);
+    const mergedValues = flushPendingUrls();
+    const fullValidation = validateFormSubmission(config, mergedValues, dynamicOptions);
     if (!fullValidation.ok) {
       setFieldErrors(fullValidation.fieldErrors);
       // Jump to earliest step that contains an error
@@ -345,7 +410,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          values,
+          values: mergedValues,
           _hp: honeypot,
         }),
       });
@@ -462,7 +527,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
               ) : null}
               {ticket.dueDate ? (
                 <div>
-                  <dt className="text-foreground-muted text-xs font-medium">Deadline Surat</dt>
+                  <dt className="text-foreground-muted text-xs font-medium">{dueDateLabel}</dt>
                   <dd className="text-navy-900 mt-0.5 font-semibold">
                     {formatHumanDateId(ticket.dueDate)}
                   </dd>
@@ -502,8 +567,8 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                 <Info className="text-gold-800 mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <p>
                   Nomor WhatsApp CP belum diisi di Admin Panel. Menekan <strong>Kirim ke WA</strong>{" "}
-                  akan membuka WhatsApp dengan isi pesan siap kirim agar kamu bisa memilih kontak
-                  Sekretaris secara langsung.
+                  akan membuka WhatsApp dengan isi pesan siap kirim agar kamu bisa memilih kontak{" "}
+                  {cpName} secara langsung.
                 </p>
               </div>
             ) : null}
@@ -562,7 +627,16 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
         aria-label="Langkah pengisian"
         className="border-border bg-surface rounded-2xl border p-4"
       >
-        <ol className="grid gap-2.5 sm:grid-cols-3">
+        <ol
+          className={cn(
+            "grid gap-2.5",
+            config.steps.length === 2
+              ? "sm:grid-cols-2"
+              : config.steps.length === 4
+                ? "sm:grid-cols-4"
+                : "sm:grid-cols-3",
+          )}
+        >
           {config.steps.map((s, idx) => {
             const isCurrent = idx === step;
             const isCompleted = idx < step;
@@ -929,30 +1003,39 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                             {field.hint}
                           </p>
                         ) : null}
-                        <div className="flex gap-2">
+                        <div className="flex flex-col gap-2 sm:flex-row">
                           <Input
                             id={inputId}
                             type="url"
                             placeholder={field.placeholder ?? "https://drive.google.com/..."}
                             value={draftUrl}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setUrlDraftInput((prev) => ({
                                 ...prev,
                                 [field.name]: e.target.value,
-                              }))
-                            }
+                              }));
+                              if (fieldErrors[field.name]) {
+                                setFieldErrors((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[field.name];
+                                  return copy;
+                                });
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                addUrlItem(field.name, items);
+                              }
+                            }}
                             aria-describedby={describedBy}
                             aria-invalid={Boolean(errorMsg)}
                           />
                           <Button
                             type="button"
                             variant="outline"
-                            onClick={() => {
-                              const trimmed = draftUrl.trim();
-                              if (!trimmed) return;
-                              updateField(field.name, [...items, trimmed]);
-                              setUrlDraftInput((prev) => ({ ...prev, [field.name]: "" }));
-                            }}
+                            className="shrink-0"
+                            onClick={() => addUrlItem(field.name, items)}
                           >
                             <Plus className="size-4" aria-hidden="true" />
                             <span>Tambah</span>

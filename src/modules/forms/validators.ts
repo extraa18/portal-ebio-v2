@@ -179,32 +179,65 @@ export function validateFormSubmission(
     }
 
     if (field.type === "multi-tiles" || field.type === "url-list") {
-      const arr = Array.isArray(rawValue)
+      const rawArr = Array.isArray(rawValue)
         ? rawValue.map((v) => String(v).trim()).filter(Boolean)
         : [];
+      const arr = [...new Set(rawArr)];
+
       if (field.required && arr.length === 0) {
-        fieldErrors[field.name] = `${field.label} wajib dipilih minimal satu.`;
+        fieldErrors[field.name] =
+          field.type === "url-list"
+            ? `${field.label} wajib diisi minimal satu tautan.`
+            : `${field.label} wajib dipilih minimal satu.`;
         continue;
       }
+
+      if (field.type === "multi-tiles") {
+        const allowedOptions = field.dynamicOptionsKey
+          ? (dynamicOptions[field.dynamicOptionsKey] ?? [])
+          : (field.staticOptions ?? []);
+        const activeSet = new Set(
+          allowedOptions.filter((o) => o.active !== false).map((o) => o.value),
+        );
+        if (activeSet.size > 0 && arr.some((item) => !activeSet.has(item))) {
+          fieldErrors[field.name] = `Pilihan ${field.label.toLowerCase()} tidak valid.`;
+          continue;
+        }
+        sanitized[field.name] = arr;
+        continue;
+      }
+
       if (field.type === "url-list") {
+        if (arr.length > 10) {
+          fieldErrors[field.name] = "Maksimal 10 tautan referensi per pengajuan.";
+          continue;
+        }
+        const normalizedUrls: string[] = [];
         let invalidUrl = false;
         for (const item of arr) {
+          if (item.length > 500) {
+            invalidUrl = true;
+            break;
+          }
           try {
             const parsed = new URL(item);
             if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
               invalidUrl = true;
+            } else {
+              normalizedUrls.push(parsed.toString());
             }
           } catch {
             invalidUrl = true;
           }
         }
         if (invalidUrl) {
-          fieldErrors[field.name] = "Semua tautan harus diawali https:// atau http://.";
+          fieldErrors[field.name] =
+            "Semua tautan referensi harus valid dan diawali https:// atau http://.";
           continue;
         }
+        sanitized[field.name] = normalizedUrls;
+        continue;
       }
-      sanitized[field.name] = arr;
-      continue;
     }
 
     const strValue = typeof rawValue === "string" ? rawValue.trim() : "";
@@ -359,6 +392,14 @@ export function extractPublicSummaryFields(
     const val = payload[field.name];
     if (typeof val === "string" && val.trim()) {
       items.push({ label: field.messageLabel ?? field.label, value: val.trim() });
+    } else if (Array.isArray(val)) {
+      const joined = val
+        .map((v) => String(v).trim())
+        .filter(Boolean)
+        .join(", ");
+      if (joined) {
+        items.push({ label: field.messageLabel ?? field.label, value: joined });
+      }
     }
   }
 

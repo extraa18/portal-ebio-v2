@@ -116,6 +116,46 @@ describe("formatTelegramTicketHtml", () => {
     expect(html).toContain("https://portal-ebio-v2.vercel.app/lacak/SRT-0001");
   });
 
+  it("formats Request Desain (DSN) with multi-URL references & escaped HTML", () => {
+    const html = formatTelegramTicketHtml({
+      ticket: {
+        code: "DSN-0005",
+        service: "desain",
+        status: "baru",
+        title: "Poster <Seminar> & Talkshow",
+        department: "PSDM",
+        dueDate: "2026-12-23",
+        assignedName: null,
+        requesterName: "Rina",
+        requesterContact: "6281234567890",
+        payload: {
+          departemen: "PSDM",
+          namaKegiatan: "Poster <Seminar> & Talkshow",
+          temaKegiatan: "Kolaborasi",
+          taglineKegiatan: "#EBIO",
+          tujuanKegiatan: "Publikasi acara",
+          jenisDesain: ["Feed Instagram", "Poster / Pamflet"],
+          dipublikasiDi: ["Instagram E-BIO"],
+          tanggalPublikasi: "2026-12-23",
+          referensiDesain: ["https://drive.google.com/a", "https://pinterest.com/b"],
+          namaPj: "Rina",
+          nrpPj: "2122600001",
+          kontakPj: "6281234567890",
+          namaKetupel: "Dimas",
+          nrpKetupel: "2122600042",
+        },
+      },
+      trackingUrl: "https://portal-ebio-v2.vercel.app/lacak/DSN-0005",
+      adminUrl: "https://portal-ebio-v2.vercel.app/admin",
+    });
+
+    expect(html).toContain("<b>[DSN-0005] REQUEST DESAIN</b>");
+    expect(html).toContain("Feed Instagram, Poster / Pamflet");
+    expect(html).toContain("1. https://drive.google.com/a");
+    expect(html).toContain("2. https://pinterest.com/b");
+    expect(html).toContain("Poster &lt;Seminar&gt; &amp; Talkshow");
+  });
+
   it("formats Telegram actor names cleanly", () => {
     expect(formatTelegramActorName({ id: 1, first_name: "Ayu", last_name: "Putri" })).toBe(
       "Ayu Putri",

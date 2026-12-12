@@ -117,7 +117,11 @@ export function formatWhatsAppMessage(params: FormatMessageParams): {
 
     if (Array.isArray(raw)) {
       const items = raw.map((v) => String(v).trim()).filter(Boolean);
-      formattedValue = items.join(", ");
+      if (field.type === "url-list" && items.length > 1) {
+        formattedValue = `\n  ${items.map((u, idx) => `${idx + 1}. ${u}`).join("\n  ")}`;
+      } else {
+        formattedValue = items.join(", ");
+      }
     } else if (typeof raw === "string") {
       const trimmed = raw.trim();
       if (!trimmed) continue;

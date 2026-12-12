@@ -54,7 +54,9 @@ const SERVICES: readonly ServiceCardData[] = [
     description:
       "Kirim brief desain feed, story, poster, atau sertifikat lengkap dengan target tanggal tayang, tautan referensi, dan caption.",
     prepare: "Ajukan minimal 3 hari kerja sebelum tanggal publikasi.",
-    stageLabel: "Aktif di Tahap 5",
+    stageLabel: "Aktif",
+    href: "/sop/desain",
+    ctaLabel: "Request Desain",
     spanClass: "md:col-span-5",
     accentBarClass: "border-l-gold-400",
     iconBgClass: "bg-gold-50 text-gold-800 border-gold-400/60",
@@ -66,8 +68,10 @@ const SERVICES: readonly ServiceCardData[] = [
     title: "Konsul Desain",
     description:
       "Butuh masukan konsep visual, warna, atau review draft sebelum naik tayang? Isi ringkasan singkat dan lampirkan tautan Drive bila sudah ada.",
-    prepare: "Cukup 4 isian singkat — kurang dari 1 menit.",
-    stageLabel: "Aktif di Tahap 5",
+    prepare: "Cukup 2 langkah ringkas — kurang dari 1 menit.",
+    stageLabel: "Aktif",
+    href: "/sop/konsul",
+    ctaLabel: "Mulai Konsul",
     spanClass: "md:col-span-5",
     accentBarClass: "border-l-foreground",
     iconBgClass: "bg-surface-subtle text-foreground border-border",

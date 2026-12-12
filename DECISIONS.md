@@ -294,9 +294,27 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-015 — Modul Kreatif MEDFO (Request Desain `DSN` & Konsul Desain `KSL`)
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 5 (Request Desain & Konsul Desain — MEDFO)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Suasana Visual "Studio Kreatif MEDFO" yang Tetap Satu Keluarga Design System (`DEC-011`):**
+     - Halaman `/sop/desain` dan `/sop/konsul` menggunakan header `MedfoStudioHeader` bernuansa _Deep Navy `#092A47`_ dengan pola _artboard dot-grid_ halus, pita atas _E-BIO Gold `#F2CA13`_, emblem resmi Departemen MEDFO (`public/assets/medfo 1.png`), dan switcher cepat 1 klik antara **Request Desain (`DSN`)** ↔ **Konsul Desain (`KSL`)**. Area formulir tetap di atas permukaan terang `#FFFFFF` demi keterbacaan di HP `360px` tanpa glassmorphism berlebihan maupun gradien generik.
+  2. **Penggantian Input Teks Bebas dengan Pilihan Dinamis + Multi-Referensi:**
+     - `jenisDesain` dan `dipublikasiDi` memakai komponen `multi-tiles` berbasis `settings.design_types` & `settings.publication_channels` (diverifikasi ulang terhadap opsi aktif di server), bukan teks bebas seperti sistem lama.
+     - `referensiDesain` memakai `url-list` (maksimal 10 tautan valid `http/https`, mendukung tombol `Enter`, dan otomatis menangkap URL yang masih berada di kotak input saat pengguna langsung klik _Lanjut_).
+     - `tanggalPublikasi` menerapkan larangan tanggal lampau dan peringatan non-blocking `< 3` hari kerja.
+  3. **Konsul Desain 2 Langkah Ringkas + Pemisahan PII:**
+     - Menambahkan pilihan `departemen` (untuk rekap MEDFO) dan langkah 2 singkat berisi `namaPj` & `kontakPj` (otomatis terisi dari memori browser bila sudah pernah mengisi form lain di portal). Seluruh field identitas pribadi ditandai `isPii: true` sehingga 0 data pribadi tampil di `/lacak/DSN-...` maupun `/lacak/KSL-...`.
+  4. **Penyatuan Handler Submit SOP (`src/modules/tickets/submit-handler.ts`):**
+     - Ketiga endpoint `/api/tickets/surat`, `/api/tickets/desain`, dan `/api/tickets/konsul` memakai satu handler bersama (`handleServiceTicketPost`) agar rate limit Postgres, honeypot, Turnstile opsional, validasi Zod, transaksi counter, dan outbox Telegram via `after()` selalu konsisten.
+
+---
+
 ## Catatan Tahap Mendatang (Diisi Bertahap)
 
-- **Tahap 5:** Nuansa visual khusus modul MEDFO yang tetap satu keluarga dengan design system.
 - **Tahap 6:** Strategi transaksi anti-overbooking inventaris dan kompresi foto bukti di browser.
 - **Tahap 7:** Desain cron retensi data dan fitur ekspor CSV.
 - **Tahap 8:** Temuan audit keamanan, mobile 360px, aksesibilitas, dan anti AI-slop.

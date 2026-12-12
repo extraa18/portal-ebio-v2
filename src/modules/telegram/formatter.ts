@@ -184,7 +184,14 @@ export function formatTelegramTicketHtml(params: {
       if (Array.isArray(raw)) {
         const items = raw.map((v) => String(v).trim()).filter(Boolean);
         if (items.length > 0) {
-          htmlValue = escapeTelegramHtml(truncateText(items.join(", "), 450));
+          if (field.type === "url-list") {
+            htmlValue = items
+              .slice(0, 6)
+              .map((u, idx) => `\n  ${idx + 1}. ${escapeTelegramHtml(u)}`)
+              .join("");
+          } else {
+            htmlValue = escapeTelegramHtml(truncateText(items.join(", "), 450));
+          }
         }
       } else if (typeof raw === "string") {
         const trimmed = raw.trim();

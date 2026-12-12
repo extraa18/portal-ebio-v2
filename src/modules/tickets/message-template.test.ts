@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { DESAIN_FORM_CONFIG } from "@/modules/forms/configs/desain";
+import { KONSUL_FORM_CONFIG } from "@/modules/forms/configs/konsul";
 import { SURAT_FORM_CONFIG } from "@/modules/forms/configs/surat";
 import {
   MAX_WA_ENCODED_TEXT_LENGTH,
@@ -89,6 +91,62 @@ describe("formatWhatsAppMessage", () => {
     });
 
     expect(fullMessage).toContain("• *Waktu:* Tidak memerlukan jam khusus");
+  });
+
+  it("formats Request Desain (DSN) with multi-tiles, numbered reference links, and zero 4-byte emojis", () => {
+    const { fullMessage, compactMessage } = formatWhatsAppMessage({
+      config: DESAIN_FORM_CONFIG,
+      code: "DSN-0001",
+      payload: {
+        departemen: "PSDM",
+        namaKegiatan: "Open Recruitment E-BIO 2026",
+        temaKegiatan: "Bertumbuh Bersama",
+        taglineKegiatan: "#LangkahNyataEBIO",
+        tujuanKegiatan: "Mengajak mahasiswa baru bergabung.",
+        jenisDesain: ["Feed Instagram", "Poster / Pamflet"],
+        dipublikasiDi: ["Instagram E-BIO", "WhatsApp"],
+        tanggalPublikasi: "2026-12-23",
+        referensiDesain: ["https://drive.google.com/a", "https://pinterest.com/b"],
+        caption: "Yuk daftar sekarang!",
+        namaPj: "Rina Kartika",
+        nrpPj: "2122600001",
+        kontakPj: "6281234567890",
+        namaKetupel: "Dimas Pratama",
+        nrpKetupel: "2122600042",
+      },
+      trackingUrl: "https://portal-ebio-v2.vercel.app/lacak/DSN-0001",
+      intro: "Halo Departemen MEDFO, ada request desain baru:",
+    });
+
+    expect(fullMessage).toContain("*[DSN-0001] REQUEST DESAIN*");
+    expect(fullMessage).toContain("• *Jenis Desain:* Feed Instagram, Poster / Pamflet");
+    expect(fullMessage).toContain("1. https://drive.google.com/a");
+    expect(fullMessage).toContain("2. https://pinterest.com/b");
+    expect(fullMessage).toContain("• *Tanggal Publikasi:* Rab, 23 Des 2026");
+    expect(/[\uD800-\uDFFF]/.test(fullMessage)).toBe(false);
+    expect(/[\uD800-\uDFFF]/.test(compactMessage)).toBe(false);
+  });
+
+  it("formats Konsul Desain (KSL) cleanly without 4-byte emojis", () => {
+    const { fullMessage } = formatWhatsAppMessage({
+      config: KONSUL_FORM_CONFIG,
+      code: "KSL-0003",
+      payload: {
+        departemen: "HUMAS",
+        namaKegiatan: "Company Visit 2026",
+        temaKegiatan: "Profesional & Modern",
+        tujuanKonsul: "Review draft feed Instagram.",
+        linkDesain: "https://canva.com/design/demo",
+        namaPj: "Bagas",
+        kontakPj: "628111222333",
+      },
+      trackingUrl: "https://portal-ebio-v2.vercel.app/lacak/KSL-0003",
+    });
+
+    expect(fullMessage).toContain("*[KSL-0003] KONSUL DESAIN*");
+    expect(fullMessage).toContain("• *Link Draft:* https://canva.com/design/demo");
+    expect(fullMessage).toContain("• *WA Pengaju:* 08111222333");
+    expect(/[\uD800-\uDFFF]/.test(fullMessage)).toBe(false);
   });
 });
 

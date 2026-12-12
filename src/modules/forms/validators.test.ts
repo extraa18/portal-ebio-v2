@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { DESAIN_FORM_CONFIG } from "./configs/desain";
+import { KONSUL_FORM_CONFIG } from "./configs/konsul";
 import { SURAT_FORM_CONFIG } from "./configs/surat";
 import type { DynamicOptionsMap } from "./types";
 import {
@@ -23,6 +25,16 @@ const MOCK_DYNAMIC_OPTIONS: DynamicOptionsMap = {
     { value: "Undangan", label: "Undangan", active: true },
     { value: "Peminjaman", label: "Peminjaman", active: true },
     { value: "Sertifikat", label: "Sertifikat", active: true },
+  ],
+  design_types: [
+    { value: "Feed Instagram", label: "Feed Instagram", active: true },
+    { value: "Story Instagram", label: "Story Instagram", active: true },
+    { value: "Poster / Pamflet", label: "Poster / Pamflet", active: true },
+    { value: "OLD_DESIGN", label: "Format Lama", active: false },
+  ],
+  publication_channels: [
+    { value: "Instagram E-BIO", label: "Instagram E-BIO", active: true },
+    { value: "WhatsApp", label: "WhatsApp", active: true },
   ],
 };
 
@@ -220,5 +232,114 @@ describe("validateFormSubmission on SURAT_FORM_CONFIG", () => {
     expect(serialized).not.toContain("Dimas Pratama");
     expect(serialized).not.toContain("2122600042");
     expect(summary.map((s) => s.label)).toEqual(["Departemen", "Jenis Surat", "Tanggal Acara"]);
+  });
+});
+
+describe("validateFormSubmission on DESAIN_FORM_CONFIG & KONSUL_FORM_CONFIG", () => {
+  const VALID_DESAIN_INPUT: Record<string, unknown> = {
+    departemen: "PSDM",
+    namaKegiatan: "Open Recruitment E-BIO 2026",
+    temaKegiatan: "Bertumbuh Bersama dalam Kontribusi",
+    taglineKegiatan: "#LangkahNyataEBIO",
+    tujuanKegiatan: "Mengajak penerima KIP-K PENS bergabung di kepanitiaan.",
+    jenisDesain: ["Feed Instagram", "Story Instagram"],
+    dipublikasiDi: ["Instagram E-BIO", "WhatsApp"],
+    tanggalPublikasi: "2026-12-23",
+    referensiDesain: ["https://drive.google.com/drive/folders/abc", "https://pinterest.com/pin/1"],
+    caption: "",
+    namaPj: "Rina Kartika",
+    nrpPj: "2122600001",
+    kontakPj: "081234567890",
+    namaKetupel: "Dimas Pratama",
+    nrpKetupel: "2122600042",
+  };
+
+  it("validates Request Desain with multi-tiles, multi-URL references, and tight publication warning", () => {
+    const okOutcome = validateFormSubmission(
+      DESAIN_FORM_CONFIG,
+      VALID_DESAIN_INPUT,
+      MOCK_DYNAMIC_OPTIONS,
+      { now: FIXED_NOW },
+    );
+    expect(okOutcome.ok).toBe(true);
+    if (okOutcome.ok) {
+      expect(okOutcome.data.jenisDesain).toEqual(["Feed Instagram", "Story Instagram"]);
+      expect(okOutcome.data.referensiDesain).toHaveLength(2);
+      expect(okOutcome.warnings).toHaveLength(0);
+    }
+
+    const tightOutcome = validateFormSubmission(
+      DESAIN_FORM_CONFIG,
+      { ...VALID_DESAIN_INPUT, tanggalPublikasi: "2026-12-18" },
+      MOCK_DYNAMIC_OPTIONS,
+      { now: FIXED_NOW },
+    );
+    expect(tightOutcome.ok).toBe(true);
+    if (tightOutcome.ok) {
+      expect(tightOutcome.warnings).toHaveLength(1);
+      expect(tightOutcome.warnings[0]?.field).toBe("tanggalPublikasi");
+    }
+  });
+
+  it("rejects tampered multi-tiles options and invalid reference URLs", () => {
+    const badOutcome = validateFormSubmission(
+      DESAIN_FORM_CONFIG,
+      {
+        ...VALID_DESAIN_INPUT,
+        jenisDesain: ["Feed Instagram", "OLD_DESIGN"],
+        referensiDesain: ["javascript:alert(1)"],
+      },
+      MOCK_DYNAMIC_OPTIONS,
+      { now: FIXED_NOW },
+    );
+    expect(badOutcome.ok).toBe(false);
+    if (!badOutcome.ok) {
+      expect(badOutcome.fieldErrors.jenisDesain).toBeDefined();
+      expect(badOutcome.fieldErrors.referensiDesain).toBeDefined();
+    }
+  });
+
+  it("extracts non-PII array highlights for Request Desain without leaking PII", () => {
+    const pii = getPiiFieldNames(DESAIN_FORM_CONFIG);
+    expect(pii).toEqual(
+      expect.arrayContaining(["namaPj", "nrpPj", "kontakPj", "namaKetupel", "nrpKetupel"]),
+    );
+
+    const summary = extractPublicSummaryFields(DESAIN_FORM_CONFIG, VALID_DESAIN_INPUT);
+    expect(summary).toEqual([
+      { label: "Departemen", value: "PSDM" },
+      { label: "Jenis Desain", value: "Feed Instagram, Story Instagram" },
+      { label: "Platform Publikasi", value: "Instagram E-BIO, WhatsApp" },
+    ]);
+    expect(JSON.stringify(summary)).not.toContain("Rina Kartika");
+    expect(JSON.stringify(summary)).not.toContain("081234567890");
+  });
+
+  it("validates Konsul Desain with optional linkDesain and hides requester contact from public summary", () => {
+    const validKonsul = {
+      departemen: "MEDFO",
+      namaKegiatan: "E-BIO Mengajar 2026",
+      temaKegiatan: "Ceria & Ramah Anak",
+      tujuanKonsul: "Diskusi palet warna dan hierarki poster utama.",
+      linkDesain: "",
+      namaPj: "Nadia Putri",
+      kontakPj: "085712345678",
+    };
+
+    const outcome = validateFormSubmission(KONSUL_FORM_CONFIG, validKonsul, MOCK_DYNAMIC_OPTIONS, {
+      now: FIXED_NOW,
+    });
+    expect(outcome.ok).toBe(true);
+    if (outcome.ok) {
+      expect(outcome.data.kontakPj).toBe("6285712345678");
+    }
+
+    const summary = extractPublicSummaryFields(KONSUL_FORM_CONFIG, validKonsul);
+    expect(summary).toEqual([
+      { label: "Departemen", value: "MEDFO" },
+      { label: "Tema", value: "Ceria & Ramah Anak" },
+    ]);
+    expect(JSON.stringify(summary)).not.toContain("Nadia Putri");
+    expect(JSON.stringify(summary)).not.toContain("0857");
   });
 });

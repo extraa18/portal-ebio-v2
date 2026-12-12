@@ -84,7 +84,9 @@ const SERVICES: readonly ServiceCardData[] = [
     description:
       "Cek ketersediaan perlengkapan organisasi di katalog, ajukan peminjaman beberapa barang sekaligus sesuai tanggal proker, lalu konfirmasi pengembalian dengan foto bukti.",
     prepare: "Stok dicek otomatis per rentang tanggal agar tidak bentrok antar panitia.",
-    stageLabel: "Aktif di Tahap 6",
+    stageLabel: "Aktif",
+    href: "/sop/inventaris",
+    ctaLabel: "Buka Inventaris",
     spanClass: "md:col-span-7",
     accentBarClass: "border-l-[var(--status-success-border)]",
     iconBgClass:

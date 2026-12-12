@@ -13,26 +13,10 @@ export const metadata: Metadata = {
 
 const UPCOMING_MODULES = [
   {
-    stage: "Tahap 2",
-    title: "Dashboard Shortener & Statistik",
-    description: "Kelola tautan pendek, ubah URL tujuan, unduh QR code, dan lihat grafik klik.",
-  },
-  {
-    stage: "Tahap 3–5",
-    title: "Daftar & Detail Tiket SOP",
-    description:
-      "Filter tiket Surat, Request Desain, dan Konsul; ubah status dan catatan internal.",
-  },
-  {
-    stage: "Tahap 6",
-    title: "Katalog & Transaksi Inventaris",
-    description: "Kelola stok barang, pantau peminjaman aktif, cek foto bukti, dan item terlambat.",
-  },
-  {
     stage: "Tahap 7",
-    title: "Pengaturan Dinamis Tanpa Coding",
+    title: "Daftar Tiket, Pengaturan Dinamis & Rekap",
     description:
-      "Ubah departemen, jenis surat, CP, topik Telegram, retensi data, dan whitelist admin.",
+      "Filter semua tiket SOP, ubah departemen/CP/retensi tanpa coding, ekspor CSV, dan kelola whitelist admin.",
   },
 ] as const;
 
@@ -118,7 +102,25 @@ export default async function AdminHomePage() {
             </CardContent>
           </Card>
 
-          {UPCOMING_MODULES.slice(1).map((item) => (
+          <Card className="border-l-4 border-l-[var(--status-success-border)]">
+            <CardHeader>
+              <span className="w-fit rounded-md border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-success-fg)]">
+                Aktif · Tahap 6
+              </span>
+              <CardTitle className="pt-1 text-base">Katalog &amp; Transaksi Inventaris</CardTitle>
+              <CardDescription>
+                Kelola stok barang, pantau pinjaman aktif &amp; terlambat, cek foto bukti privat,
+                dan atur saklar approval.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild size="sm" variant="default">
+                <Link href="/admin/inventaris">Buka Kelola Inventaris</Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          {UPCOMING_MODULES.map((item) => (
             <Card key={item.title}>
               <CardHeader>
                 <span className="border-border bg-surface-subtle text-foreground-muted w-fit rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold">

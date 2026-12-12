@@ -313,9 +313,28 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-016 — Modul Inventaris E-BIO: Transaksi Anti-Overbooking, Kompresi Foto Browser & Storage Privat
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 6 (Modul Inventaris E-BIO)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Katalog Kartu Visual + Keranjang Jumlah (menggantikan textarea teks bebas):**
+     - Di `/sop/inventaris`, peminta memilih rentang `Tanggal Pinjam`–`Tanggal Kembali` terlebih dahulu sehingga setiap kartu barang langsung menampilkan stok tersedia dinamis untuk jadwal tersebut dengan tombol stepper `- [qty] +` yang tidak bisa melebihi sisa stok.
+  2. **Pencegahan overbooking anti-_race-condition_ & anti-_deadlock_ (`src/modules/inventory/service.ts`):**
+     - Saat peminjaman dikirim, 1 transaksi Postgres mengunci seluruh baris `inventory_items` yang diminta memakai `SELECT ... FOR UPDATE` dalam urutan `ORDER BY id ASC` (mencegah _deadlock_ ketika dua panitia meminjam kombinasi barang yang sama secara bersamaan), lalu menghitung total `qty` dari semua pinjaman aktif (`borrowed`, `pending_approval`) yang rentang tanggalnya saling bersinggungan (`borrow_date <= dueDateBaru AND due_date >= borrowDateBaru`).
+     - Jika stok kurang, transaksi langsung _rollback_ dengan pesan galat yang menyebut nama barang dan sisa stok akurat pada tanggal tersebut.
+  3. **Kompresi foto bukti otomatis di browser (`src/lib/image-compress.ts`) & Storage privat:**
+     - Foto kamera HP berukuran besar otomatis diperkecil ke maks sisi `1440px` dan dikompres JPEG bertahap di browser (`~150–400 KB`) sebelum diunggah ke bucket **privat** Supabase Storage (`inventory-proofs`), sehingga peminta tidak pernah ditolak karena ukuran file terlalu besar.
+     - Foto bukti pengembalian hanya bisa dilihat oleh pengurus yang login di `/admin/inventaris` lewat **Signed URL sementara** (`15` menit) dari `/api/admin/inventory/loans/[id]/proof` — tidak pernah tampil di riwayat maupun `/lacak/INV-...`.
+  4. **Peminjaman tanpa approval (default) + saklar kebijakan & pengingat terlambat harian:**
+     - Default `inventory_policy.requireApproval = false` (langsung berstatus `Dipinjam`, admin tetap bisa membatalkan untuk melepaskan stok). Jika dinyalakan di `/admin/inventaris`, pinjaman masuk sebagai `Menunggu Persetujuan`.
+     - Endpoint cron `/api/cron/inventory-overdue` (dilindungi `CRON_SECRET`) mengirim pengingat harian ke topik Telegram `inventaris` dan menandai `last_overdue_reminded_at` agar tidak mengirim duplikat pada hari yang sama.
+
+---
+
 ## Catatan Tahap Mendatang (Diisi Bertahap)
 
-- **Tahap 6:** Strategi transaksi anti-overbooking inventaris dan kompresi foto bukti di browser.
 - **Tahap 7:** Desain cron retensi data dan fitur ekspor CSV.
 - **Tahap 8:** Temuan audit keamanan, mobile 360px, aksesibilitas, dan anti AI-slop.
 

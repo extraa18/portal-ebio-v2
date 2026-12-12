@@ -1,0 +1,1152 @@
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { getDb } from "@/db";
+import {
+  inventoryItems,
+  loanItems,
+  loans,
+  telegramNotifications,
+  ticketCounters,
+  ticketEvents,
+  tickets,
+} from "@/db/schema";
+import { getSettingValue, setSettingValue } from "@/lib/settings";
+import {
+  getTodayWibDateString,
+  isDateInPastWib,
+  normalizeIndonesianPhone,
+} from "@/modules/forms/validators";
+import {
+  enqueueNewTicketTelegramNotification,
+  getTelegramRouting,
+  processTelegramRetryQueue,
+} from "@/modules/telegram/queue";
+import { buildWhatsAppLink, type WhatsAppLinkPayload } from "@/modules/tickets/message-template";
+import {
+  formatTicketCode,
+  getServiceContact,
+  getServiceMessageIntro,
+} from "@/modules/tickets/service";
+import { SERVICE_PREFIX_MAP, type ItemCondition, type LoanStatus } from "@/types";
+import {
+  computeAvailableStock,
+  computeEffectiveLoanStatus,
+  countInclusiveDays,
+  formatInventoryWhatsAppMessage,
+  formatOverdueReminderTelegramHtml,
+} from "./availability";
+import { deleteCatalogPhoto, getCatalogPhotoPublicUrl } from "./storage";
+import {
+  DEFAULT_INVENTORY_POLICY,
+  type AdminLoanView,
+  type CatalogItemView,
+  type InventoryPolicy,
+  type LoanItemSummary,
+  type PublicLoanView,
+} from "./types";
+
+export async function getInventoryPolicy(): Promise<InventoryPolicy> {
+  const raw = await getSettingValue<Partial<InventoryPolicy>>(
+    "inventory_policy",
+    DEFAULT_INVENTORY_POLICY,
+  );
+  return {
+    requireApproval: Boolean(raw?.requireApproval ?? DEFAULT_INVENTORY_POLICY.requireApproval),
+    maxLoanDays:
+      typeof raw?.maxLoanDays === "number" && raw.maxLoanDays >= 1
+        ? raw.maxLoanDays
+        : DEFAULT_INVENTORY_POLICY.maxLoanDays,
+    reminderHourWib:
+      typeof raw?.reminderHourWib === "number"
+        ? raw.reminderHourWib
+        : DEFAULT_INVENTORY_POLICY.reminderHourWib,
+  };
+}
+
+export async function saveInventoryPolicy(
+  policy: InventoryPolicy,
+  updatedByAdminId: number,
+): Promise<void> {
+  await setSettingValue({
+    key: "inventory_policy",
+    value: policy,
+    updatedByAdminId,
+  });
+}
+
+/**
+ * Lists catalog items along with dynamically calculated reserved/available stock
+ * for the requested `[borrowDate, dueDate]` range.
+ */
+export async function listCatalogWithAvailability(params?: {
+  borrowDate?: string;
+  dueDate?: string;
+  includeInactive?: boolean;
+}): Promise<CatalogItemView[]> {
+  const db = getDb();
+  const todayWib = getTodayWibDateString();
+  const rangeStart =
+    params?.borrowDate && /^\d{4}-\d{2}-\d{2}$/.test(params.borrowDate)
+      ? params.borrowDate
+      : todayWib;
+  const rangeEnd =
+    params?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(params.dueDate) && params.dueDate >= rangeStart
+      ? params.dueDate
+      : rangeStart;
+
+  const items = await db
+    .select()
+    .from(inventoryItems)
+    .where(params?.includeInactive ? undefined : eq(inventoryItems.active, true))
+    .orderBy(asc(inventoryItems.category), asc(inventoryItems.name));
+
+  if (items.length === 0) return [];
+
+  // Aggregate active/pending overlapping reservations across all items in one query
+  const overlappingRows = await db
+    .select({
+      itemId: loanItems.itemId,
+      reservedQty: sql<number>`coalesce(sum(${loanItems.qty}), 0)::int`,
+    })
+    .from(loanItems)
+    .innerJoin(loans, eq(loanItems.loanId, loans.id))
+    .where(
+      and(
+        inArray(loans.status, ["borrowed", "pending_approval"]),
+        sql`${loans.borrowDate} <= ${rangeEnd}::date`,
+        sql`${loans.dueDate} >= ${rangeStart}::date`,
+      ),
+    )
+    .groupBy(loanItems.itemId);
+
+  const reservedByItem = new Map<number, number>();
+  for (const row of overlappingRows) {
+    reservedByItem.set(row.itemId, Number(row.reservedQty));
+  }
+
+  return items.map((item) => {
+    const reserved = reservedByItem.get(item.id) ?? 0;
+    return {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      description: item.description,
+      storageLocation: item.storageLocation,
+      stockTotal: item.stockTotal,
+      stockReserved: reserved,
+      stockAvailable: computeAvailableStock(item.stockTotal, reserved),
+      photoPath: item.photoPath,
+      photoUrl: getCatalogPhotoPublicUrl(item.photoPath),
+      condition: item.condition,
+      active: item.active,
+    };
+  });
+}
+
+export async function createInventoryItem(params: {
+  name: string;
+  category: string;
+  description?: string;
+  storageLocation?: string;
+  stockTotal: number;
+  condition: ItemCondition;
+  active: boolean;
+  photoPath?: string | null;
+}): Promise<CatalogItemView> {
+  const db = getDb();
+  const [created] = await db
+    .insert(inventoryItems)
+    .values({
+      name: params.name.trim(),
+      category: params.category.trim(),
+      description: params.description?.trim() || null,
+      storageLocation: params.storageLocation?.trim() || null,
+      stockTotal: params.stockTotal,
+      condition: params.condition,
+      active: params.active,
+      photoPath: params.photoPath ?? null,
+    })
+    .returning();
+
+  if (!created) {
+    throw new Error("Failed to insert inventory item.");
+  }
+
+  return {
+    id: created.id,
+    name: created.name,
+    category: created.category,
+    description: created.description,
+    storageLocation: created.storageLocation,
+    stockTotal: created.stockTotal,
+    stockReserved: 0,
+    stockAvailable: created.stockTotal,
+    photoPath: created.photoPath,
+    photoUrl: getCatalogPhotoPublicUrl(created.photoPath),
+    condition: created.condition,
+    active: created.active,
+  };
+}
+
+export async function updateInventoryItem(
+  itemId: number,
+  patch: {
+    name?: string;
+    category?: string;
+    description?: string;
+    storageLocation?: string;
+    stockTotal?: number;
+    condition?: ItemCondition;
+    active?: boolean;
+    photoPath?: string | null;
+  },
+): Promise<CatalogItemView | null> {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(inventoryItems)
+    .where(eq(inventoryItems.id, itemId))
+    .limit(1);
+
+  if (!existing) return null;
+
+  const [updated] = await db
+    .update(inventoryItems)
+    .set({
+      ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+      ...(patch.category !== undefined ? { category: patch.category.trim() } : {}),
+      ...(patch.description !== undefined ? { description: patch.description.trim() || null } : {}),
+      ...(patch.storageLocation !== undefined
+        ? { storageLocation: patch.storageLocation.trim() || null }
+        : {}),
+      ...(patch.stockTotal !== undefined ? { stockTotal: patch.stockTotal } : {}),
+      ...(patch.condition !== undefined ? { condition: patch.condition } : {}),
+      ...(patch.active !== undefined ? { active: patch.active } : {}),
+      ...(patch.photoPath !== undefined ? { photoPath: patch.photoPath } : {}),
+      updatedAt: sql`now()`,
+    })
+    .where(eq(inventoryItems.id, itemId))
+    .returning();
+
+  if (!updated) return null;
+
+  // Clean up old photo if replaced or removed
+  if (
+    patch.photoPath !== undefined &&
+    existing.photoPath &&
+    existing.photoPath !== patch.photoPath
+  ) {
+    await deleteCatalogPhoto(existing.photoPath);
+  }
+
+  return {
+    id: updated.id,
+    name: updated.name,
+    category: updated.category,
+    description: updated.description,
+    storageLocation: updated.storageLocation,
+    stockTotal: updated.stockTotal,
+    stockReserved: 0,
+    stockAvailable: updated.stockTotal,
+    photoPath: updated.photoPath,
+    photoUrl: getCatalogPhotoPublicUrl(updated.photoPath),
+    condition: updated.condition,
+    active: updated.active,
+  };
+}
+
+/**
+ * Deletes a catalog item if it has never been referenced in `loan_items`.
+ * Otherwise returns a friendly explanation guiding the admin to deactivate it instead.
+ */
+export async function deleteInventoryItem(
+  itemId: number,
+): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(inventoryItems)
+    .where(eq(inventoryItems.id, itemId))
+    .limit(1);
+
+  if (!existing) {
+    return { ok: false, status: 404, message: "Barang tidak ditemukan di katalog." };
+  }
+
+  const [usageRow] = await db
+    .select({ usageCount: sql<number>`count(*)::int` })
+    .from(loanItems)
+    .where(eq(loanItems.itemId, itemId));
+
+  if (Number(usageRow?.usageCount ?? 0) > 0) {
+    return {
+      ok: false,
+      status: 409,
+      message:
+        "Barang ini sudah tercatat dalam riwayat peminjaman sehingga tidak bisa dihapus permanen. Ubah statusnya menjadi Nonaktif agar tidak muncul di katalog publik.",
+    };
+  }
+
+  await db.delete(inventoryItems).where(eq(inventoryItems.id, itemId));
+  if (existing.photoPath) {
+    await deleteCatalogPhoto(existing.photoPath);
+  }
+
+  return { ok: true };
+}
+
+export interface CreateInventoryLoanResult {
+  loanId: number;
+  ticket: {
+    id: number;
+    code: string;
+    status: "baru" | "diproses";
+    loanStatus: LoanStatus;
+    purpose: string;
+    department: string;
+    borrowDate: string;
+    dueDate: string;
+    items: LoanItemSummary[];
+  };
+  trackingPath: string;
+  trackingUrl: string;
+  cpName: string;
+  whatsapp: WhatsAppLinkPayload;
+  telegramNotificationId?: number;
+}
+
+/**
+ * Atomically books one or more inventory items for `[borrowDate, dueDate]`.
+ * Uses `SELECT ... FOR UPDATE` row locks ordered by `item.id` to prevent race-condition
+ * overbooking and deadlocks, then issues a 1-to-1 `INV-*` ticket.
+ */
+export async function createInventoryLoan(params: {
+  department: string;
+  purpose: string;
+  borrowDate: string;
+  dueDate: string;
+  borrowerName: string;
+  borrowerContact: string;
+  note?: string;
+  items: Array<{ itemId: number; qty: number }>;
+  origin: string;
+}): Promise<
+  | { ok: true; result: CreateInventoryLoanResult }
+  | { ok: false; status: number; message: string; field?: string }
+> {
+  // Normalize phone
+  const phone = normalizeIndonesianPhone(params.borrowerContact);
+  if (!phone.valid) {
+    return { ok: false, status: 400, field: "borrowerContact", message: phone.message };
+  }
+
+  // Date rules
+  if (isDateInPastWib(params.borrowDate)) {
+    return {
+      ok: false,
+      status: 400,
+      field: "borrowDate",
+      message: "Tanggal peminjaman tidak boleh di masa lalu.",
+    };
+  }
+  if (params.dueDate < params.borrowDate) {
+    return {
+      ok: false,
+      status: 400,
+      field: "dueDate",
+      message: "Tanggal kembali tidak boleh lebih awal dari tanggal pinjam.",
+    };
+  }
+
+  const policy = await getInventoryPolicy();
+  const durationDays = countInclusiveDays(params.borrowDate, params.dueDate);
+  if (durationDays > policy.maxLoanDays) {
+    return {
+      ok: false,
+      status: 400,
+      field: "dueDate",
+      message: `Durasi peminjaman maksimal ${policy.maxLoanDays} hari. Hubungi PJ Inventaris jika membutuhkan waktu lebih lama.`,
+    };
+  }
+
+  // Merge duplicate itemIds and sort ascending by id to prevent Postgres deadlocks under row locking
+  const qtyByItem = new Map<number, number>();
+  for (const item of params.items) {
+    qtyByItem.set(item.itemId, (qtyByItem.get(item.itemId) ?? 0) + item.qty);
+  }
+  const sortedItemIds = [...qtyByItem.keys()].sort((a, b) => a - b);
+
+  const db = getDb();
+  const loanStatus: LoanStatus = policy.requireApproval ? "pending_approval" : "borrowed";
+  const ticketStatus = policy.requireApproval ? "baru" : "diproses";
+
+  type LockedItemRow = {
+    id: number;
+    name: string;
+    stock_total: number;
+    active: boolean;
+  };
+
+  type TxResult =
+    | { ok: false; status: number; message: string }
+    | {
+        ok: true;
+        loanId: number;
+        ticket: typeof tickets.$inferSelect;
+        itemSummaries: LoanItemSummary[];
+      };
+
+  const txResult: TxResult = await db.transaction(async (tx) => {
+    // 1. Lock requested catalog rows in deterministic ascending ID order (`FOR UPDATE`)
+    const lockedRows = (await tx.execute(sql`
+      select id, name, stock_total, active
+      from public.inventory_items
+      where id = any(array[${sql.join(
+        sortedItemIds.map((id) => sql`${id}::bigint`),
+        sql`, `,
+      )}])
+      order by id asc
+      for update
+    `)) as unknown as LockedItemRow[];
+
+    const lockedMap = new Map<number, LockedItemRow>();
+    for (const row of lockedRows) {
+      lockedMap.set(Number(row.id), row);
+    }
+
+    for (const id of sortedItemIds) {
+      const found = lockedMap.get(id);
+      if (!found || !found.active) {
+        return {
+          ok: false,
+          status: 400,
+          message: "Salah satu barang yang dipilih sudah tidak tersedia di katalog.",
+        };
+      }
+    }
+
+    // 2. Compute overlapping active/pending reservations while holding locks
+    const overlapRows = await tx
+      .select({
+        itemId: loanItems.itemId,
+        reservedQty: sql<number>`coalesce(sum(${loanItems.qty}), 0)::int`,
+      })
+      .from(loanItems)
+      .innerJoin(loans, eq(loanItems.loanId, loans.id))
+      .where(
+        and(
+          inArray(loanItems.itemId, sortedItemIds),
+          inArray(loans.status, ["borrowed", "pending_approval"]),
+          sql`${loans.borrowDate} <= ${params.dueDate}::date`,
+          sql`${loans.dueDate} >= ${params.borrowDate}::date`,
+        ),
+      )
+      .groupBy(loanItems.itemId);
+
+    const reservedMap = new Map<number, number>();
+    for (const row of overlapRows) {
+      reservedMap.set(row.itemId, Number(row.reservedQty));
+    }
+
+    const itemSummaries: LoanItemSummary[] = [];
+    for (const id of sortedItemIds) {
+      const item = lockedMap.get(id)!;
+      const requested = qtyByItem.get(id) ?? 0;
+      const reserved = reservedMap.get(id) ?? 0;
+      const available = computeAvailableStock(Number(item.stock_total), reserved);
+
+      if (requested > available) {
+        return {
+          ok: false,
+          status: 409,
+          message:
+            available === 0
+              ? `Stok "${item.name}" sudah habis dipinjam pada rentang tanggal tersebut.`
+              : `Stok "${item.name}" pada rentang tanggal tersebut hanya tersisa ${available} unit (kamu meminta ${requested}).`,
+        };
+      }
+
+      itemSummaries.push({ itemId: id, itemName: item.name, qty: requested });
+    }
+
+    // 3. Increment `INV` ticket counter atomically
+    const [counter] = await tx
+      .insert(ticketCounters)
+      .values({
+        service: "inventaris",
+        prefix: SERVICE_PREFIX_MAP.inventaris,
+        lastNumber: 1,
+      })
+      .onConflictDoUpdate({
+        target: ticketCounters.service,
+        set: {
+          lastNumber: sql`${ticketCounters.lastNumber} + 1`,
+          updatedAt: sql`now()`,
+        },
+      })
+      .returning({
+        prefix: ticketCounters.prefix,
+        lastNumber: ticketCounters.lastNumber,
+      });
+
+    if (!counter) {
+      throw new Error("Failed to increment inventaris counter.");
+    }
+
+    const code = formatTicketCode(counter.prefix, counter.lastNumber);
+
+    // 4. Insert unified `INV-*` ticket
+    const [createdTicket] = await tx
+      .insert(tickets)
+      .values({
+        code,
+        service: "inventaris",
+        status: ticketStatus,
+        title: params.purpose.trim(),
+        department: params.department.trim(),
+        payload: {
+          purpose: params.purpose.trim(),
+          borrowDate: params.borrowDate,
+          dueDate: params.dueDate,
+          items: itemSummaries,
+          note: params.note?.trim() || "",
+          requireApproval: policy.requireApproval,
+        },
+        requesterName: params.borrowerName.trim(),
+        requesterContact: phone.normalized,
+        dueDate: params.dueDate,
+      })
+      .returning();
+
+    if (!createdTicket) {
+      throw new Error("Failed to insert inventaris ticket.");
+    }
+
+    // 5. Insert loan + multi-item rows
+    const [createdLoan] = await tx
+      .insert(loans)
+      .values({
+        ticketId: createdTicket.id,
+        borrowerName: params.borrowerName.trim(),
+        borrowerContact: phone.normalized,
+        department: params.department.trim(),
+        purpose: params.purpose.trim(),
+        borrowDate: params.borrowDate,
+        dueDate: params.dueDate,
+        note: params.note?.trim() || null,
+        status: loanStatus,
+      })
+      .returning({ id: loans.id });
+
+    if (!createdLoan) {
+      throw new Error("Failed to insert loan header.");
+    }
+
+    await tx.insert(loanItems).values(
+      itemSummaries.map((item) => ({
+        loanId: createdLoan.id,
+        itemId: item.itemId,
+        qty: item.qty,
+      })),
+    );
+
+    // 6. Insert public neutral-actor event (DEC-009)
+    await tx.insert(ticketEvents).values({
+      ticketId: createdTicket.id,
+      type: "created",
+      toStatus: ticketStatus,
+      actorType: "requester",
+      actorName: "Peminta",
+      note: policy.requireApproval
+        ? `Pengajuan peminjaman ${itemSummaries.length} jenis barang menunggu persetujuan PJ Inventaris.`
+        : `Peminjaman ${itemSummaries.length} jenis barang tercatat aktif dan berstatus Dipinjam.`,
+      isPublic: true,
+    });
+
+    return {
+      ok: true,
+      loanId: createdLoan.id,
+      ticket: createdTicket,
+      itemSummaries,
+    };
+  });
+
+  if (!txResult.ok) {
+    return txResult;
+  }
+
+  const cleanOrigin = params.origin.replace(/\/$/, "");
+  const trackingPath = `/lacak/${txResult.ticket.code}`;
+  const trackingUrl = `${cleanOrigin}${trackingPath}`;
+
+  const [contact, intro] = await Promise.all([
+    getServiceContact("inventaris"),
+    getServiceMessageIntro("inventaris"),
+  ]);
+
+  const { fullMessage, compactMessage } = formatInventoryWhatsAppMessage({
+    code: txResult.ticket.code,
+    department: params.department.trim(),
+    purpose: params.purpose.trim(),
+    borrowDate: params.borrowDate,
+    dueDate: params.dueDate,
+    borrowerName: params.borrowerName.trim(),
+    borrowerContact: phone.normalized,
+    items: txResult.itemSummaries,
+    note: params.note,
+    requireApproval: policy.requireApproval,
+    trackingUrl,
+    intro,
+  });
+
+  const whatsapp = buildWhatsAppLink({
+    cpWhatsapp: contact.whatsapp,
+    fullMessage,
+    compactMessage,
+  });
+
+  let telegramNotificationId: number | undefined;
+  try {
+    const queued = await enqueueNewTicketTelegramNotification({
+      ticket: txResult.ticket,
+      origin: cleanOrigin,
+    });
+    if (queued.enqueued) {
+      telegramNotificationId = queued.notificationId;
+    }
+  } catch (err) {
+    console.error("[createInventoryLoan] Failed to enqueue Telegram notification:", err);
+  }
+
+  return {
+    ok: true,
+    result: {
+      loanId: txResult.loanId,
+      ticket: {
+        id: txResult.ticket.id,
+        code: txResult.ticket.code,
+        status: ticketStatus,
+        loanStatus,
+        purpose: params.purpose.trim(),
+        department: params.department.trim(),
+        borrowDate: params.borrowDate,
+        dueDate: params.dueDate,
+        items: txResult.itemSummaries,
+      },
+      trackingPath,
+      trackingUrl,
+      cpName: contact.name,
+      whatsapp,
+      telegramNotificationId,
+    },
+  };
+}
+
+/**
+ * Completes a public return submission with an uploaded private proof photo path.
+ */
+export async function completeInventoryReturn(params: {
+  loanId: number;
+  returnPhotoPath: string;
+  returnConditionNote?: string;
+}): Promise<
+  { ok: true; ticketCode: string; loanId: number } | { ok: false; status: number; message: string }
+> {
+  const db = getDb();
+
+  return db.transaction(async (tx) => {
+    const [loanRow] = await tx
+      .select({
+        id: loans.id,
+        ticketId: loans.ticketId,
+        status: loans.status,
+        ticketCode: tickets.code,
+        ticketStatus: tickets.status,
+      })
+      .from(loans)
+      .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+      .where(eq(loans.id, params.loanId))
+      .limit(1);
+
+    if (!loanRow) {
+      return { ok: false, status: 404, message: "Data peminjaman tidak ditemukan." };
+    }
+    if (loanRow.status !== "borrowed") {
+      return {
+        ok: false,
+        status: 409,
+        message: "Peminjaman ini sudah tidak berstatus Dipinjam.",
+      };
+    }
+
+    await tx
+      .update(loans)
+      .set({
+        status: "returned",
+        returnedAt: sql`now()`,
+        returnPhotoPath: params.returnPhotoPath,
+        returnConditionNote: params.returnConditionNote?.trim() || null,
+        updatedAt: sql`now()`,
+      })
+      .where(and(eq(loans.id, params.loanId), eq(loans.status, "borrowed")));
+
+    await tx
+      .update(tickets)
+      .set({
+        status: "selesai",
+        completedAt: sql`now()`,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(tickets.id, loanRow.ticketId));
+
+    await tx.insert(ticketEvents).values({
+      ticketId: loanRow.ticketId,
+      type: "status_changed",
+      fromStatus: loanRow.ticketStatus,
+      toStatus: "selesai",
+      actorType: "requester",
+      actorName: "Peminta",
+      note: params.returnConditionNote?.trim()
+        ? `Barang dikembalikan beserta foto bukti. Catatan kondisi: ${params.returnConditionNote.trim()}`
+        : "Barang telah dikembalikan beserta foto bukti.",
+      isPublic: true,
+    });
+
+    return { ok: true, ticketCode: loanRow.ticketCode, loanId: loanRow.id };
+  });
+}
+
+/**
+ * Admin lifecycle actions on a loan: approve, mark_returned, or cancel.
+ */
+export async function adminUpdateLoanStatus(params: {
+  loanId: number;
+  action: "approve" | "mark_returned" | "cancel";
+  adminId: number;
+  adminName: string;
+  note?: string;
+}): Promise<
+  | { ok: true; ticketCode: string; newLoanStatus: LoanStatus }
+  | { ok: false; status: number; message: string }
+> {
+  const db = getDb();
+
+  return db.transaction(async (tx) => {
+    const [loanRow] = await tx
+      .select({
+        id: loans.id,
+        ticketId: loans.ticketId,
+        status: loans.status,
+        ticketCode: tickets.code,
+        ticketStatus: tickets.status,
+      })
+      .from(loans)
+      .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+      .where(eq(loans.id, params.loanId))
+      .limit(1);
+
+    if (!loanRow) {
+      return { ok: false, status: 404, message: "Data peminjaman tidak ditemukan." };
+    }
+
+    if (params.action === "approve") {
+      if (loanRow.status !== "pending_approval") {
+        return {
+          ok: false,
+          status: 409,
+          message: "Hanya peminjaman berstatus Menunggu Persetujuan yang bisa disetujui.",
+        };
+      }
+      await tx
+        .update(loans)
+        .set({ status: "borrowed", updatedAt: sql`now()` })
+        .where(eq(loans.id, loanRow.id));
+      await tx
+        .update(tickets)
+        .set({
+          status: "diproses",
+          assignedTo: params.adminId,
+          assignedName: params.adminName,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(tickets.id, loanRow.ticketId));
+      await tx.insert(ticketEvents).values({
+        ticketId: loanRow.ticketId,
+        type: "status_changed",
+        fromStatus: loanRow.ticketStatus,
+        toStatus: "diproses",
+        actorType: "admin",
+        actorAdminId: params.adminId,
+        actorName: params.adminName,
+        note: params.note?.trim() || `Peminjaman disetujui oleh ${params.adminName}.`,
+        isPublic: true,
+      });
+      return { ok: true, ticketCode: loanRow.ticketCode, newLoanStatus: "borrowed" };
+    }
+
+    if (params.action === "mark_returned") {
+      if (loanRow.status !== "borrowed") {
+        return {
+          ok: false,
+          status: 409,
+          message: "Hanya peminjaman aktif (Dipinjam) yang bisa ditandai dikembalikan.",
+        };
+      }
+      await tx
+        .update(loans)
+        .set({
+          status: "returned",
+          returnedAt: sql`now()`,
+          returnConditionNote: params.note?.trim() || null,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(loans.id, loanRow.id));
+      await tx
+        .update(tickets)
+        .set({
+          status: "selesai",
+          assignedTo: params.adminId,
+          assignedName: params.adminName,
+          completedAt: sql`now()`,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(tickets.id, loanRow.ticketId));
+      await tx.insert(ticketEvents).values({
+        ticketId: loanRow.ticketId,
+        type: "status_changed",
+        fromStatus: loanRow.ticketStatus,
+        toStatus: "selesai",
+        actorType: "admin",
+        actorAdminId: params.adminId,
+        actorName: params.adminName,
+        note: params.note?.trim() || `Pengembalian dikonfirmasi oleh ${params.adminName}.`,
+        isPublic: true,
+      });
+      return { ok: true, ticketCode: loanRow.ticketCode, newLoanStatus: "returned" };
+    }
+
+    // cancel
+    if (loanRow.status !== "borrowed" && loanRow.status !== "pending_approval") {
+      return {
+        ok: false,
+        status: 409,
+        message: "Peminjaman yang sudah selesai atau dibatalkan tidak bisa dibatalkan lagi.",
+      };
+    }
+    await tx
+      .update(loans)
+      .set({ status: "cancelled", updatedAt: sql`now()` })
+      .where(eq(loans.id, loanRow.id));
+    await tx
+      .update(tickets)
+      .set({
+        status: "dibatalkan",
+        assignedTo: params.adminId,
+        assignedName: params.adminName,
+        completedAt: sql`now()`,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(tickets.id, loanRow.ticketId));
+    await tx.insert(ticketEvents).values({
+      ticketId: loanRow.ticketId,
+      type: "status_changed",
+      fromStatus: loanRow.ticketStatus,
+      toStatus: "dibatalkan",
+      actorType: "admin",
+      actorAdminId: params.adminId,
+      actorName: params.adminName,
+      note:
+        params.note?.trim() ||
+        `Peminjaman dibatalkan oleh ${params.adminName} (stok dikembalikan).`,
+      isPublic: true,
+    });
+    return { ok: true, ticketCode: loanRow.ticketCode, newLoanStatus: "cancelled" };
+  });
+}
+
+async function fetchItemsMapForLoans(loanIds: number[]): Promise<Map<number, LoanItemSummary[]>> {
+  const map = new Map<number, LoanItemSummary[]>();
+  if (loanIds.length === 0) return map;
+
+  const rows = await getDb()
+    .select({
+      loanId: loanItems.loanId,
+      itemId: loanItems.itemId,
+      itemName: inventoryItems.name,
+      qty: loanItems.qty,
+    })
+    .from(loanItems)
+    .innerJoin(inventoryItems, eq(loanItems.itemId, inventoryItems.id))
+    .where(inArray(loanItems.loanId, loanIds))
+    .orderBy(asc(inventoryItems.name));
+
+  for (const row of rows) {
+    const list = map.get(row.loanId) ?? [];
+    list.push({ itemId: row.itemId, itemName: row.itemName, qty: row.qty });
+    map.set(row.loanId, list);
+  }
+  return map;
+}
+
+/**
+ * Privacy-safe public transaction history (ZERO PII: no borrower name, no phone, no private proof URL).
+ */
+export async function listPublicLoans(options?: {
+  status?: string;
+  query?: string;
+  limit?: number;
+}): Promise<PublicLoanView[]> {
+  const db = getDb();
+  const todayWib = getTodayWibDateString();
+  const limit = Math.min(Math.max(options?.limit ?? 40, 1), 100);
+
+  const rows = await db
+    .select({
+      id: loans.id,
+      ticketCode: tickets.code,
+      department: loans.department,
+      purpose: loans.purpose,
+      borrowDate: loans.borrowDate,
+      dueDate: loans.dueDate,
+      returnedAt: loans.returnedAt,
+      status: loans.status,
+      createdAt: loans.createdAt,
+    })
+    .from(loans)
+    .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+    .orderBy(desc(loans.createdAt))
+    .limit(limit);
+
+  const itemsMap = await fetchItemsMapForLoans(rows.map((r) => r.id));
+  const normalizedQuery = options?.query?.trim().toLowerCase() ?? "";
+
+  return rows
+    .map((row): PublicLoanView => ({
+      id: row.id,
+      ticketCode: row.ticketCode,
+      department: row.department,
+      purpose: row.purpose,
+      borrowDate: row.borrowDate,
+      dueDate: row.dueDate,
+      returnedAt: row.returnedAt ? row.returnedAt.toISOString() : null,
+      status: row.status,
+      effectiveStatus: computeEffectiveLoanStatus(row.status, row.dueDate, todayWib),
+      items: itemsMap.get(row.id) ?? [],
+      createdAt: row.createdAt.toISOString(),
+    }))
+    .filter((loan) => {
+      if (options?.status && options.status !== "all" && loan.effectiveStatus !== options.status) {
+        return false;
+      }
+      if (normalizedQuery) {
+        const haystack = [
+          loan.ticketCode,
+          loan.purpose,
+          loan.department ?? "",
+          ...loan.items.map((i) => i.itemName),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(normalizedQuery);
+      }
+      return true;
+    });
+}
+
+/**
+ * Full loan list exclusively for authenticated Admin Panel (`/admin/inventaris`).
+ */
+export async function listAdminLoans(options?: {
+  status?: string;
+  query?: string;
+  limit?: number;
+}): Promise<AdminLoanView[]> {
+  const db = getDb();
+  const todayWib = getTodayWibDateString();
+  const limit = Math.min(Math.max(options?.limit ?? 60, 1), 150);
+
+  const rows = await db
+    .select({
+      id: loans.id,
+      ticketId: loans.ticketId,
+      ticketCode: tickets.code,
+      borrowerName: loans.borrowerName,
+      borrowerContact: loans.borrowerContact,
+      department: loans.department,
+      purpose: loans.purpose,
+      borrowDate: loans.borrowDate,
+      dueDate: loans.dueDate,
+      returnedAt: loans.returnedAt,
+      returnPhotoPath: loans.returnPhotoPath,
+      returnPhotoDeletedAt: loans.returnPhotoDeletedAt,
+      note: loans.note,
+      returnConditionNote: loans.returnConditionNote,
+      status: loans.status,
+      createdAt: loans.createdAt,
+    })
+    .from(loans)
+    .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+    .orderBy(desc(loans.createdAt))
+    .limit(limit);
+
+  const itemsMap = await fetchItemsMapForLoans(rows.map((r) => r.id));
+  const normalizedQuery = options?.query?.trim().toLowerCase() ?? "";
+
+  return rows
+    .map((row): AdminLoanView => ({
+      id: row.id,
+      ticketId: row.ticketId,
+      ticketCode: row.ticketCode,
+      borrowerName: row.borrowerName,
+      borrowerContact: row.borrowerContact,
+      department: row.department,
+      purpose: row.purpose,
+      borrowDate: row.borrowDate,
+      dueDate: row.dueDate,
+      returnedAt: row.returnedAt ? row.returnedAt.toISOString() : null,
+      note: row.note,
+      returnConditionNote: row.returnConditionNote,
+      hasReturnPhoto: Boolean(row.returnPhotoPath && !row.returnPhotoDeletedAt),
+      returnPhotoDeleted: Boolean(row.returnPhotoDeletedAt),
+      status: row.status,
+      effectiveStatus: computeEffectiveLoanStatus(row.status, row.dueDate, todayWib),
+      items: itemsMap.get(row.id) ?? [],
+      createdAt: row.createdAt.toISOString(),
+    }))
+    .filter((loan) => {
+      if (options?.status && options.status !== "all" && loan.effectiveStatus !== options.status) {
+        return false;
+      }
+      if (normalizedQuery) {
+        const haystack = [
+          loan.ticketCode,
+          loan.purpose,
+          loan.department ?? "",
+          loan.borrowerName ?? "",
+          ...loan.items.map((i) => i.itemName),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(normalizedQuery);
+      }
+      return true;
+    });
+}
+
+export async function getLoanProofPathById(loanId: number): Promise<string | null> {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      returnPhotoPath: loans.returnPhotoPath,
+      returnPhotoDeletedAt: loans.returnPhotoDeletedAt,
+    })
+    .from(loans)
+    .where(eq(loans.id, loanId))
+    .limit(1);
+
+  if (!row?.returnPhotoPath || row.returnPhotoDeletedAt) return null;
+  return row.returnPhotoPath;
+}
+
+/**
+ * Daily cron job: finds overdue active loans (`status = 'borrowed' AND due_date < todayWib`)
+ * not yet reminded today, enqueues + dispatches a consolidated Telegram reminder to the
+ * `inventaris` topic, and stamps `last_overdue_reminded_at`.
+ */
+export async function sendOverdueInventoryReminders(origin: string): Promise<{
+  overdueCount: number;
+  enqueued: boolean;
+  sent: number;
+  skippedReason?: string;
+}> {
+  const db = getDb();
+  const todayWib = getTodayWibDateString();
+  const startOfTodayWibIso = `${todayWib}T00:00:00+07:00`;
+
+  const overdueRows = await db
+    .select({
+      id: loans.id,
+      ticketCode: tickets.code,
+      department: loans.department,
+      purpose: loans.purpose,
+      borrowerName: loans.borrowerName,
+      borrowerContact: loans.borrowerContact,
+      dueDate: loans.dueDate,
+    })
+    .from(loans)
+    .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+    .where(
+      and(
+        eq(loans.status, "borrowed"),
+        lt(loans.dueDate, todayWib),
+        sql`(${loans.lastOverdueRemindedAt} is null or ${loans.lastOverdueRemindedAt} < ${startOfTodayWibIso}::timestamptz)`,
+      ),
+    )
+    .orderBy(asc(loans.dueDate));
+
+  if (overdueRows.length === 0) {
+    return { overdueCount: 0, enqueued: false, sent: 0, skippedReason: "no_overdue_loans" };
+  }
+
+  const routing = await getTelegramRouting();
+  const target = routing.inventaris;
+  if (!target?.enabled || !target.chatId.trim()) {
+    return {
+      overdueCount: overdueRows.length,
+      enqueued: false,
+      sent: 0,
+      skippedReason: "telegram_inventaris_disabled",
+    };
+  }
+
+  const itemsMap = await fetchItemsMapForLoans(overdueRows.map((r) => r.id));
+  const cleanOrigin = origin.replace(/\/$/, "");
+
+  const html = formatOverdueReminderTelegramHtml({
+    todayWib,
+    loans: overdueRows.map((r) => ({
+      code: r.ticketCode,
+      department: r.department,
+      purpose: r.purpose,
+      borrowerName: r.borrowerName,
+      borrowerContact: r.borrowerContact,
+      dueDate: r.dueDate,
+      items: itemsMap.get(r.id) ?? [],
+      trackingUrl: `${cleanOrigin}/lacak/${r.ticketCode}`,
+    })),
+  });
+
+  const [inserted] = await db
+    .insert(telegramNotifications)
+    .values({
+      ticketId: null,
+      notificationType: "overdue_reminder",
+      chatId: target.chatId.trim(),
+      threadId: target.threadId,
+      payloadHtml: html,
+      replyMarkup: null,
+      status: "pending",
+    })
+    .returning({ id: telegramNotifications.id });
+
+  const delivery = inserted
+    ? await processTelegramRetryQueue({ onlyId: inserted.id })
+    : { sent: 0 };
+
+  if (delivery.sent > 0) {
+    await db
+      .update(loans)
+      .set({ lastOverdueRemindedAt: sql`now()`, updatedAt: sql`now()` })
+      .where(
+        inArray(
+          loans.id,
+          overdueRows.map((r) => r.id),
+        ),
+      );
+  }
+
+  return {
+    overdueCount: overdueRows.length,
+    enqueued: Boolean(inserted),
+    sent: delivery.sent,
+  };
+}

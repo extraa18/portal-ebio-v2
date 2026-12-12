@@ -297,7 +297,28 @@ export async function getPublicTicketByCode(rawCode: string): Promise<PublicTick
 
   // Extract ONLY explicitly whitelisted non-PII highlights
   let publicHighlights: Array<{ label: string; value: string }> = [];
-  if (ticket.service !== "inventaris") {
+  if (ticket.service === "inventaris") {
+    const rawPayload = (ticket.payload ?? {}) as Record<string, unknown>;
+    const borrowDate = typeof rawPayload.borrowDate === "string" ? rawPayload.borrowDate : "";
+    const dueDateStr = typeof rawPayload.dueDate === "string" ? rawPayload.dueDate : "";
+    if (borrowDate && dueDateStr) {
+      publicHighlights.push({
+        label: "Rentang Pinjam",
+        value: `${formatHumanDateId(borrowDate)} – ${formatHumanDateId(dueDateStr)}`,
+      });
+    }
+    if (Array.isArray(rawPayload.items)) {
+      const itemLabels = rawPayload.items
+        .map((it) => {
+          const rec = it as { itemName?: unknown; qty?: unknown };
+          return rec.itemName ? `${String(rec.itemName)} (${Number(rec.qty ?? 1)}x)` : "";
+        })
+        .filter(Boolean);
+      if (itemLabels.length > 0) {
+        publicHighlights.push({ label: "Barang Dipinjam", value: itemLabels.join(", ") });
+      }
+    }
+  } else {
     const config = getServiceFormConfig(ticket.service);
     if (config) {
       publicHighlights = extractPublicSummaryFields(config, ticket.payload ?? {}).map((item) => ({

@@ -232,23 +232,52 @@ export function formatTelegramTicketHtml(params: {
       lines.push("");
     }
   } else {
-    // Fallback summary for inventory tickets or future services without form config
-    lines.push(`• <b>Judul:</b> ${escapeTelegramHtml(ticket.title)}`);
+    // Rich summary for inventory (`INV`) tickets
+    lines.push(`• <b>Keperluan:</b> ${escapeTelegramHtml(ticket.title)}`);
     if (ticket.department) {
       lines.push(`• <b>Departemen:</b> ${escapeTelegramHtml(ticket.department)}`);
     }
-    if (ticket.dueDate) {
+    const borrowDate = typeof payload.borrowDate === "string" ? payload.borrowDate : "";
+    if (borrowDate && ticket.dueDate) {
       lines.push(
-        `• <b>Tanggal Batas:</b> ${escapeTelegramHtml(formatHumanDateId(ticket.dueDate))}`,
+        `• <b>Jadwal:</b> ${escapeTelegramHtml(formatHumanDateId(borrowDate))} – ${escapeTelegramHtml(formatHumanDateId(ticket.dueDate))}`,
       );
+    } else if (ticket.dueDate) {
+      lines.push(
+        `• <b>Tanggal Kembali:</b> ${escapeTelegramHtml(formatHumanDateId(ticket.dueDate))}`,
+      );
+    }
+    if (Array.isArray(payload.items) && payload.items.length > 0) {
+      const itemsHtml = payload.items
+        .map((it) => {
+          const rec = it as { itemName?: unknown; qty?: unknown };
+          return rec.itemName
+            ? `\n  - ${escapeTelegramHtml(String(rec.itemName))} (${Number(rec.qty ?? 1)}x)`
+            : "";
+        })
+        .filter(Boolean)
+        .join("");
+      if (itemsHtml) {
+        lines.push(`• <b>Daftar Barang:</b>${itemsHtml}`);
+      }
     }
     if (ticket.requesterName) {
-      lines.push(`• <b>Peminta:</b> ${escapeTelegramHtml(ticket.requesterName)}`);
+      lines.push(`• <b>PJ:</b> ${escapeTelegramHtml(ticket.requesterName)}`);
     }
     if (ticket.requesterContact) {
+      const digits = ticket.requesterContact.replace(/\D/g, "");
+      const waDigits = digits.startsWith("08") ? `62${digits.slice(1)}` : digits;
+      const displayPhone = formatPhoneForDisplay(ticket.requesterContact);
       lines.push(
-        `• <b>Kontak:</b> ${escapeTelegramHtml(formatPhoneForDisplay(ticket.requesterContact))}`,
+        `• <b>WA PJ:</b> ${
+          waDigits.length >= 10
+            ? `<a href="https://wa.me/${escapeTelegramHtml(waDigits)}">${escapeTelegramHtml(displayPhone)}</a>`
+            : escapeTelegramHtml(displayPhone)
+        }`,
       );
+    }
+    if (typeof payload.note === "string" && payload.note.trim()) {
+      lines.push(`• <b>Catatan:</b> ${escapeTelegramHtml(truncateText(payload.note.trim(), 300))}`);
     }
     lines.push("");
   }

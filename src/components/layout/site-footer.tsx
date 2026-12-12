@@ -72,7 +72,7 @@ export function SiteFooter() {
                 </Link>
               </li>
               <li>
-                <Link href="/#layanan" className="hover:text-gold-400 transition-colors">
+                <Link href="/sop/inventaris" className="hover:text-gold-400 transition-colors">
                   Inventaris E-BIO (INV)
                 </Link>
               </li>

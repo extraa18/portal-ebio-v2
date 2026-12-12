@@ -1,6 +1,6 @@
 # HANDOVER.md — Panduan Serah Terima Portal E-BIO v2
 
-> **Status dokumen:** Tahap 5 selesai (Shortener `/pendekkan` & `/admin/shortener`, Permintaan Surat `/sop/surat`, Request Desain `/sop/desain`, Konsul Desain `/sop/konsul`, Pelacakan Publik `/lacak/[kode]`, serta integrasi Bot Telegram & `/admin/telegram` sudah aktif). Dokumen ini akan terus dilengkapi di setiap tahap sampai menjadi panduan serah terima lengkap untuk pengurus E-BIO periode berikutnya.
+> **Status dokumen:** Tahap 6 selesai (seluruh layanan publik — Shortener, Surat, Request/Konsul Desain MEDFO, dan Inventaris E-BIO `/sop/inventaris` & `/admin/inventaris` — serta Bot Telegram sudah aktif). Dokumen ini akan terus dilengkapi hingga Tahap 7–8.
 
 Panduan ini ditulis untuk **pengurus non-teknis** (Kadep MEDFO, Sekretaris, PJ Inventaris, dan BPH E-BIO PENS) agar dapat menjalankan, memperbarui, dan merawat Portal E-BIO v2 tanpa perlu menyentuh kode program.
 
@@ -46,7 +46,11 @@ Bagian ini akan diisi langkah demi langkah setelah Admin Panel (Tahap 7) selesai
 2. **Cara menambah atau menghapus Admin baru saat ganti kepengurusan** _(menyusul Tahap 7)_
 3. **Cara mengubah daftar Departemen & Jenis Surat** _(menyusul Tahap 7)_
 4. **Cara mengganti nomor WhatsApp CP tiap layanan** _(menyusul Tahap 7)_
-5. **Cara memperbarui katalog barang Inventaris** _(menyusul Tahap 6)_
+5. **Cara memperbarui katalog barang Inventaris & memantau pinjaman:**
+   - Buka **Admin Panel → Inventaris** (`/admin/inventaris`).
+   - Di tab **Katalog Barang**, klik **Tambah Barang** untuk memasukkan perlengkapan baru (nama, kategori, stok, lokasi rak/box, kondisi, dan foto opsional) atau klik **Edit / Hapus / Nonaktifkan** pada barang yang ada. _(Barang yang sudah pernah dipinjam tidak dapat dihapus permanen agar riwayat tetap utuh — cukup klik **Nonaktifkan**.)_
+   - Di tab **Peminjaman & Bukti**, pantau daftar barang yang sedang dipinjam atau **Terlambat**, klik **Lihat Foto Bukti** untuk memeriksa foto pengembalian privat, atau klik **Tandai Dikembalikan / Batalkan** bila diperlukan.
+   - Di tab **Kebijakan Pinjam**, aktifkan/matikan saklar **Peminjaman butuh persetujuan** dan atur batas maksimal hari pinjam tanpa menyentuh kode.
 6. **Cara mengatur masa simpan data (retensi) & menahan data tiket penting** _(menyusul Tahap 7)_
 
 ---

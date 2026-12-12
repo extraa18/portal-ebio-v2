@@ -100,6 +100,11 @@ export function SiteFooter() {
                   Admin Panel Pengurus
                 </Link>
               </li>
+              <li>
+                <Link href="/privasi" className="hover:text-gold-400 transition-colors">
+                  Kebijakan Privasi
+                </Link>
+              </li>
             </ul>
           </div>
         </div>

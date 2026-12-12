@@ -48,6 +48,7 @@ export const SYSTEM_RESERVED_SLUGS = [
   "inventaris",
   "lacak",
   "pendekkan",
+  "privasi",
   "login",
   "logout",
   "health",

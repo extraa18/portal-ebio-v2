@@ -23,6 +23,8 @@ interface ServiceCardData {
   description: string;
   prepare: string;
   stageLabel: string;
+  href?: string;
+  ctaLabel?: string;
   spanClass: string;
   accentBarClass: string;
   iconBgClass: string;
@@ -37,7 +39,9 @@ const SERVICES: readonly ServiceCardData[] = [
     description:
       "Ajukan surat undangan, peminjaman tempat, sertifikat, pemberitahuan, izin kegiatan, atau pengantar proposal tanpa perlu menyalin format chat manual.",
     prepare: "Siapkan tujuan surat, jadwal acara, NRP PJ/Ketupel, dan batas tanggal surat.",
-    stageLabel: "Aktif di Tahap 3",
+    stageLabel: "Aktif",
+    href: "/sop/surat",
+    ctaLabel: "Ajukan Surat",
     spanClass: "md:col-span-7",
     accentBarClass: "border-l-navy-700",
     iconBgClass: "bg-navy-50 text-navy-700 border-navy-200",
@@ -300,13 +304,29 @@ export function LandingHub() {
                   <span className="text-navy-900 font-semibold">Catatan: </span>
                   {service.prepare}
                 </p>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="border-border bg-surface-subtle text-foreground-muted rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold">
-                    {service.stageLabel}
-                  </span>
-                  <span className="text-navy-700 inline-flex items-center gap-1 text-xs font-semibold">
-                    <span>Rancangan skema siap</span>
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {service.href ? (
+                    <>
+                      <span className="rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-success-fg)]">
+                        {service.stageLabel}
+                      </span>
+                      <Button asChild variant="default" size="sm">
+                        <Link href={service.href}>
+                          <span>{service.ctaLabel ?? "Buka Layanan"}</span>
+                          <ArrowRight className="size-3.5" aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="border-border bg-surface-subtle text-foreground-muted rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+                        {service.stageLabel}
+                      </span>
+                      <span className="text-navy-700 inline-flex items-center gap-1 text-xs font-semibold">
+                        <span>Rancangan skema siap</span>
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
             </motion.article>

@@ -57,7 +57,7 @@ export function SiteFooter() {
             </h2>
             <ul className="text-navy-100 space-y-2 text-sm">
               <li>
-                <Link href="/#layanan" className="hover:text-gold-400 transition-colors">
+                <Link href="/sop/surat" className="hover:text-gold-400 transition-colors">
                   Permintaan Surat (SRT)
                 </Link>
               </li>

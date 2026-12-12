@@ -1,6 +1,6 @@
 # HANDOVER.md — Panduan Serah Terima Portal E-BIO v2
 
-> **Status dokumen:** Tahap 2 selesai (URL Shortener publik `/pendekkan`, redirect akar `/[slug]`, QR Code E-BIO, dan Admin Shortener `/admin/shortener` sudah aktif). Dokumen ini akan terus dilengkapi di setiap tahap sampai menjadi panduan serah terima lengkap untuk pengurus E-BIO periode berikutnya.
+> **Status dokumen:** Tahap 3 selesai (URL Shortener publik `/pendekkan`, Admin Shortener `/admin/shortener`, Formulir Permintaan Surat `/sop/surat`, dan Pelacakan Tiket Publik `/lacak/[kode]` sudah aktif). Dokumen ini akan terus dilengkapi di setiap tahap sampai menjadi panduan serah terima lengkap untuk pengurus E-BIO periode berikutnya.
 
 Panduan ini ditulis untuk **pengurus non-teknis** (Kadep MEDFO, Sekretaris, PJ Inventaris, dan BPH E-BIO PENS) agar dapat menjalankan, memperbarui, dan merawat Portal E-BIO v2 tanpa perlu menyentuh kode program.
 

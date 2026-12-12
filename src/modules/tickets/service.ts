@@ -1,0 +1,351 @@
+import { and, asc, eq, sql } from "drizzle-orm";
+import { getDb } from "@/db";
+import { ticketCounters, ticketEvents, tickets, type TicketRow } from "@/db/schema";
+import { getSettingValue } from "@/lib/settings";
+import { getServiceFormConfig } from "@/modules/forms/registry";
+import type { DynamicOptionsMap, FormOptionItem, ServiceFormConfig } from "@/modules/forms/types";
+import { extractPublicSummaryFields } from "@/modules/forms/validators";
+import { SERVICE_PREFIX_MAP, type ServiceType, type TicketStatus } from "@/types";
+import {
+  buildWhatsAppLink,
+  formatHumanDateId,
+  formatWhatsAppMessage,
+  type WhatsAppLinkPayload,
+} from "./message-template";
+
+export interface ServiceContactSetting {
+  name: string;
+  whatsapp: string;
+  label: string;
+}
+
+/**
+ * Loads all active dynamic option lists referenced by a `ServiceFormConfig` from `public.settings`.
+ */
+export async function getDynamicOptionsForForm(
+  config: ServiceFormConfig,
+): Promise<DynamicOptionsMap> {
+  const keys = [
+    ...new Set(
+      config.fields.map((f) => f.dynamicOptionsKey).filter((k): k is string => Boolean(k)),
+    ),
+  ];
+
+  const entries = await Promise.all(
+    keys.map(async (key) => {
+      const raw = await getSettingValue<FormOptionItem[]>(key, []);
+      const activeItems = Array.isArray(raw)
+        ? raw.filter((item) => item && item.active !== false && item.value && item.label)
+        : [];
+      return [key, activeItems] as const;
+    }),
+  );
+
+  return Object.fromEntries(entries);
+}
+
+export async function getServiceContact(service: ServiceType): Promise<ServiceContactSetting> {
+  const contacts = await getSettingValue<Record<string, ServiceContactSetting>>(
+    "service_contacts",
+    {},
+  );
+  return (
+    contacts[service] ?? {
+      name: "Pengurus E-BIO",
+      whatsapp: "",
+      label: "CP Layanan",
+    }
+  );
+}
+
+export async function getServiceMessageIntro(service: ServiceType): Promise<string | undefined> {
+  const templates = await getSettingValue<Record<string, { intro?: string }>>(
+    "message_templates",
+    {},
+  );
+  return templates[service]?.intro;
+}
+
+export function formatTicketCode(prefix: string, seqNumber: number): string {
+  return `${prefix}-${String(seqNumber).padStart(4, "0")}`;
+}
+
+export interface CreateServiceTicketResult {
+  ticket: {
+    id: number;
+    code: string;
+    service: ServiceType;
+    status: TicketStatus;
+    title: string;
+    department: string | null;
+    dueDate: string | null;
+    createdAt: string;
+  };
+  trackingPath: string;
+  trackingUrl: string;
+  cpName: string;
+  whatsapp: WhatsAppLinkPayload;
+}
+
+/**
+ * Atomically generates a race-safe sequential ticket code (`SRT-0001`, etc.),
+ * inserts the ticket + initial neutral-actor event inside a single Postgres transaction,
+ * and constructs the formatted WhatsApp confirmation payload.
+ */
+export async function createServiceTicket(params: {
+  config: ServiceFormConfig;
+  validatedData: Record<string, unknown>;
+  origin: string;
+}): Promise<CreateServiceTicketResult> {
+  const { config, validatedData, origin } = params;
+  const db = getDb();
+  const prefix = SERVICE_PREFIX_MAP[config.service];
+
+  const createdTicket: TicketRow = await db.transaction(async (tx) => {
+    // Atomic row-level lock increment on `ticket_counters` prevents race conditions
+    const [counter] = await tx
+      .insert(ticketCounters)
+      .values({
+        service: config.service,
+        prefix,
+        lastNumber: 1,
+      })
+      .onConflictDoUpdate({
+        target: ticketCounters.service,
+        set: {
+          lastNumber: sql`${ticketCounters.lastNumber} + 1`,
+          updatedAt: sql`now()`,
+        },
+      })
+      .returning({
+        prefix: ticketCounters.prefix,
+        lastNumber: ticketCounters.lastNumber,
+      });
+
+    if (!counter) {
+      throw new Error("Failed to increment ticket counter.");
+    }
+
+    const code = formatTicketCode(counter.prefix, counter.lastNumber);
+    const title = String(validatedData[config.titleField] ?? config.title).trim();
+    const department = config.departmentField
+      ? String(validatedData[config.departmentField] ?? "").trim() || null
+      : null;
+    const dueDate = config.dueDateField
+      ? String(validatedData[config.dueDateField] ?? "").trim() || null
+      : null;
+    const requesterName = String(validatedData[config.requesterNameField] ?? "").trim() || null;
+    const requesterContact =
+      String(validatedData[config.requesterContactField] ?? "").trim() || null;
+
+    const [ticket] = await tx
+      .insert(tickets)
+      .values({
+        code,
+        service: config.service,
+        status: "baru",
+        title,
+        department,
+        payload: validatedData,
+        requesterName,
+        requesterContact,
+        dueDate,
+      })
+      .returning();
+
+    if (!ticket) {
+      throw new Error("Failed to insert ticket row.");
+    }
+
+    // Strict DEC-009 compliance: always use neutral actorName "Peminta" for requester events
+    await tx.insert(ticketEvents).values({
+      ticketId: ticket.id,
+      type: "created",
+      toStatus: "baru",
+      actorType: "requester",
+      actorName: "Peminta",
+      note: `Pengajuan ${config.title.toLowerCase()} diterima dan masuk antrean ${config.unit}.`,
+      isPublic: true,
+    });
+
+    return ticket;
+  });
+
+  const cleanOrigin = origin.replace(/\/$/, "");
+  const trackingPath = `/lacak/${createdTicket.code}`;
+  const trackingUrl = `${cleanOrigin}${trackingPath}`;
+
+  const [contact, intro] = await Promise.all([
+    getServiceContact(config.service),
+    getServiceMessageIntro(config.service),
+  ]);
+
+  const { fullMessage, compactMessage } = formatWhatsAppMessage({
+    config,
+    code: createdTicket.code,
+    payload: validatedData,
+    trackingUrl,
+    intro,
+  });
+
+  const whatsapp = buildWhatsAppLink({
+    cpWhatsapp: contact.whatsapp,
+    fullMessage,
+    compactMessage,
+  });
+
+  return {
+    ticket: {
+      id: createdTicket.id,
+      code: createdTicket.code,
+      service: createdTicket.service,
+      status: createdTicket.status,
+      title: createdTicket.title,
+      department: createdTicket.department,
+      dueDate: createdTicket.dueDate,
+      createdAt: createdTicket.createdAt.toISOString(),
+    },
+    trackingPath,
+    trackingUrl,
+    cpName: contact.name,
+    whatsapp,
+  };
+}
+
+export interface PublicTicketView {
+  code: string;
+  service: ServiceType;
+  status: TicketStatus;
+  title: string;
+  department: string | null;
+  dueDate: string | null;
+  assignedName: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  publicHighlights: Array<{ label: string; value: string }>;
+  events: Array<{
+    id: number;
+    type: string;
+    fromStatus: TicketStatus | null;
+    toStatus: TicketStatus | null;
+    actorName: string;
+    note: string | null;
+    createdAt: Date;
+  }>;
+}
+
+/**
+ * Fetches a privacy-safe public view of a ticket for `/lacak/[kode]`.
+ * Never returns `requesterName`, `requesterContact`, PII payload fields,
+ * or internal admin notes (`isPublic = false`).
+ */
+export async function getPublicTicketByCode(rawCode: string): Promise<PublicTicketView | null> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return null;
+
+  const db = getDb();
+  const [ticket] = await db
+    .select({
+      id: tickets.id,
+      code: tickets.code,
+      service: tickets.service,
+      status: tickets.status,
+      title: tickets.title,
+      department: tickets.department,
+      dueDate: tickets.dueDate,
+      assignedName: tickets.assignedName,
+      payload: tickets.payload,
+      createdAt: tickets.createdAt,
+      updatedAt: tickets.updatedAt,
+    })
+    .from(tickets)
+    .where(eq(tickets.code, code))
+    .limit(1);
+
+  if (!ticket) return null;
+
+  const publicEvents = await db
+    .select({
+      id: ticketEvents.id,
+      type: ticketEvents.type,
+      fromStatus: ticketEvents.fromStatus,
+      toStatus: ticketEvents.toStatus,
+      actorName: ticketEvents.actorName,
+      note: ticketEvents.note,
+      createdAt: ticketEvents.createdAt,
+    })
+    .from(ticketEvents)
+    .where(and(eq(ticketEvents.ticketId, ticket.id), eq(ticketEvents.isPublic, true)))
+    .orderBy(asc(ticketEvents.createdAt));
+
+  // Extract ONLY explicitly whitelisted non-PII highlights
+  let publicHighlights: Array<{ label: string; value: string }> = [];
+  if (ticket.service !== "inventaris") {
+    const config = getServiceFormConfig(ticket.service);
+    if (config) {
+      publicHighlights = extractPublicSummaryFields(config, ticket.payload ?? {}).map((item) => ({
+        label: item.label,
+        value: /^\d{4}-\d{2}-\d{2}$/.test(item.value) ? formatHumanDateId(item.value) : item.value,
+      }));
+    }
+  }
+
+  return {
+    code: ticket.code,
+    service: ticket.service,
+    status: ticket.status,
+    title: ticket.title,
+    department: ticket.department,
+    dueDate: ticket.dueDate,
+    assignedName: ticket.assignedName,
+    createdAt: ticket.createdAt,
+    updatedAt: ticket.updatedAt,
+    publicHighlights,
+    events: publicEvents,
+  };
+}
+
+/**
+ * Optional Cloudflare Turnstile verification; cleanly bypassed when Turnstile env vars are unset
+ * (falls back to honeypot + Postgres rate limit).
+ */
+export async function verifyTurnstileIfConfigured(
+  token: string | undefined,
+  remoteIp?: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) {
+    return { ok: true };
+  }
+  if (!token?.trim()) {
+    return {
+      ok: false,
+      message: "Verifikasi anti-spam belum selesai. Silakan ulangi sebentar.",
+    };
+  }
+
+  try {
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        secret,
+        response: token.trim(),
+        ...(remoteIp ? { remoteip: remoteIp } : {}),
+      }),
+    });
+    const data = (await res.json()) as { success?: boolean };
+    if (!data.success) {
+      return {
+        ok: false,
+        message: "Verifikasi anti-spam gagal. Muat ulang halaman lalu coba lagi.",
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      message: "Gagal menghubungi layanan verifikasi anti-spam. Coba beberapa saat lagi.",
+    };
+  }
+}

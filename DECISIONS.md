@@ -249,9 +249,31 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-013 — Engine Form Berbasis Konfigurasi, Generator Tiket Atomik & Batas Panjang URL `wa.me`
+
+- **Tanggal:** 2026-12-12
+- **Tahap:** Tahap 3 (Engine Form, Tiket & Permintaan Surat)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Satu konfigurasi untuk semua (Config-Driven Form Engine — `src/modules/forms/`):**
+     - Setiap layanan SOP didefinisikan lewat satu objek `ServiceFormConfig` (diawali `SURAT_FORM_CONFIG` di `src/modules/forms/configs/surat.ts`). Konfigurasi tunggal ini sekaligus mengendalikan rendering wizard bertahap (`FormWizard`), validasi Zod + aturan domain di klien & server (`validateFormSubmission`), penandaan field PII eksplisit (`isPii: true` untuk cron anonimisasi 6 bulan Tahap 7 sesuai `DEC-009`), whitelist ringkasan publik `/lacak/[kode]` (`publicSummary: true`), dan penyusunan pesan WhatsApp terformat (`formatWhatsAppMessage`).
+     - Pilihan dinamis seperti `departments` dan `letter_types` diambil langsung dari tabel `public.settings` setiap request (`force-dynamic`) dan diverifikasi ulang terhadap daftar aktif di sisi server.
+     - Penyimpanan draft otomatis (`ebio_draft_<service>_v1`) dan pengingat identitas peminta terakhir (`ebio_requester_profile_v1`) memakai `localStorage` via `useSyncExternalStore` agar bebas _hydration mismatch_ dan patuh aturan React 19 tanpa `setState` sinkron di `useEffect`.
+  2. **Generator kode tiket anti-_race-condition_ (`src/modules/tickets/service.ts`):**
+     - Nomor urut (`SRT-0001`, dst.) dihasilkan lewat satu transaksi Postgres (`db.transaction`) yang menjalankan `INSERT ... ON CONFLICT (service) DO UPDATE SET last_number = last_number + 1 RETURNING prefix, last_number` pada `ticket_counters`, kemudian menyisipkan baris `tickets` dan baris awal `ticket_events` (`actor_type = 'requester'`, `actor_name = 'Peminta'` sesuai `DEC-009`) secara atomik.
+  3. **Penanganan batas panjang URL `wa.me` & CP belum diisi (`src/modules/tickets/message-template.ts`):**
+     - Sebagian browser ponsel dan aplikasi WhatsApp memotong parameter `?text=` di atas ~1.800–2.000 karakter URL-encoded. Oleh karena itu diterapkan ambang aman `MAX_WA_ENCODED_TEXT_LENGTH = 1600`: bila `encodeURIComponent(fullMessage)` melampaui ambang ini, tombol **Kirim ke WA CP** otomatis memakai `compactMessage` (judul, departemen, deadline, + tautan `/lacak/[kode]`) sambil memberi catatan ramah bahwa versi lengkap tetap bisa disalin sekali klik lewat tombol **Salin Pesan**.
+     - Jika nomor WhatsApp CP layanan pada `settings.service_contacts` belum diisi pengurus, tombol WA secara aman membuka `https://wa.me/?text=...` (pemilih kontak WhatsApp dengan isi pesan siap kirim) disertai banner penjelasan singkat.
+     - **Tanpa emoji 4-byte pada tautan `wa.me`:** Emoji Unicode 4-byte (`📌`, `📅`, `👤`, `📝`, `🔎`) kerap rusak menjadi karakter `` (`U+FFFD`) saat melewati redirect `wa.me` ke WhatsApp Desktop Windows. Oleh karena itu judul seksi pesan WhatsApp memakai huruf tebal murni (`*Detail Pengajuan*`, `*Jadwal & Lokasi*`, dst.) dengan bullet BMP (`•`) agar selalu tampil bersih di Windows, Android, iOS, maupun WhatsApp Web.
+  4. **Proteksi anti-spam berlapis tanpa mengorbankan UX peminta:**
+     - Endpoint `POST /api/tickets/surat` menggabungkan rate limiter Postgres (`sop:submit`, 10 pengajuan / 10 menit per `ip_hash`), _honeypot_ tersembunyi (`_hp`), serta hook opsional Cloudflare Turnstile (`verifyTurnstileIfConfigured`) yang aktif otomatis bila `TURNSTILE_SECRET_KEY` diisi di environment variable.
+  5. **Pelacakan publik bebas PII (`/lacak/[kode]`):**
+     - Fungsi `getPublicTicketByCode()` hanya memilih kolom non-PII, hanya memunculkan field bertanda `publicSummary: true` (dan menolak `isPii: true`), serta hanya mengembalikan baris `ticket_events` dengan `is_public = true`.
+
+---
+
 ## Catatan Tahap Mendatang (Diisi Bertahap)
 
-- **Tahap 3:** Arsitektur engine form berbasis konfigurasi, generator kode tiket anti-race-condition, dan penanganan batas panjang URL `wa.me`.
 - **Tahap 4:** Desain antrean coba ulang (retry queue) notifikasi Telegram dan verifikasi penekan inline button.
 - **Tahap 5:** Nuansa visual khusus modul MEDFO yang tetap satu keluarga dengan design system.
 - **Tahap 6:** Strategi transaksi anti-overbooking inventaris dan kompresi foto bukti di browser.

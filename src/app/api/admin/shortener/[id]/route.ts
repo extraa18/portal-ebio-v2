@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
 import { links } from "@/db/schema";
 import { requireAdminApi } from "@/lib/auth/admin";
-import { getShortenerPolicy } from "@/modules/shortener/service";
+import { getShortenerPolicy, invalidateShortlinkCache } from "@/modules/shortener/service";
 import {
   updateShortlinkPayloadSchema,
   validateExpiresAt,
@@ -67,6 +67,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       return NextResponse.json({ ok: false, message: "Tautan tidak ditemukan." }, { status: 404 });
     }
 
+    invalidateShortlinkCache(updated.slug);
     return NextResponse.json({
       ok: true,
       link: {
@@ -117,6 +118,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     return NextResponse.json({ ok: false, message: "Tautan tidak ditemukan." }, { status: 404 });
   }
 
+  invalidateShortlinkCache(updated.slug);
   return NextResponse.json({
     ok: true,
     link: {
@@ -160,5 +162,6 @@ export async function DELETE(_request: NextRequest, context: { params: Promise<{
     return NextResponse.json({ ok: false, message: "Tautan tidak ditemukan." }, { status: 404 });
   }
 
+  invalidateShortlinkCache(deleted.slug);
   return NextResponse.json({ ok: true, deleted });
 }

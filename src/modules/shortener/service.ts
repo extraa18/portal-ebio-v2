@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, ilike, isNull, lte, or, sql } from "drizzle-orm";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { getDb } from "@/db";
 import { linkClicks, linkDailyStats, links, type LinkRow } from "@/db/schema";
 import { type ClickDevice } from "@/lib/ip";
@@ -148,6 +149,7 @@ export async function createShortlink(
         return { ok: false, status: 500, message: "Gagal menyimpan tautan pendek. Coba lagi." };
       }
 
+      invalidateShortlinkCache(created.slug);
       return { ok: true, link: created };
     } catch (error: unknown) {
       const pgCode =
@@ -187,6 +189,7 @@ export async function createShortlink(
         .returning();
 
       if (created) {
+        invalidateShortlinkCache(created.slug);
         return { ok: true, link: created };
       }
     } catch (error: unknown) {
@@ -206,16 +209,66 @@ export async function createShortlink(
   };
 }
 
+export const SHORTLINK_CACHE_TAG = "portal-shortlinks";
+
+function getShortlinkSlugTag(slug: string): string {
+  return `shortlink:${normalizeSlug(slug)}`;
+}
+
+/**
+ * Immediately expires cached lookup data for a specific shortlink slug so admin
+ * edits, deactivations, deletions, and newly created slugs take effect instantly.
+ */
+export function invalidateShortlinkCache(slug: string): void {
+  const normalized = normalizeSlug(slug);
+  if (!normalized) return;
+  try {
+    revalidateTag(getShortlinkSlugTag(normalized), { expire: 0 });
+  } catch {
+    // Safe no-op when invoked outside Next.js request context (e.g., CLI scripts / Vitest)
+  }
+}
+
+async function fetchLinkBySlugFromDb(slug: string): Promise<LinkRow | null> {
+  const db = getDb();
+  const [link] = await db.select().from(links).where(eq(links.slug, slug)).limit(1);
+  return link ?? null;
+}
+
 /**
  * Fast case-insensitive slug lookup for root redirect `/[slug]`.
+ * Uses a 60-second per-slug Next.js Data Cache (`unstable_cache`) with instant
+ * on-demand invalidation on create/edit/toggle/delete so viral broadcast traffic
+ * (hundreds of clicks/sec) stays under ~2ms without overwhelming Supabase pooler.
  */
 export async function findLinkBySlug(rawSlug: string): Promise<LinkRow | null> {
   const slug = normalizeSlug(rawSlug);
   if (!slug) return null;
 
-  const db = getDb();
-  const [link] = await db.select().from(links).where(eq(links.slug, slug)).limit(1);
-  return link ?? null;
+  let row: LinkRow | null = null;
+  try {
+    const getCached = unstable_cache(
+      async () => fetchLinkBySlugFromDb(slug),
+      ["shortlink-by-slug-v1", slug],
+      {
+        revalidate: 60,
+        tags: [SHORTLINK_CACHE_TAG, getShortlinkSlugTag(slug)],
+      },
+    );
+    row = await getCached();
+  } catch {
+    row = await fetchLinkBySlugFromDb(slug);
+  }
+
+  if (!row) return null;
+
+  // Revive Date fields serialized as ISO strings by Next.js JSON cache
+  return {
+    ...row,
+    expiresAt: row.expiresAt ? new Date(row.expiresAt) : null,
+    createdAt: new Date(row.createdAt),
+    updatedAt: new Date(row.updatedAt),
+  };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { runDataRetentionCleanup } from "@/modules/admin/retention";
 import { verifySecretToken } from "@/modules/telegram/webhook";
 
@@ -17,7 +18,19 @@ async function handleRetention(request: NextRequest) {
 
   try {
     const summary = await runDataRetentionCleanup();
-    return NextResponse.json({ ok: true, summary });
+
+    // Dual-channel keep-alive for Supabase Free Tier: alongside Postgres pooler queries above,
+    // send a lightweight 1-row PostgREST ping daily so Supabase never auto-pauses during long breaks.
+    let supabaseApiKeepAlive = false;
+    try {
+      const supabase = createSupabaseAdminClient();
+      const { error } = await supabase.from("settings").select("key").limit(1);
+      supabaseApiKeepAlive = !error;
+    } catch (pingErr) {
+      console.error("[cron/retention] Supabase REST keep-alive ping failed:", pingErr);
+    }
+
+    return NextResponse.json({ ok: true, summary, supabaseApiKeepAlive });
   } catch (err) {
     console.error("[cron/retention] Failed:", err);
     return NextResponse.json(

@@ -134,11 +134,6 @@ export function LandingHub() {
             transition={{ duration: 0.28, ease: "easeOut" }}
             className="space-y-6 lg:col-span-7"
           >
-            <div className="text-navy-700 inline-flex items-center gap-2 font-mono text-xs font-semibold tracking-wide uppercase">
-              <span className="bg-gold-400 size-2 rounded-[2px]" aria-hidden="true" />
-              <span>E-BIO PENS · Meja Layanan Operasional</span>
-            </div>
-
             <div className="space-y-3.5">
               <h1 className="font-heading text-navy-900 text-3xl leading-[1.1] font-extrabold tracking-tight sm:text-5xl">
                 Urus surat, desain, inventaris, dan shortlink dari satu meja.
@@ -233,17 +228,6 @@ export function LandingHub() {
                 >
                   <Link href="#layanan">Layanan SOP</Link>
                 </Button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 divide-x divide-white/15 border-t border-white/15 bg-black/15 text-xs">
-              <div className="px-4 py-3">
-                <p className="text-navy-200 font-mono text-[11px]">TARGET REDIRECT</p>
-                <p className="mt-0.5 font-semibold text-white">&lt; 200 ms</p>
-              </div>
-              <div className="px-4 py-3">
-                <p className="text-navy-200 font-mono text-[11px]">FORMAT QR</p>
-                <p className="mt-0.5 font-semibold text-white">PNG &amp; SVG</p>
               </div>
             </div>
           </motion.aside>

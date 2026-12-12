@@ -543,7 +543,7 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
                       Siap Cetak untuk Poster &amp; Broadcast
                     </h2>
                     <p className="text-foreground-muted text-xs">
-                      Otomatis dilengkapi QR Code E-BIO beresolusi tinggi
+                      Otomatis dilengkapi QR Code hitam-putih beresolusi tinggi
                     </p>
                   </div>
                 </div>
@@ -552,9 +552,9 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
                   <li className="flex items-start gap-2">
                     <span className="bg-navy-700 mt-1.5 size-1.5 shrink-0 rounded-full" />
                     <span>
-                      QR Code memakai warna <strong className="text-foreground">E-BIO Navy</strong>{" "}
-                      di atas putih dengan koreksi kesalahan level Q agar tetap terbaca walau
-                      dicetak kecil.
+                      QR Code memakai warna{" "}
+                      <strong className="text-foreground">hitam standar</strong> di atas putih
+                      dengan koreksi kesalahan level Q agar mudah dipindai di segala desain poster.
                     </span>
                   </li>
                   <li className="flex items-start gap-2">

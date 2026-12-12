@@ -241,10 +241,11 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
   2. **Redirect sementara 307 (`Cache-Control: no-store`) + pencatatan klik asinkron via `after()`:**
      - Rute akar `/[slug]` (`force-dynamic`) melakukan lookup slug lowercase dan mengembalikan HTTP **307 Temporary Redirect** (bukan 301) sehingga perubahan URL tujuan, toggle nonaktif, dan tanggal kedaluwarsa langsung berlaku tanpa tertahan cache permanen browser.
      - Pencatatan `link_clicks` (berisi `ip_hash`, `device`, `referrer` ter-normalisasi) dan increment `links.click_count` dijalankan di dalam Next.js `after()` agar tidak menahan waktu respons redirect (< 200 ms).
-  3. **Gaya & kontras QR Code E-BIO (`src/modules/shortener/qr.ts`):**
-     - Memakai modul **E-BIO Navy `#104A7B`** di atas latar putih murni `#FFFFFF` (rasio kontras `9.1:1`), error correction level **`Q` (25%)**, dan quiet zone `margin: 3`.
-     - Sengaja **tidak** memakai kuning `#F2CA13` di atas putih agar selalu cepat dipindai kamera HP pada poster cetak maupun layar redup. Tersedia unduhan **PNG 1024px** dan **SVG vektor**.
-  4. **Analitik gabungan tanpa bloat library chart:** Halaman `/admin/shortener/[id]` menggabungkan `link_daily_stats` (hasil rollup pasca-12 bulan) + `link_clicks` mentah dalam zona waktu `Asia/Jakarta` (WIB), divisualisasikan memakai grafik batang SVG ringan + opsi tabel semantik aksesibel.
+  3. **Gaya & kontras QR Code (`src/modules/shortener/qr.ts` — diperbarui 2026-12-12):**
+     - Memakai modul **hitam klasik `#000000`** di atas latar putih murni `#FFFFFF` (rasio kontras maksimal `21:1`), error correction level **`Q` (25%)**, dan quiet zone `margin: 3`.
+     - Dipilih warna hitam polos standar atas permintaan pengguna agar paling netral dipasang di poster dengan warna desain apa pun dan paling cepat dipindai di segala kondisi pencahayaan. Tersedia unduhan **PNG 1024px** dan **SVG vektor**.
+  4. **Penyederhanaan Hero Beranda (2026-12-12):** Menghapus baris eyebrow `"E-BIO PENS · Meja Layanan Operasional"` dan strip metrik teknis `"TARGET REDIRECT < 200 ms | FORMAT QR PNG & SVG"` pada kartu Shortener di beranda agar tampilan hero lebih ringkas dan fokus langsung ke aksi pengguna.
+  5. **Analitik gabungan tanpa bloat library chart:** Halaman `/admin/shortener/[id]` menggabungkan `link_daily_stats` (hasil rollup pasca-12 bulan) + `link_clicks` mentah dalam zona waktu `Asia/Jakarta` (WIB), divisualisasikan memakai grafik batang SVG ringan + opsi tabel semantik aksesibel.
 
 ---
 

@@ -77,9 +77,9 @@ export function QrCodePanel({ url, slug, compact = false }: QrCodePanelProps) {
       <div className="flex w-full items-center justify-between text-xs">
         <span className="text-navy-900 inline-flex items-center gap-1.5 font-mono font-semibold">
           <QrCode className="text-navy-700 size-3.5" aria-hidden="true" />
-          QR E-BIO
+          QR Code
         </span>
-        <span className="text-foreground-muted font-mono text-[11px]">ECC Q · Navy</span>
+        <span className="text-foreground-muted font-mono text-[11px]">ECC Q</span>
       </div>
 
       {/* Pure white quiet-zone container for crisp camera scanning */}

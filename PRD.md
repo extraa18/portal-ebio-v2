@@ -65,7 +65,7 @@ Portal terpadu E-BIO PENS yang menggabungkan **URL Shortener** dan **layanan SOP
 - Daftar slug yang dicadangkan (`admin`, `sop`, `api`, dst.) tidak boleh dipakai.
 - Dashboard (admin): daftar tautan, edit tujuan, nonaktifkan, hapus, cari.
 - Statistik: total klik, klik per hari, perangkat, sumber (referrer). IP tidak disimpan mentah (hash saja).
-- QR code otomatis, bisa diunduh PNG/SVG.
+- QR code otomatis hitam-putih standar (kontras maksimal), bisa diunduh PNG/SVG.
 - Perlindungan penyalahgunaan: rate limit per IP, tolak URL tujuan ke domain yang diblokir, validasi skema `http/https`.
 - Opsional: tanggal kedaluwarsa tautan.
 
@@ -301,8 +301,8 @@ Tahap 2: modul shortener (lihat PRD 4.1).
   klik secara asinkron supaya redirect tidak melambat. Simpan ip_hash, bukan IP.
 - Tolak slug yang dicadangkan, URL non-http(s), dan domain pada daftar blokir.
   Terapkan rate limit.
-- Hasil pembuatan: tampilkan tautan pendek, tombol salin, dan QR code yang bisa
-  diunduh (PNG dan SVG) dengan gaya yang sesuai identitas E-BIO.
+- Hasil pembuatan: tampilkan tautan pendek, tombol salin, dan QR code hitam-putih
+  standar yang bisa diunduh (PNG dan SVG).
 - Dashboard admin: daftar tautan, cari, edit tujuan, nonaktifkan, hapus, detail
   statistik (klik per hari, perangkat, referrer) dengan grafik yang rapi.
 - Pikirkan momen 'berhasil membuat tautan'. Itu bagian yang paling sering dilihat

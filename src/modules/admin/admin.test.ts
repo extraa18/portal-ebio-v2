@@ -123,7 +123,6 @@ describe("admin & settings Zod schemas", () => {
         konsul: { name: "MEDFO", whatsapp: "", label: "CP Konsul" },
         inventaris: { name: "Inventaris", whatsapp: "081234567890", label: "CP INV" },
       },
-      support_contact: { name: "Admin Support", whatsapp: "" },
       message_templates: {
         surat: { intro: "Halo Sekre" },
         desain: { intro: "Halo MEDFO" },

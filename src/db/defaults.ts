@@ -132,16 +132,6 @@ export const DEFAULT_SETTINGS: readonly DefaultSettingEntry[] = [
     },
   },
   {
-    key: "support_contact",
-    description: "Kontak bantuan teknis untuk tombol lapor kendala di portal.",
-    value: {
-      name: "Admin Support E-BIO",
-      whatsapp: "",
-      telegramChatId: "",
-      telegramThreadId: null,
-    },
-  },
-  {
     key: "telegram_routing",
     description:
       "ID grup Telegram CP dan ID topik (Topics) per layanan. Bisa satu grup dengan Topics atau dipisah per layanan.",

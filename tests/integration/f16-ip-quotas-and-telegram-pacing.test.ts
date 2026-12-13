@@ -319,12 +319,12 @@ describe("F-16: non-spoofable IP extraction, global hourly quotas, and Telegram 
     process.env.GLOBAL_SHORTENER_PER_HOUR_LIMIT = "10";
 
     await setSettingValue({
-      key: "support_contact",
+      key: "telegram_routing",
       value: {
-        name: "Admin Support E-BIO",
-        whatsapp: "6281234567890",
-        telegramChatId: "-100900800700",
-        telegramThreadId: 9,
+        surat: { chatId: "-100900800111", threadId: 1, enabled: false },
+        desain: { chatId: "-100900800700", threadId: 9, enabled: true },
+        konsul: { chatId: "-100900800800", threadId: 10, enabled: true },
+        inventaris: { chatId: "-100900800900", threadId: 11, enabled: true },
       },
       updatedByAdminId: adminId,
     });

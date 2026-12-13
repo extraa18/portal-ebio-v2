@@ -4,9 +4,8 @@ import {
   type GlobalHourlyQuotaKind,
   type GlobalHourlyQuotaResult,
 } from "@/lib/rate-limit";
-import { getSettingValue } from "@/lib/settings";
 import { isTelegramConfigured, sendTelegramMessage } from "@/modules/telegram/client";
-import { getTelegramRouting } from "@/modules/telegram/queue";
+import { getTelegramRouting, type TelegramRoutingConfig } from "@/modules/telegram/queue";
 
 const QUOTA_LABELS: Record<GlobalHourlyQuotaKind, string> = {
   tickets: "Pengajuan Tiket SOP & Inventaris",
@@ -14,9 +13,23 @@ const QUOTA_LABELS: Record<GlobalHourlyQuotaKind, string> = {
   shortener: "Pembuatan Tautan Pendek (Shortener)",
 };
 
-interface SupportContactSetting {
-  telegramChatId?: string;
-  telegramThreadId?: number | null;
+/**
+ * Deterministic service priority for 70% global quota alerts (F-44 / DEC-027):
+ * Surat group first; if disabled or unconfigured, falls back to the active
+ * group with the lowest canonical service order.
+ */
+export const QUOTA_ALERT_SERVICE_ORDER = ["surat", "desain", "konsul", "inventaris"] as const;
+
+export function selectQuotaAlertTarget(
+  routing: TelegramRoutingConfig,
+): { chatId: string; threadId: number | null } | null {
+  for (const key of QUOTA_ALERT_SERVICE_ORDER) {
+    const ch = routing[key];
+    if (ch?.enabled && ch.chatId.trim()) {
+      return { chatId: ch.chatId.trim(), threadId: ch.threadId };
+    }
+  }
+  return null;
 }
 
 async function resolveAdminTelegramAlertTarget(): Promise<{
@@ -24,28 +37,8 @@ async function resolveAdminTelegramAlertTarget(): Promise<{
   threadId: number | null;
 } | null> {
   if (!isTelegramConfigured()) return null;
-
-  const support = await getSettingValue<SupportContactSetting>("support_contact", {});
-  const supportChatId =
-    typeof support?.telegramChatId === "string" ? support.telegramChatId.trim() : "";
-  if (supportChatId) {
-    const threadId =
-      typeof support.telegramThreadId === "number" && support.telegramThreadId > 0
-        ? support.telegramThreadId
-        : null;
-    return { chatId: supportChatId, threadId };
-  }
-
-  // Fallback: first enabled CP group in telegram_routing so admins still get notified
   const routing = await getTelegramRouting();
-  for (const key of ["surat", "desain", "konsul", "inventaris"] as const) {
-    const ch = routing[key];
-    if (ch?.enabled && ch.chatId.trim()) {
-      return { chatId: ch.chatId.trim(), threadId: ch.threadId };
-    }
-  }
-
-  return null;
+  return selectQuotaAlertTarget(routing);
 }
 
 /**

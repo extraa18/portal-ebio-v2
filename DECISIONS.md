@@ -466,6 +466,19 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-027 — Penghapusan Setting Mati `support_contact` & Aturan Deterministik Target Alert Kuota 70% (`F-44`)
+
+- **Tanggal:** 2026-12-13
+- **Tahap:** Fase 2 Perbaikan — Tahap R8b (`F-44` & D7)
+- **Status:** Ditetapkan
+- **Akar Masalah:**
+  - Setting `support_contact` (`name`, `whatsapp`) tampil di `/admin/pengaturan`, tetapi fitur "Lapor Masalah" tidak pernah dibangun di UI publik sehingga menjadi konfigurasi mati yang membingungkan pengurus.
+- **Keputusan:**
+  1. **Tanpa Migrasi DB / Perubahan Enum:** Kunci `support_contact` dihapus dari UI `/admin/pengaturan`, `DEFAULT_SETTINGS` (`src/db/defaults.ts`), `EditablePortalSettings`, dan allowlist `GET /api/admin/export/config` (yang diturunkan dari `DEFAULT_SETTINGS`). Baris lama di tabel `public.settings` (bila ada di DB dev/prod) diabaikan aman dan tidak ikut diekspor.
+  2. **Aturan Target Alert Kuota Global 70% (`src/lib/quota-alert.ts`):** Notifikasi Telegram saat kuota global mencapai 70% selalu dikirim ke **grup layanan `surat`** bila aktif (`enabled = true` & `chatId` terisi). Jika grup `surat` dinonaktifkan atau kosong, sistem memilih **grup aktif dengan urutan layanan terkecil** sesuai urutan kanonik `["surat", "desain", "konsul", "inventaris"]`. Jika seluruh grup tidak aktif, alert dilewati tanpa error.
+
+---
+
 ## Ringkasan Status Seluruh Tahap
 
 - **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**

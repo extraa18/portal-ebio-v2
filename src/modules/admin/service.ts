@@ -823,7 +823,6 @@ export interface EditablePortalSettings {
   design_types: FormOptionItem[];
   publication_channels: FormOptionItem[];
   service_contacts: Record<ServiceType, { name: string; whatsapp: string; label: string }>;
-  support_contact: { name: string; whatsapp: string };
   message_templates: Record<ServiceType, { intro: string }>;
   reserved_slugs: string[];
   blocked_domains: string[];
@@ -863,10 +862,6 @@ export const editablePortalSettingsSchema = z.object({
     konsul: cpEntrySchema,
     inventaris: cpEntrySchema,
   }),
-  support_contact: z.object({
-    name: z.string().trim().min(1).max(80),
-    whatsapp: z.string().trim().max(24),
-  }),
   message_templates: z.object({
     surat: z.object({ intro: z.string().trim().max(240) }),
     desain: z.object({ intro: z.string().trim().max(240) }),
@@ -902,7 +897,6 @@ export async function getAllEditableSettings(): Promise<EditablePortalSettings> 
     design_types,
     publication_channels,
     service_contacts,
-    support_contact,
     message_templates,
     reserved_slugs,
     blocked_domains,
@@ -919,10 +913,6 @@ export async function getAllEditableSettings(): Promise<EditablePortalSettings> 
       desain: { name: "Departemen MEDFO", whatsapp: "", label: "CP Request Desain" },
       konsul: { name: "Departemen MEDFO", whatsapp: "", label: "CP Konsul Desain" },
       inventaris: { name: "PJ Inventaris E-BIO", whatsapp: "", label: "CP Inventaris" },
-    }),
-    getSettingValue<EditablePortalSettings["support_contact"]>("support_contact", {
-      name: "Admin Support E-BIO",
-      whatsapp: "",
     }),
     getSettingValue<EditablePortalSettings["message_templates"]>("message_templates", {
       surat: { intro: "Halo Sekretaris E-BIO, berikut pengajuan surat baru:" },
@@ -943,7 +933,6 @@ export async function getAllEditableSettings(): Promise<EditablePortalSettings> 
     design_types,
     publication_channels,
     service_contacts,
-    support_contact,
     message_templates,
     reserved_slugs,
     blocked_domains,

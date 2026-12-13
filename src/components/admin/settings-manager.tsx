@@ -594,14 +594,13 @@ export function SettingsManager({
           </div>
 
           <Card>
-            <CardHeader className="pb-3">
+            <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <CardTitle className="text-base">
-                    Kontak Admin Support &amp; Routing Telegram
-                  </CardTitle>
+                  <CardTitle className="text-base">Routing Grup &amp; Topik Telegram</CardTitle>
                   <CardDescription>
-                    Pengaturan Grup &amp; Topik Telegram dikelola di halaman khusus Bot Telegram.
+                    Pengaturan grup CP, topik layanan, dan penerima alert kuota dikelola di menu
+                    Telegram.
                   </CardDescription>
                 </div>
                 <Button asChild variant="outline" size="sm">
@@ -612,40 +611,6 @@ export function SettingsManager({
                 </Button>
               </div>
             </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label className="text-foreground block text-xs font-semibold">
-                  Nama Admin Support
-                </label>
-                <Input
-                  value={settings.support_contact.name}
-                  disabled={!isSuperAdmin}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      support_contact: { ...prev.support_contact, name: e.target.value },
-                    }))
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-foreground block text-xs font-semibold">
-                  WhatsApp Admin Support
-                </label>
-                <Input
-                  type="tel"
-                  placeholder="628..."
-                  value={settings.support_contact.whatsapp}
-                  disabled={!isSuperAdmin}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      support_contact: { ...prev.support_contact, whatsapp: e.target.value },
-                    }))
-                  }
-                />
-              </div>
-            </CardContent>
           </Card>
 
           <div className="flex flex-wrap items-center justify-end gap-3">

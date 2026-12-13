@@ -33,16 +33,23 @@ describe("F-07 — Super-Admin JSON Config/Shortlink Export & Weekly Encrypted B
       payload: { nrpPj: "2122607001" },
     });
 
-    // Inject both a stray unknown secret setting AND a secret-like nested key inside an allowed setting
-    await db.insert(settings).values({
-      key: "stray_api_secret_token",
-      value: {
-        apiKey: "sb_secret_LEAKED_KEY_99999",
-        botToken: "987654321:AAH_FAKE_TELEGRAM_BOT_TOKEN_SECRET_VALUE",
-        dbPassword: "SuperSecretDbPassword123!",
+    // Inject a stray unknown secret setting, a legacy removed support_contact row (F-44), AND a secret-like nested key inside an allowed setting
+    await db.insert(settings).values([
+      {
+        key: "stray_api_secret_token",
+        value: {
+          apiKey: "sb_secret_LEAKED_KEY_99999",
+          botToken: "987654321:AAH_FAKE_TELEGRAM_BOT_TOKEN_SECRET_VALUE",
+          dbPassword: "SuperSecretDbPassword123!",
+        },
+        description: "Stray row that must NEVER appear in config export",
       },
-      description: "Stray row that must NEVER appear in config export",
-    });
+      {
+        key: "support_contact",
+        value: { name: "Legacy Dead Support", whatsapp: "6281111111111" },
+        description: "Legacy removed key (F-44) must NOT be in export allowlist",
+      },
+    ]);
     await db
       .insert(settings)
       .values({
@@ -118,6 +125,8 @@ describe("F-07 — Super-Admin JSON Config/Shortlink Export & Weekly Encrypted B
     expect(rawText).not.toContain("Nama Rahasia Peminta");
     expect(rawText).not.toContain("TEST_BOT_TOKEN");
     expect(rawText).not.toContain("stray_api_secret_token");
+    expect(rawText).not.toContain("support_contact");
+    expect(rawText).not.toContain("Legacy Dead Support");
     expect(rawText).not.toContain("sb_secret_LEAKED_KEY_99999");
     expect(rawText).not.toContain("AAH_FAKE_TELEGRAM_BOT_TOKEN_SECRET_VALUE");
     expect(rawText).not.toContain("SuperSecretDbPassword123!");

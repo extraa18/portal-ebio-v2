@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import { createShortlink } from "@/modules/shortener/service";
 import { createShortlinkPayloadSchema } from "@/modules/shortener/validation";
 
@@ -28,6 +28,17 @@ export async function POST(request: NextRequest) {
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        },
+      );
+    }
+
+    const globalQuota = await checkGlobalHourlyQuota("shortener");
+    if (!globalQuota.allowed) {
+      return NextResponse.json(
+        { ok: false, message: globalQuota.message },
+        {
+          status: 429,
+          headers: { "Retry-After": String(globalQuota.retryAfterSeconds) },
         },
       );
     }

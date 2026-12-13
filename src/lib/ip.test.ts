@@ -1,5 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { detectDevice, hashIp, normalizeReferrer } from "./ip";
+import { detectDevice, extractClientIp, hashIp, normalizeReferrer } from "./ip";
+
+describe("extractClientIp anti-spoofing header precedence (F-16)", () => {
+  it("prioritizes x-vercel-forwarded-for over spoofable x-forwarded-for", () => {
+    const headers = new Headers({
+      "x-forwarded-for": "203.0.113.9, 198.51.100.50",
+      "x-vercel-forwarded-for": "198.51.100.77",
+      "x-real-ip": "198.51.100.88",
+    });
+    expect(extractClientIp(headers)).toBe("198.51.100.77");
+  });
+
+  it("prefers x-real-ip and cf-connecting-ip over raw x-forwarded-for when Vercel header is absent", () => {
+    const withRealIp = new Headers({
+      "x-forwarded-for": "203.0.113.9",
+      "x-real-ip": "198.51.100.88",
+    });
+    expect(extractClientIp(withRealIp)).toBe("198.51.100.88");
+
+    const withCfIp = new Headers({
+      "x-forwarded-for": "203.0.113.9",
+      "cf-connecting-ip": "198.51.100.99",
+    });
+    expect(extractClientIp(withCfIp)).toBe("198.51.100.99");
+  });
+
+  it("uses rightmost proxy-appended IP when falling back to multi-hop x-forwarded-for", () => {
+    const headers = new Headers({
+      "x-forwarded-for": "203.0.113.9, 198.51.100.50",
+    });
+    expect(extractClientIp(headers)).toBe("198.51.100.50");
+  });
+});
 
 describe("privacy-safe IP hashing & request telemetry helpers", () => {
   it("hashes IPs deterministically with salt without leaking raw IP", () => {

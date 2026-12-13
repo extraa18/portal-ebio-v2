@@ -1,10 +1,10 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { GET as getAdminAdmins, POST as postAdminAdmins } from "@/app/api/admin/admins/route";
 import { GET as getAdminSettings, PUT as putAdminSettings } from "@/app/api/admin/settings/route";
 import { POST as postSuratTicket } from "@/app/api/tickets/surat/route";
 import { getDb } from "@/db";
-import { inventoryItems, tickets } from "@/db/schema";
+import { inventoryItems, telegramNotifications, tickets } from "@/db/schema";
 import {
   createReturnProofSignedUrl,
   PROOFS_BUCKET,
@@ -151,8 +151,15 @@ describe("Integration Harness Patterns (Tahap R1 / F-26)", () => {
     const rows = await db.select({ code: tickets.code }).from(tickets);
     expect(rows).toHaveLength(20);
 
+    // Per-group Telegram pacing (F-16) caps sends at 18/min/group and defers the remaining 2 safely
     const sendCalls = testFetchMocks.telegram.calls.filter((c) => c.method === "sendMessage");
-    expect(sendCalls).toHaveLength(20);
+    expect(sendCalls).toHaveLength(18);
+    const deferredRows = await db
+      .select({ status: telegramNotifications.status, attempts: telegramNotifications.attempts })
+      .from(telegramNotifications)
+      .where(eq(telegramNotifications.status, "pending"));
+    expect(deferredRows).toHaveLength(2);
+    expect(deferredRows.every((r) => r.attempts === 0)).toBe(true);
   });
 
   it("4. memverifikasi RLS dari src/db/rls.sql aktif di DB ephemeral dan Mock Supabase Storage berjalan", async () => {

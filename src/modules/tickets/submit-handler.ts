@@ -1,6 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import type { ServiceFormConfig } from "@/modules/forms/types";
 import { validateFormSubmission } from "@/modules/forms/validators";
 import { processTelegramRetryQueue } from "@/modules/telegram/queue";
@@ -40,6 +40,17 @@ export async function handleServiceTicketPost(
         {
           status: 429,
           headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        },
+      );
+    }
+
+    const globalQuota = await checkGlobalHourlyQuota("tickets");
+    if (!globalQuota.allowed) {
+      return NextResponse.json(
+        { ok: false, message: globalQuota.message },
+        {
+          status: 429,
+          headers: { "Retry-After": String(globalQuota.retryAfterSeconds) },
         },
       );
     }

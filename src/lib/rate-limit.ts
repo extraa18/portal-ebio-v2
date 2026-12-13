@@ -108,3 +108,61 @@ export async function getRateLimitStatus(options: RateLimitOptions): Promise<Rat
     retryAfterSeconds,
   };
 }
+
+export type GlobalHourlyQuotaKind = "tickets" | "uploads" | "shortener";
+
+const GLOBAL_HOURLY_QUOTA_CONFIG: Record<
+  GlobalHourlyQuotaKind,
+  { namespace: string; envKey: string; defaultLimit: number; friendlyMessage: string }
+> = {
+  tickets: {
+    namespace: "global:tickets:hour",
+    envKey: "GLOBAL_TICKETS_PER_HOUR_LIMIT",
+    defaultLimit: 120,
+    friendlyMessage:
+      "Antrean pengajuan portal sedang padat. Silakan coba lagi nanti dalam beberapa menit.",
+  },
+  uploads: {
+    namespace: "global:uploads:hour",
+    envKey: "GLOBAL_UPLOADS_PER_HOUR_LIMIT",
+    defaultLimit: 60,
+    friendlyMessage:
+      "Layanan unggah bukti pengembalian sedang padat. Silakan coba lagi nanti dalam beberapa menit.",
+  },
+  shortener: {
+    namespace: "global:shortener:hour",
+    envKey: "GLOBAL_SHORTENER_PER_HOUR_LIMIT",
+    defaultLimit: 120,
+    friendlyMessage:
+      "Layanan pemendek tautan sedang padat. Silakan coba lagi nanti dalam beberapa menit.",
+  },
+};
+
+function parsePositiveIntEnv(envKey: string, fallback: number): number {
+  const raw = process.env[envKey]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/**
+ * Enforces a portal-wide global hourly quota across ALL visitor IPs (F-16) so distributed
+ * multi-IP floods cannot exhaust Supabase/Storage/Telegram quotas.
+ */
+export async function checkGlobalHourlyQuota(
+  kind: GlobalHourlyQuotaKind,
+): Promise<RateLimitResult & { message: string }> {
+  const cfg = GLOBAL_HOURLY_QUOTA_CONFIG[kind];
+  const limit = parsePositiveIntEnv(cfg.envKey, cfg.defaultLimit);
+  const result = await checkRateLimit({
+    namespace: cfg.namespace,
+    identifier: "all",
+    limit,
+    windowSeconds: 3600,
+  });
+
+  return {
+    ...result,
+    message: cfg.friendlyMessage,
+  };
+}

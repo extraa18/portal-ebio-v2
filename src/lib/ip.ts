@@ -3,13 +3,21 @@ import { createHash } from "node:crypto";
 export type ClickDevice = "mobile" | "desktop" | "tablet" | "bot" | "unknown";
 
 /**
- * Extracts the best-effort client IP address from reverse proxy headers (Vercel / Cloudflare).
+ * Extracts the client IP address prioritizing non-spoofable edge proxy headers.
+ * Precedence:
+ * 1. `x-vercel-forwarded-for` (overwritten by Vercel Edge Network; cannot be spoofed by clients)
+ * 2. `x-real-ip` (overwritten by Vercel / trusted reverse proxies)
+ * 3. `cf-connecting-ip` (Cloudflare edge single client IP)
+ * 4. Rightmost entry of `x-forwarded-for` (proxy-appended peer IP, ignoring client-prepended values)
  * Never persisted in plaintext — always pass through `hashIp()`.
  */
 export function extractClientIp(headers: Headers): string {
-  const forwardedFor = headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const first = forwardedFor.split(",")[0]?.trim();
+  const vercelForwarded = headers.get("x-vercel-forwarded-for");
+  if (vercelForwarded) {
+    const first = vercelForwarded
+      .split(",")
+      .map((part) => part.trim())
+      .find(Boolean);
     if (first) return first;
   }
 
@@ -18,6 +26,16 @@ export function extractClientIp(headers: Headers): string {
 
   const cfIp = headers.get("cf-connecting-ip")?.trim();
   if (cfIp) return cfIp;
+
+  const forwardedFor = headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    const entries = forwardedFor
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const rightmost = entries[entries.length - 1];
+    if (rightmost) return rightmost;
+  }
 
   return "127.0.0.1";
 }

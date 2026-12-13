@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
-import { checkRateLimit, getRateLimitStatus } from "@/lib/rate-limit";
+import { checkGlobalHourlyQuota, checkRateLimit, getRateLimitStatus } from "@/lib/rate-limit";
 import {
   completeInventoryReturn,
   verifyInventoryReturnEligibility,
@@ -36,6 +36,14 @@ export async function POST(request: NextRequest) {
           message: `Terlalu banyak percobaan dalam waktu singkat. Coba lagi dalam ${rate.retryAfterSeconds} detik.`,
         },
         { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+      );
+    }
+
+    const globalQuota = await checkGlobalHourlyQuota("uploads");
+    if (!globalQuota.allowed) {
+      return NextResponse.json(
+        { ok: false, message: globalQuota.message },
+        { status: 429, headers: { "Retry-After": String(globalQuota.retryAfterSeconds) } },
       );
     }
 

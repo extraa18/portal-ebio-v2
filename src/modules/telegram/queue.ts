@@ -1,6 +1,7 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { telegramNotifications, tickets, type TicketRow } from "@/db/schema";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getSettingValue, setSettingValue } from "@/lib/settings";
 import type { ServiceType } from "@/types";
 import { isTelegramConfigured, sendTelegramMessage } from "./client";
@@ -17,6 +18,18 @@ import {
 
 // Exponential retry backoff schedule (seconds): 1m, 5m, 15m, 30m, 60m
 const RETRY_BACKOFF_SECONDS = [60, 300, 900, 1800, 3600] as const;
+
+// Telegram Bot API hard limit is 20 messages/minute per group.
+// Default pacing cap is 18/min/group to leave headroom for inline button edits & commands (F-16).
+const DEFAULT_TELEGRAM_GROUP_PACE_PER_MINUTE = 18;
+
+function getTelegramGroupPaceLimit(): number {
+  const raw = process.env.TELEGRAM_GROUP_PACE_PER_MINUTE?.trim();
+  if (!raw) return DEFAULT_TELEGRAM_GROUP_PACE_PER_MINUTE;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_TELEGRAM_GROUP_PACE_PER_MINUTE;
+  return Math.min(parsed, 19);
+}
 
 export function getRetryDelaySeconds(attemptNumber: number): number {
   const index = Math.min(Math.max(attemptNumber - 1, 0), RETRY_BACKOFF_SECONDS.length - 1);
@@ -133,13 +146,20 @@ interface ClaimedNotificationRow {
 export async function processTelegramRetryQueue(options?: {
   limit?: number;
   onlyId?: number;
-}): Promise<{ processed: number; sent: number; failed: number; skippedConfig: boolean }> {
+}): Promise<{
+  processed: number;
+  sent: number;
+  failed: number;
+  deferred: number;
+  skippedConfig: boolean;
+}> {
   if (!isTelegramConfigured()) {
-    return { processed: 0, sent: 0, failed: 0, skippedConfig: true };
+    return { processed: 0, sent: 0, failed: 0, deferred: 0, skippedConfig: true };
   }
 
   const db = getDb();
   const limit = Math.min(Math.max(options?.limit ?? 15, 1), 50);
+  const groupPaceLimit = getTelegramGroupPaceLimit();
 
   // 1. Recover stale `processing` rows older than 5 minutes (DEC-009)
   await db.execute(sql`
@@ -181,8 +201,30 @@ export async function processTelegramRetryQueue(options?: {
   const rows = claimedRows as unknown as ClaimedNotificationRow[];
   let sent = 0;
   let failed = 0;
+  let deferred = 0;
 
   for (const row of rows) {
+    // Enforce atomic per-group per-minute pacing strictly below Telegram's 20 msg/min group limit
+    const pace = await checkRateLimit({
+      namespace: "telegram:group:pace",
+      identifier: row.chat_id,
+      limit: groupPaceLimit,
+      windowSeconds: 60,
+    });
+
+    if (!pace.allowed) {
+      deferred += 1;
+      await db
+        .update(telegramNotifications)
+        .set({
+          status: "pending",
+          nextRetryAt: sql`now() + (${pace.retryAfterSeconds} || ' seconds')::interval`,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(telegramNotifications.id, Number(row.id)));
+      continue;
+    }
+
     const nextAttempt = Number(row.attempts) + 1;
     const delivery = await sendTelegramMessage({
       chatId: row.chat_id,
@@ -222,7 +264,7 @@ export async function processTelegramRetryQueue(options?: {
     }
   }
 
-  return { processed: rows.length, sent, failed, skippedConfig: false };
+  return { processed: rows.length, sent, failed, deferred, skippedConfig: false };
 }
 
 export interface TelegramNotificationLogItem {

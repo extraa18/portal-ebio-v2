@@ -120,8 +120,6 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
----
-
 ### DEC-009 — Guardrail Implementasi Privasi, Retensi, Antrean Telegram & Otorisasi Server
 
 - **Tanggal:** 2026-12-12
@@ -150,62 +148,8 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
      - **Monospace (Kode Tiket, Slug, NRP):** `JetBrains Mono` (500, 600) — membuat kode tiket (`SRT-0142`), shortlink (`ebio.my.id/webinar`), dan NRP cepat dipindai serta mudah disalin.
   2. **Skala Warna dari Logo Resmi E-BIO (`DEC-002`) & Kontras WCAG AA:**
      - **Latar kertas hangat (`#F8F7F4`)** + permukaan kartu `#FFFFFF` dengan border terstruktur `#DCD9D0` (border kontrol input `#8C8980` agar memenuhi WCAG 1.4.11 non-text contrast `>= 3:1`).
-     - **Primary Navy (`#104A7B`, anchor gelap `#092A47`):** Rasio kontras dengan putih `9.1:1` (AAA).
-     - **Brand Gold (`#F2CA13`):** Selalu dipasangkan dengan tinta gelap `#131313` / `#092A47` (kontras `12.4:1`), tidak pernah memakai teks putih di atas kuning. Di latar terang, shade aksesibel `#6B5200` / `#A17C00` dipakai untuk teks dan aksen.
-     - **Warna semantik dari ujung pita logo:** Hijau Daun (`#61BD54` → `#1D5E15` di atas `#ECF8EA`) untuk `Selesai`/`Dikembalikan`, Merah Crimson (`#CE1F49` → `#9B1435` di atas `#FDF0F3`) untuk `Ditolak`/`Terlambat`, Navy tint untuk `Diproses`, Gold tint untuk `Menunggu`/`Peringatan`, dan Warm Slate untuk `Baru`/`Dibatalkan`. Setiap badge status selalu menyertakan ikon + label (tidak mengandalkan warna saja).
-  3. **Radius & Elevasi Terukur:** Radius dibedakan berdasarkan peran (`6px` kode tiket, `10px` tombol/input, `16px` kartu, `9999px` badge status) dan elevasi berbasis border tipis tanpa glassmorphism berlebihan maupun bayangan neon.
-
----
-
-### DEC-011 — Eksplorasi 2 Arah Visual Landing Page & Pilihan Final
-
-- **Tanggal:** 2026-12-12
-- **Tahap:** Tahap 1B (Identitas Visual)
-- **Status:** Ditetapkan
-- **Dua arah konsep yang dieksplorasi:**
-  1. **Arah A — "Meja Layanan Editorial" (Editorial Civic Utility):**
-     - _Konsep:_ Terinspirasi dari papan dan meja layanan kampus politeknik yang rapi, hangat, dan langsung fungsional. Latar kertas hangat `#F8F7F4`, grid asimetris 12-kolom dengan hero yang langsung menyematkan **pelacakan cepat kode tiket** + pintasan **pendekkan tautan**, bento layanan 4 modul dengan ritme asimetris (`7+5` lalu `5+7`) yang memajang prefix tiket monospaced (`SRT`, `DSN`, `KSL`, `INV`), penanggung jawab, dan persiapan sebelum mengisi form, serta alur 3 langkah editorial bernomor monospaced (bukan tiga kartu ikon identik).
-     - _Kelebihan:_ Sangat nyaman dibaca di layar HP `360px` saat kondisi buru-buru (termasuk di luar ruangan), menyatu alami dengan halaman form dan admin panel, dan ringan dirawat tanpa ketergantungan foto latar berat.
-  2. **Arah B — "Poster Studio Kreatif" (Dark Navy Magazine Hub):**
-     - _Konsep:_ Laman hub bernuansa biru dongker gelap penuh (`#092A47`) dengan blok kuning kontras ekstrem, tipografi display raksasa bergaya poster publikasi, dan direktori layanan full-width.
-     - _Kelebihan:_ Sangat ekspresif dan mencolok untuk materi kampanye kreatif.
-     - _Kelemahan:_ Terlalu dramatis untuk transaksi rutin (surat/inventaris), kurang nyaman dibaca lama di layar HP di luar ruangan, dan menimbulkan lompatan visual keras menuju halaman form yang terang.
-- **Keputusan Final:** Memilih **Arah A ("Meja Layanan Editorial")** dengan panel jangkar _Deep Navy `#092A47` + Gold `#F2CA13`_ agar karakter E-BIO tetap kuat tanpa mengorbankan kecepatan pindai. Nuansa ekspresif Arah B akan dimanfaatkan secara proporsional khusus untuk modul kreatif MEDFO di Tahap 5.
-
----
-
----
-
-### DEC-009 — Guardrail Implementasi Privasi, Retensi, Antrean Telegram & Otorisasi Server
-
-- **Tanggal:** 2026-12-12
-- **Tahap:** Tahap 1B (Hasil Review Skema)
-- **Status:** Ditetapkan (wajib diterapkan pada Tahap 3, 4, 6, dan 7)
-- **Keputusan:**
-  1. **Label netral `ticket_events.actor_name` untuk peminta:** Saat `actor_type = 'requester'`, kolom `actor_name` wajib diisi label netral `"Peminta"` (bukan nama asli peminta) agar PII tidak bocor di `/lacak/[kode]` maupun tertinggal pasca-anonimisasi 6 bulan.
-  2. **Konsistensi `tickets.completed_at` & sapu bersih PII di cron retensi (Tahap 7):**
-     - `tickets.completed_at` wajib diisi pada semua status terminal (`selesai`, `ditolak`, `dibatalkan`).
-     - Cron anonimisasi 6 bulan juga menyapu seluruh field PII di dalam JSONB `tickets.payload` (ditandai eksplisit pada definisi konfigurasi form Tahap 3) serta `loans.borrower_name` dan `loans.borrower_contact`.
-     - Cleanup foto bukti inventaris (3 bulan) wajib tetap menghormati `tickets.retain_permanently = true`.
-  3. **Recovery worker Telegram stale (Tahap 4):** Worker antrean `telegram_notifications` wajib mengembalikan baris berstatus `'processing'` yang stale (> 5 menit) ke `'pending'` (selama `attempts < max_attempts`) agar crash serverless tidak membuat notifikasi macet permanen.
-  4. **Guard otorisasi eksplisit di server:** Seluruh Route Handler dan Server Action Drizzle wajib menjalankan guard otorisasi eksplisit (`requireAdmin()` / `requireSuperAdmin()` via `supabase.auth.getUser()` + verifikasi tabel `admins`), tidak hanya mengandalkan RLS PostgREST.
-
----
-
-### DEC-010 — Design System Portal E-BIO v2 (Tipografi, Skala Warna & Token)
-
-- **Tanggal:** 2026-12-12
-- **Tahap:** Tahap 1B (Identitas Visual)
-- **Status:** Ditetapkan
-- **Keputusan:**
-  1. **Pasangan Tipografi (`next/font/google`, self-hosted):**
-     - **Heading:** `Bricolage Grotesque` (600, 700, 800) — geometris hangat berkarakter editorial yang langsung membedakan portal dari template SaaS/AI generik, sekaligus tetap tegas dan cocok untuk organisasi mahasiswa politeknik teknik (PENS).
-     - **Body & UI:** `Plus Jakarta Sans` (400, 500, 600, 700) — dirancang studio tipografi Indonesia (Tokotype), sangat terbaca di layar ponsel `360px` untuk teks Bahasa Indonesia yang ramah dan padat.
-     - **Monospace (Kode Tiket, Slug, NRP):** `JetBrains Mono` (500, 600) — membuat kode tiket (`SRT-0142`), shortlink (`ebio.my.id/webinar`), dan NRP cepat dipindai serta mudah disalin.
-  2. **Skala Warna dari Logo Resmi E-BIO (`DEC-002`) & Kontras WCAG AA:**
-     - **Latar kertas hangat (`#F8F7F4`)** + permukaan kartu `#FFFFFF` dengan border terstruktur `#DCD9D0` (border kontrol input `#8C8980` agar memenuhi WCAG 1.4.11 non-text contrast `>= 3:1`).
-     - **Primary Navy (`#104A7B`, anchor gelap `#092A47`):** Rasio kontras dengan putih `9.1:1` (AAA).
-     - **Brand Gold (`#F2CA13`):** Selalu dipasangkan dengan tinta gelap `#131313` / `#092A47` (kontras `12.4:1`), tidak pernah memakai teks putih di atas kuning. Di latar terang, shade aksesibel `#6B5200` / `#A17C00` dipakai untuk teks dan aksen.
+     - **Primary Navy (`#104A7B`, anchor gelap `#092A47`):** Rasio kontras dengan putih `#FFFFFF` adalah `9,05:1` (AAA) untuk `#104A7B` dan `14,87:1` (AAA) untuk `#092A47`.
+     - **Brand Gold (`#F2CA13`):** Selalu dipasangkan dengan tinta gelap `#131313` (kontras `11,71:1`, AAA) atau `#092A47` (kontras `9,65:1`, AAA), tidak pernah memakai teks putih di atas kuning. Di latar terang `#FFFFFF`, shade aksesibel `#6B5200` (`7,01:1`, AAA) dipakai untuk teks normal, sedangkan `#A17C00` (`3,89:1`) hanya dipakai untuk elemen besar/ikon non-teks (ditinjau ulang di R8).
      - **Warna semantik dari ujung pita logo:** Hijau Daun (`#61BD54` → `#1D5E15` di atas `#ECF8EA`) untuk `Selesai`/`Dikembalikan`, Merah Crimson (`#CE1F49` → `#9B1435` di atas `#FDF0F3`) untuk `Ditolak`/`Terlambat`, Navy tint untuk `Diproses`, Gold tint untuk `Menunggu`/`Peringatan`, dan Warm Slate untuk `Baru`/`Dibatalkan`. Setiap badge status selalu menyertakan ikon + label (tidak mengandalkan warna saja).
   3. **Radius & Elevasi Terukur:** Radius dibedakan berdasarkan peran (`6px` kode tiket, `10px` tombol/input, `16px` kartu, `9999px` badge status) dan elevasi berbasis border tipis tanpa glassmorphism berlebihan maupun bayangan neon.
 
@@ -365,7 +309,7 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
   2. **Co-location Vercel Region (`vercel.json`):** Menetapkan `"regions": ["bom1"]` (Mumbai — zona `ap-south-1` yang sama dengan Supabase DB) untuk memangkas roundtrip server ↔ database dari ~250 ms menjadi < 10 ms.
   3. **Cache `public.settings` 1 query + ISR untuk halaman form (`src/lib/settings.ts`, `/sop/surat`, `/sop/desain`, `/sop/konsul`):** Membaca seluruh tabel `settings` dalam 1 query yang dibungkus `unstable_cache` (tag `portal-settings`, TTL 300 dtk) + `React.cache()`, dan mengubah 3 halaman form SOP ke ISR (`revalidate = 300`) agar disajikan langsung dari Edge Cache Singapore (`sin1`) + otomatis ter-prefetch Next.js `<Link>`. Setiap simpan di Admin langsung memanggil `revalidateTag("portal-settings", { expire: 0 })` & `revalidatePath("/sop", "layout")` sehingga perubahan admin tetap langsung berlaku instan.
   4. **Deduplikasi Auth Admin (`src/lib/auth/admin.ts`, `src/proxy.ts`):** `proxy.ts` memakai verifikasi JWT lokal `supabase.auth.getClaims()` (0 network roundtrip), `getAuthenticatedAdmin()` dibungkus `React.cache()` (menghilangkan duplikasi antara `layout.tsx` & `page.tsx`), dan lookup whitelist `admins` di-cache dengan tag `portal-admins` (langsung di-invalidate saat mutasi whitelist).
-  5. **Respons Navigasi Instan & Gambar Bawah Lipatan:** Menambahkan `loading.tsx` di `/sop`, `/lacak/[kode]`, dan `/admin`, serta mengganti gambar footer di bawah lipatan menjadi `loading="lazy"` sesuai panduan _Modern Web Guidance_.
+  5. **Respons Navigasi Instan & Gambar Bawah Lipatan:** Menambahkan `loading.tsx` di `/sop` dan `/admin` _(catatan: `loading.tsx` pada `/lacak/[kode]` dihapus permanen pada Fase 2 per `DEC-024` agar HTTP `404` murni terkirim sebelum streaming)_, serta mengganti gambar footer di bawah lipatan menjadi `loading="lazy"` sesuai panduan _Modern Web Guidance_.
   6. **Single SQL Batch Upsert untuk Pengaturan (`setSettingValuesBatch`):** Mengganti 11 query paralel `Promise.all` pada `saveAllEditableSettings()` menjadi 1 statement SQL atomik `INSERT ... VALUES (...11 baris...) ON CONFLICT (key) DO UPDATE` + 1 kali invalidasi cache (`~498 ms` dari lokal / `< 15 ms` di Vercel `bom1`), ditambah umpan balik status inline tepat di samping setiap tombol simpan di `/admin/pengaturan`.
 
 ---
@@ -374,7 +318,7 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 - **Tanggal:** 2026-12-13
 - **Tahap:** Tahap 8 (Finalisasi, Hardening & Serah Terima)
-- **Status:** Ditetapkan
+- **Status:** Diperbarui pada Fase 2 (`F-08` `HANDOVER.md` diturunkan ke Draft hingga kolom akun organisasi terisi; fokus keyboard WCAG 2.4.7 dijadwalkan di R8 `F-23`; retry Telegram ditambah retry oportunistik per `DEC-025`)
 - **Keputusan & Perbaikan Terverifikasi:**
   1. **Penguncian `/dev/styleguide` & Halaman Transparansi `/privasi`:**
      - `/dev/styleguide` dikunci dengan `requireAdminPage()` + `robots: noindex/nofollow` dan tautannya dipindahkan dari footer publik ke tombol kecil **Design System** di `/admin/pengaturan`.
@@ -531,72 +475,73 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 - **Tahap 5:** Modul Kreatif MEDFO — Request Desain (`DSN`) & Konsul Desain (`KSL`) — **Selesai**
 - **Tahap 6:** Modul Inventaris E-BIO — katalog visual, anti-overbooking `FOR UPDATE`, kompresi foto & storage privat — **Selesai**
 - **Tahap 7:** Admin Panel lengkap, pengaturan tanpa coding, rekap CSV aman & cron retensi data + optimasi latensi (`DEC-018`) — **Selesai**
-- **Tahap 8:** Audit keamanan, hardening, aksesibilitas 100%, anti AI-slop, PWA/OG, uji menyeluruh & `HANDOVER.md` final — **Selesai**
+- **Tahap 8:** Audit awal, hardening, PWA/OG — **Selesai (ditindaklanjuti perbaikan Fase 2 R1–R7b–R7; `HANDOVER.md` berstatus Draft hingga akun organisasi & uji pulih diisi manusia)**
+- **Fase 2 Perbaikan (R1–R7b–R7):** Harness tes & CI Linux (`R1`), Akses & input (`R2`), Inventaris (`R3`), Retensi & privasi (`R4`), Anti-penyalahgunaan & token pelacakan (`R5a`–`R5b`), Telegram (`R6`), Filter SQL/CSV & isolasi catatan (`R7b`), Ketahanan, backup, pemantauan & serah terima (`R7`) — **Selesai** _(tersisa R8 UX/A11y, R8b Polish Minimalis, & R9 Audit Ulang)_
 
 ---
 
-## Ringkasan Status 56 Temuan Audit (`F-01` s.d. `F-56`) — Pasca-R6
+## Ringkasan Status 56 Temuan Audit (`F-01` s.d. `F-56`) — Pasca-R7b & R7
 
-Salinan lengkap beserta bukti berada di `audit/status-temuan.md` (lokal, tidak di-commit). Ringkasan status & keputusan eksplisit untuk seluruh 56 temuan per 2026-12-13 (setelah R6 selesai):
+Salinan lengkap beserta bukti berada di `audit/status-temuan.md` (lokal, tidak di-commit). Ringkasan status & keputusan eksplisit untuk seluruh 56 temuan per 2026-12-13 (setelah R7b dan R7 selesai):
 
-| ID       | Tingkat | Status                                         | Commit / Rencana / Keputusan Eksplisit                                                                                  |
-| -------- | :-----: | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **F-01** | Kritis  | Ditutup                                        | `e45d3de` (`getSafeRedirectPath`)                                                                                       |
-| **F-02** | Kritis  | Ditutup                                        | `4dca787` (`superAdminOnly` + scanner route admin)                                                                      |
-| **F-03** | Kritis  | Ditutup                                        | `ad528ca`, `22fa42f` (verifikasi D2, `FOR UPDATE`, lockout 5/tiket & 30/IP)                                             |
-| **F-04** | Kritis  | Ditutup                                        | `d7818f3` (magic bytes, batas 2 MB/3 MB, strip metadata)                                                                |
-| **F-05** | Kritis  | Ditutup                                        | `888d737` (pinjaman `overdue` tetap menahan stok)                                                                       |
-| **F-06** | Kritis  | Ditutup                                        | `b4f546c` (Step 4 terminal + `completed_at` + guard pinjaman aktif, D6)                                                 |
-| **F-07** | Kritis  | Direncanakan di R7                             | Backup mingguan `pg_dump` + ekspor JSON + uji pulih                                                                     |
-| **F-08** | Kritis  | Direncanakan di R7                             | Turunkan `HANDOVER.md` ke Draft + pindah repo akun resmi E-BIO (D4)                                                     |
-| **F-09** | Tinggi  | Ditutup                                        | `50f7c6c` (Opsi a `DEC-021`, matriks transisi, guard retensi)                                                           |
-| **F-10** | Tinggi  | Ditutup                                        | `f4766c6` (anonimisasi & purge `telegram_notifications` > 180 hari)                                                     |
-| **F-11** | Tinggi  | Ditutup                                        | `3c53018` (`isPii`/`publicSummary` wajib boolean + `loans.note` + tes)                                                  |
-| **F-12** | Tinggi  | Ditutup                                        | `bd137c9`, `f6a9188` (hapus foto pra-purge + rekonsiliasi 3 pengaman)                                                   |
-| **F-13** | Tinggi  | Ditutup                                        | `59192bb` (hapus Turnstile D1 + honeypot shortener)                                                                     |
-| **F-14** | Tinggi  | Ditutup                                        | `3c03a85` (validasi URL/IP/FQDN/subdomain + `SYSTEM_RESERVED_SLUGS`)                                                    |
-| **F-15** | Tinggi  | Ditutup                                        | `85f55c0`, `3872953` (`public_token` D3, 404 murni, 30/5m & 60/5m, rotasi, hapus `purpose`)                             |
-| **F-16** | Tinggi  | Ditutup                                        | `d6190d4`, `bb61060`, `acaddd6`, `656cddd`, `62bfd92` (IP, kuota global, alert 70%, pacing, Telegram `429 retry_after`) |
-| **F-17** | Tinggi  | Ditutup                                        | `87ea3c7` (potong HTML Telegram aman `<= 3.900` tanpa memutus tag/entitas + pecah batch overdue)                        |
-| **F-18** | Tinggi  | Ditutup                                        | `93137bf` (tolak callback grup `enabled=false` & lintas-layanan)                                                        |
-| **F-19** | Tinggi  | Ditunda ke slot R7b (pra-R9)                   | Tidak di R6–R8b; diusulkan wajib ditutup sebelum rilis (cacat `isPublic` & `else if` di `updateAdminTicket`)            |
-| **F-20** | Tinggi  | Ditunda ke slot R7b (pra-R9)                   | Bagian form return selesai oleh D2 (`ad528ca`); filter SQL admin & batas CSV LPJ diusulkan masuk R7b                    |
-| **F-21** | Tinggi  | Ditutup (kode); doc di R7                      | `94a6621` (`FOR UPDATE` cegah 0-admin); panduan pemulihan darurat di R7                                                 |
-| **F-22** | Tinggi  | Direncanakan di R7                             | Panduan uptime `/api/health` + Healthchecks cron + tolak secret placeholder                                             |
-| **F-23** | Tinggi  | Direncanakan di R8                             | Kembalikan ring `focus-visible` (WCAG 2.4.7)                                                                            |
-| **F-24** | Tinggi  | Direncanakan di R8                             | Simpan ringkasan sukses di `sessionStorage` + tombol buat baru                                                          |
-| **F-25** | Tinggi  | Direncanakan di R7                             | Lengkapi prosedur Ganti Domain & Transfer Bot + keluarkan CP lama                                                       |
-| **F-26** | Tinggi  | Ditutup (fondasi & CI); berlanjut              | `90819d7` s.d. `9ee2b69` (harness Postgres+RLS, suite unit + integrasi CI Linux, terus ditambah R7–R8)                  |
-| **F-27** | Sedang  | Ditutup                                        | `c88c977` (`getPgErrorCode` dari `DrizzleQueryError.cause`)                                                             |
-| **F-28** | Sedang  | Ditunda (pasca-rilis / kandidat R7b)           | Logout CSRF `POST /auth/signout`; 0 kebocoran data/izin, usaha < 1 jam                                                  |
-| **F-29** | Sedang  | Ditutup                                        | `b7a42c9`, `abfc8c2` ($O(1)$ `countWorkingDaysBetween` + 5.000-pair test)                                               |
-| **F-30** | Sedang  | Ditutup                                        | `78b75d7` (validasi kalender Gregorian + `safeDecodeURIComponent`)                                                      |
-| **F-31** | Sedang  | Ditutup                                        | `78e488c` (tolak NUL/kontrol + strip BiDi override)                                                                     |
-| **F-32** | Sedang  | Ditutup                                        | `50742eb` (sanitasi CSV setelah normalisasi spasi/CR/LF/zero-width)                                                     |
-| **F-33** | Sedang  | Ditutup                                        | `7bf1ed0` (tolak IDN homograph / punycode `xn--` bawaan)                                                                |
-| **F-34** | Sedang  | Ditunda (pasca-rilis / pra-LPJ)                | Pergeseran WIB 00:00–06:59 di filter UI & CSV query; tidak merusak data                                                 |
-| **F-35** | Sedang  | Ditutup                                        | `12250db` (batasi `/status` & `/id` ke grup CP aktif & DM admin terdaftar + rate limit + respons seragam)               |
-| **F-36** | Sedang  | Ditutup                                        | `97bc1c8` (stale recovery hormati `max_attempts` + manual retry tolak baris `sent`/`processing`)                        |
-| **F-37** | Sedang  | Ditutup                                        | `1bcbef6` (retry oportunistik di `after()` saat submit baru dengan lease atomik + `SKIP LOCKED`, `DEC-025`)             |
-| **F-38** | Sedang  | Ditutup                                        | `9ee2b69` (guard urutan `editMessageText` + helper `logSafeError` tanpa `chat_id`/payload/token)                        |
-| **F-39** | Sedang  | Ditutup                                        | `4f1f0fe`, `920dc94` (`dryRun` + saklar bawaan AKTIF `dryRunOnly` + laporan admin)                                      |
-| **F-40** | Sedang  | Ditutup                                        | `14a7f53` (breakdown perangkat/referrer + jangkar tengah malam WIB)                                                     |
-| **F-41** | Sedang  | Ditunda (pasca-rilis)                          | TTL & tombol hapus `localStorage` profil; dampak hanya pada PC bersama                                                  |
-| **F-42** | Sedang  | Ditunda sebagian (teks R7, tombol pasca-rilis) | `/privasi` sebagian diperbarui (`85f55c0`); catatan Telegram/`localStorage` bisa di R7, tombol hapus manual pasca-rilis |
-| **F-43** | Sedang  | Sebagian di R7; sisa pasca-rilis               | `IP_HASH_SALT` non-statis di R7 (`F-22`); filter bot & agregasi SQL `getLinkAnalytics` pasca-rilis                      |
-| **F-44** | Sedang  | Ditunda (keputusan di R8b / pasca-rilis)       | Setting mati `support_contact` / "Lapor Masalah"; hapus saat R8b (D7) atau bangun pasca-rilis                           |
-| **F-45** | Sedang  | Direncanakan di R8                             | Debounce tanggal inventaris 4 digit + tombol Back wizard                                                                |
-| **F-46** | Sedang  | Ditutup                                        | `054019d` (`.gitattributes` LF + `.prettierignore` `audit/` & Google HTML)                                              |
-| **F-47** | Sedang  | Direncanakan di R8                             | Kompres `/icon.png` (452 KiB) + verifikasi Lighthouse                                                                   |
-| **F-48** | Sedang  | Direncanakan di R7 (D5)                        | Terima risiko Vercel Hobby non-komersial + tulis rencana fallback hosting di `HANDOVER.md`                              |
-| **F-49** | Sedang  | Sebagian ditutup; lengkap di R7                | `4847565`, `f9b8dd5` (pisah DB & migrasi); setup 0-ke-admin + OAuth lengkap di R7                                       |
-| **F-50** | Sedang  | Direncanakan di R7                             | Koreksi lokasi UI `HANDOVER`, glosarium, hapus duplikat `DEC-009`–`DEC-011`                                             |
-| **F-51** | Rendah  | Ditunda (pasca-rilis)                          | 9 handler `catch`, NRP berspasi, `AbortController`, `htmlFor`, `email_confirmed_at`                                     |
-| **F-52** | Rendah  | Ditunda (pasca-rilis)                          | Coercion `Boolean("false")` pada payload API manual                                                                     |
-| **F-53** | Rendah  | Direncanakan di R8                             | Label Kegiatan shortener, warning preload, `x-powered-by`, terjemah micro-label                                         |
-| **F-54** | Rendah  | Ditunda (pasca-rilis)                          | Nama field `serverEnvSchema` di chunk klien (0 nilai secret bocor)                                                      |
-| **F-55** | Rendah  | Ditunda (doc R7, warna R8)                     | Koreksi angka kontras di `DECISIONS.md` (R7) & cek `#A17C00` teks kecil (R8)                                            |
-| **F-56** | Rendah  | Ditunda (pasca-rilis / R7)                     | Hardcode fallback domain, `logo ebio.ai` publik, `README.md:20` usang                                                   |
+| ID       | Tingkat | Status                                                               | Commit / Rencana / Keputusan Eksplisit                                                                                                     |
+| -------- | :-----: | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **F-01** | Kritis  | Ditutup                                                              | `e45d3de` (`getSafeRedirectPath`)                                                                                                          |
+| **F-02** | Kritis  | Ditutup                                                              | `4dca787` (`superAdminOnly` + scanner route admin)                                                                                         |
+| **F-03** | Kritis  | Ditutup                                                              | `ad528ca`, `22fa42f` (verifikasi D2, `FOR UPDATE`, lockout 5/tiket & 30/IP)                                                                |
+| **F-04** | Kritis  | Ditutup                                                              | `d7818f3` (magic bytes, batas 2 MB/3 MB, strip metadata)                                                                                   |
+| **F-05** | Kritis  | Ditutup                                                              | `888d737` (pinjaman `overdue` tetap menahan stok)                                                                                          |
+| **F-06** | Kritis  | Ditutup                                                              | `b4f546c` (Step 4 terminal + `completed_at` + guard pinjaman aktif, D6)                                                                    |
+| **F-07** | Kritis  | Ditutup (kode & runbook); uji pulih manusia                          | `1971b2d` (GitHub Actions `pg_dump` AES-256 mingguan, ekspor JSON super-admin, runbook pulih di `HANDOVER.md` §3.9)                        |
+| **F-08** | Kritis  | Ditutup (dok & panduan); isi akun manusia                            | `69ad3a1` (`HANDOVER.md` berstatus Draft, tanda `[TINDAKAN MANUSIA]`, panduan pindah repo akun resmi E-BIO D4)                             |
+| **F-09** | Tinggi  | Ditutup                                                              | `50f7c6c` (Opsi a `DEC-021`, matriks transisi, guard retensi)                                                                              |
+| **F-10** | Tinggi  | Ditutup                                                              | `f4766c6` (anonimisasi & purge `telegram_notifications` > 180 hari)                                                                        |
+| **F-11** | Tinggi  | Ditutup                                                              | `3c53018` (`isPii`/`publicSummary` wajib boolean + `loans.note` + tes)                                                                     |
+| **F-12** | Tinggi  | Ditutup                                                              | `bd137c9`, `f6a9188` (hapus foto pra-purge + rekonsiliasi 3 pengaman)                                                                      |
+| **F-13** | Tinggi  | Ditutup                                                              | `59192bb` (hapus Turnstile D1 + honeypot shortener)                                                                                        |
+| **F-14** | Tinggi  | Ditutup                                                              | `3c03a85` (validasi URL/IP/FQDN/subdomain + `SYSTEM_RESERVED_SLUGS`)                                                                       |
+| **F-15** | Tinggi  | Ditutup                                                              | `85f55c0`, `3872953` (`public_token` D3, 404 murni, 30/5m & 60/5m, rotasi, hapus `purpose`)                                                |
+| **F-16** | Tinggi  | Ditutup                                                              | `d6190d4`, `bb61060`, `acaddd6`, `656cddd`, `62bfd92` (IP, kuota global, alert 70%, pacing, Telegram `429 retry_after`)                    |
+| **F-17** | Tinggi  | Ditutup                                                              | `87ea3c7` (potong HTML Telegram aman `<= 3.900` tanpa memutus tag/entitas + pecah batch overdue)                                           |
+| **F-18** | Tinggi  | Ditutup                                                              | `93137bf` (tolak callback grup `enabled=false` & lintas-layanan)                                                                           |
+| **F-19** | Tinggi  | Ditutup                                                              | `93b9a1c` (isolasi catatan internal dari event sistem publik, hapus `else if`, tes matriks 84 kombinasi)                                   |
+| **F-20** | Tinggi  | Ditutup                                                              | `49f44c0` (filter SQL admin sebelum `LIMIT`, paginasi, batas CSV 5.000 + header & baris/UI peringatan terpotong)                           |
+| **F-21** | Tinggi  | Ditutup                                                              | `94a6621` (`FOR UPDATE` cegah 0-admin) + `0e1841d` (panduan pemulihan darurat 0-admin di `HANDOVER.md`)                                    |
+| **F-22** | Tinggi  | Ditutup (kode & panduan); pasang monitor manusia                     | `d915be2` (tolak `CRON_SECRET`/`IP_HASH_SALT` kosong/placeholder, hapus salt statis, Healthchecks ping + panduan §6.1)                     |
+| **F-23** | Tinggi  | Direncanakan di R8                                                   | Kembalikan ring `focus-visible` (WCAG 2.4.7)                                                                                               |
+| **F-24** | Tinggi  | Direncanakan di R8                                                   | Simpan ringkasan sukses di `sessionStorage` + tombol buat baru                                                                             |
+| **F-25** | Tinggi  | Ditutup                                                              | `0e1841d` (lengkapi prosedur Ganti Domain 8 langkah, Transfer Bot 2FA/revoke, & offboarding grup CP di `HANDOVER.md`)                      |
+| **F-26** | Tinggi  | Ditutup (fondasi & CI); berlanjut                                    | `90819d7` s.d. R7 (harness Postgres+RLS, suite unit + integrasi CI Linux, terus ditambah R8)                                               |
+| **F-27** | Sedang  | Ditutup                                                              | `c88c977` (`getPgErrorCode` dari `DrizzleQueryError.cause`)                                                                                |
+| **F-28** | Sedang  | Ditunda (pasca-rilis)                                                | Logout CSRF `POST /auth/signout`; 0 kebocoran data/izin, usaha < 1 jam                                                                     |
+| **F-29** | Sedang  | Ditutup                                                              | `b7a42c9`, `abfc8c2` ($O(1)$ `countWorkingDaysBetween` + 5.000-pair test)                                                                  |
+| **F-30** | Sedang  | Ditutup                                                              | `78b75d7` (validasi kalender Gregorian + `safeDecodeURIComponent`)                                                                         |
+| **F-31** | Sedang  | Ditutup                                                              | `78e488c` (tolak NUL/kontrol + strip BiDi override)                                                                                        |
+| **F-32** | Sedang  | Ditutup                                                              | `50742eb` (sanitasi CSV setelah normalisasi spasi/CR/LF/zero-width)                                                                        |
+| **F-33** | Sedang  | Ditutup                                                              | `7bf1ed0` (tolak IDN homograph / punycode `xn--` bawaan)                                                                                   |
+| **F-34** | Sedang  | Sebagian ditutup (`23:59:59.999` di `49f44c0`); sisa ditunda pra-LPJ | Pergeseran filter tanggal UI/recap WIB 00:00–06:59; tidak merusak data tersimpan                                                           |
+| **F-35** | Sedang  | Ditutup                                                              | `12250db`, `0b8db51` (`/status` & `/id` grup CP aktif & DM admin terdaftar + rate limit + real-time `getChatMember` fail-closed `DEC-026`) |
+| **F-36** | Sedang  | Ditutup                                                              | `97bc1c8` (stale recovery hormati `max_attempts` + manual retry tolak baris `sent`/`processing`)                                           |
+| **F-37** | Sedang  | Ditutup                                                              | `1bcbef6`, `ecb23e0` (retry oportunistik `after()` maks 5 baris & 5 detik, lease 15 detik, lepas `pending` saat terpotong, `DEC-025`)      |
+| **F-38** | Sedang  | Ditutup                                                              | `9ee2b69` (guard urutan `editMessageText` + helper `logSafeError` tanpa `chat_id`/payload/token)                                           |
+| **F-39** | Sedang  | Ditutup                                                              | `4f1f0fe`, `920dc94` (`dryRun` + saklar bawaan AKTIF `dryRunOnly` + laporan admin)                                                         |
+| **F-40** | Sedang  | Ditutup                                                              | `14a7f53` (breakdown perangkat/referrer + jangkar tengah malam WIB)                                                                        |
+| **F-41** | Sedang  | Ditunda (pasca-rilis)                                                | TTL & tombol hapus `localStorage` profil; dampak hanya pada PC bersama                                                                     |
+| **F-42** | Sedang  | Ditunda (pasca-rilis)                                                | `/privasi` sebagian diperbarui (`85f55c0`); catatan Telegram/`localStorage` & tombol hapus manual pasca-rilis                              |
+| **F-43** | Sedang  | Sebagian ditutup (`d915be2`); sisa ditunda pasca-rilis               | Fallback `IP_HASH_SALT` statis dihapus di R7 (`F-22`); filter bot & agregasi SQL `getLinkAnalytics` pasca-rilis                            |
+| **F-44** | Sedang  | Ditunda ke keputusan R8b (D7)                                        | Setting mati `support_contact` / "Lapor Masalah"; hapus saat R8b (D7) atau bangun pasca-rilis                                              |
+| **F-45** | Sedang  | Direncanakan di R8                                                   | Debounce tanggal inventaris 4 digit + tombol Back wizard                                                                                   |
+| **F-46** | Sedang  | Ditutup                                                              | `054019d` (`.gitattributes` LF + `.prettierignore` `audit/` & Google HTML)                                                                 |
+| **F-47** | Sedang  | Direncanakan di R8                                                   | Kompres `/icon.png` (452 KiB) + verifikasi Lighthouse                                                                                      |
+| **F-48** | Sedang  | Ditutup (Keputusan D5)                                               | `69ad3a1` (terima risiko Vercel Hobby non-komersial + rencana cadangan hosting VPS/Node di `HANDOVER.md` §2.2)                             |
+| **F-49** | Sedang  | Ditutup                                                              | `4847565`, `f9b8dd5`, `bf26d4c` (pisah DB dev/prod, panduan zero-to-admin + OAuth di `README.md`, `seed-runner.ts` + tes paritas)          |
+| **F-50** | Sedang  | Ditutup                                                              | Commit F-50 (koreksi lokasi `Tahan Data`, catatan layar HP 360px, glosarium, hapus `PRD Bagian 11` & duplikat `DEC-009`–`DEC-011`)         |
+| **F-51** | Rendah  | Ditunda (pasca-rilis)                                                | 9 handler `catch`, NRP berspasi, `AbortController`, `htmlFor`, `email_confirmed_at`                                                        |
+| **F-52** | Rendah  | Ditunda (pasca-rilis)                                                | Coercion `Boolean("false")` pada payload API manual                                                                                        |
+| **F-53** | Rendah  | Direncanakan di R8                                                   | Label Kegiatan shortener, warning preload, `x-powered-by`, terjemah micro-label                                                            |
+| **F-54** | Rendah  | Ditunda (pasca-rilis)                                                | Nama field `serverEnvSchema` di chunk klien (0 nilai secret bocor)                                                                         |
+| **F-55** | Rendah  | Sebagian ditutup (doc R7); cek `#A17C00` di R8                       | Rasio kontras di `DEC-010` dikoreksi di F-50; cek pemakaian `#A17C00` teks kecil di R8                                                     |
+| **F-56** | Rendah  | Sebagian ditutup (`README:20` di `bf26d4c`); sisa pasca-rilis        | Hardcode fallback domain & file mentah `logo ebio.ai` pasca-rilis                                                                          |
 
 ---
 

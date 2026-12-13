@@ -913,8 +913,8 @@ export function InventoryManager({
           <CardHeader>
             <CardTitle className="text-base">Kebijakan Peminjaman Inventaris</CardTitle>
             <CardDescription>
-              Sesuai PRD Bagian 11, secara default peminjaman langsung aktif (tanpa approval) dan PJ
-              dapat membatalkan bila perlu.
+              Secara bawaan, peminjaman langsung aktif tanpa persetujuan dan PJ dapat membatalkan
+              bila perlu.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

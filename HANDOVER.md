@@ -70,12 +70,13 @@ Portal E-BIO saat ini berjalan di paket gratis **Vercel Hobby** dengan catatan o
 
 ## 3. Pengelolaan Sehari-hari (100% Tanpa Coding)
 
-### 3.1 Masuk & Keluar dari Admin Panel
+### 3.1 Masuk & Keluar dari Admin Panel (Termasuk Tampilan Layar HP `360px`)
 
-1. Buka `/admin` (atau klik tombol **Admin** di pojok kanan atas portal).
+1. Buka `/admin` (di layar laptop/desktop, klik tombol **Admin** di pojok kanan atas portal; **di layar HP sempit `360px`**, tombol **Admin** berada di dalam ikon menu garis tiga **`☰`** di pojok kanan atas, atau langsung ketik alamat `/admin` di browser).
 2. Klik **Masuk dengan Akun Google**, lalu pilih email Google kamu yang sudah didaftarkan oleh pengurus inti.
 3. Jika muncul layar **"Akun belum terdaftar sebagai pengurus"**, berarti email tersebut belum ada di daftar _Whitelist Admin_ — minta Kadep MEDFO / Admin Penuh menambahkannya terlebih dahulu.
-4. Jika menggunakan laptop bersama/sekretariat, selalu klik **Keluar** di pojok kanan atas setelah selesai bekerja.
+4. **Catatan tampilan Admin Panel di layar HP (`360px`):** Untuk menjaga tata letak tetap ringkas, badge peran (**Admin / Operator**) dan teks sebagian tombol navigasi atas disembunyikan di layar HP; kamu tetap bisa menggeser baris tab menu ke samping untuk membuka semua halaman (**Tiket**, **Inventaris**, **Shortener**, **Telegram**, **Rekap**, **Pengaturan**), serta mengecek peran akunmu lewat halaman **Pengaturan** (hanya **Admin Penuh** yang tombol simpannya aktif).
+5. Jika menggunakan laptop bersama/sekretariat, selalu klik **Keluar** (ikon panah keluar di pojok kanan atas) setelah selesai bekerja.
 
 ### 3.2 Menambah atau Menghapus Pengurus (Whitelist Admin)
 
@@ -110,7 +111,7 @@ Portal E-BIO saat ini berjalan di paket gratis **Vercel Hobby** dengan catatan o
    - Jika tautan lacak tidak sengaja tersebar, atau **saat ada anggota CP yang berganti / keluar dari kepengurusan** dan masih memegang tautan tiket aktif yang sensitif, **Admin Penuh** dapat membuka detail tiket terkait lalu menekan tombol **Buat tautan lacak baru** dan mengonfirmasi. Tautan lama langsung tidak dapat dibuka lagi, tautan baru langsung aktif (kirimkan ulang ke peminta lewat tombol **Salin Tautan Lacak** / **Balas via WA** bila tiket masih berjalan), dan aktivitas dicatat otomatis di riwayat internal tanpa menyimpan isi token.
    - _(Catatan visibilitas grup Telegram CP)_: Seluruh anggota yang tergabung di **grup Telegram CP resmi** dapat melihat semua tautan pelacakan bertoken yang dikirim bot ke topik grup tersebut. Oleh karena itu, setiap kali anggota CP berganti atau demisioner, **segera keluarkan akun Telegram yang bersangkutan dari grup CP**, lalu lakukan rotasi tautan melalui **Buat tautan lacak baru** pada tiket aktif yang bersifat sensitif.
    - _(Catatan log akses hosting)_: Permintaan HTTP ke `/lacak/[KODE]-[TOKEN]` dapat tercatat sementara pada log akses platform Vercel sesuai masa simpan log Vercel. Hindari menempelkan tautan lacak ke grup publik; bila terlanjur tersebar, segera lakukan rotasi tautan melalui Admin Panel.
-5. **Melindungi arsip penting:** Jika sebuah tiket (misalnya surat resmi/inventaris bernilai tinggi) tidak boleh pernah dihapus atau dianonimkan oleh pembersihan otomatis, aktifkan saklar **Tahan Data (Kecualikan dari Retensi)** di bagian bawah detail tiket.
+5. **Melindungi arsip penting:** Jika sebuah tiket (misalnya surat resmi/inventaris bernilai tinggi) tidak boleh pernah dihapus atau dianonimkan oleh pembersihan otomatis, aktifkan kotak centang **Tahan Data (kecualikan dari retensi otomatis)** yang terletak di **bagian atas detail tiket** (tepat di bawah kartu header biru, sejajar dengan tombol _Balas via WA_ dan _Ambil Alih Tiket_).
 
 ### 3.6 Mengelola Katalog Inventaris & Foto Bukti Pengembalian
 
@@ -457,3 +458,30 @@ Gunakan daftar ini saat rapat serah terima jabatan (Sertijab) kabinet baru:
 Jika di periode berikutnya pengurus ingin menambah layanan baru, mengubah desain, atau memperbaiki bug menggunakan AI coding agent (seperti Antigravity, Cursor, atau Claude Code), cukup buka repositori ini dan berikan instruksi pembuka berikut:
 
 > _"Baca `AGENTS.md`, `PRD.md`, `DECISIONS.md`, dan `HANDOVER.md` terlebih dahulu sebelum menyentuh kode. Ikuti seluruh aturan keamanan RLS, validasi Zod di server, desain palet resmi E-BIO (anti AI-slop), dan review gate database sebelum mengubah skema."_
+
+---
+
+## 10. Glosarium Istilah Teknis
+
+Panduan singkat arti istilah teknis yang sering muncul di dashboard layanan atau dokumen ini:
+
+| Istilah                              | Arti Sederhana untuk Pengurus                                                                                                                                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Admin Penuh vs Operator / CP**     | Dua tingkat izin di `/admin`. **Admin Penuh** (BPH/Kadep) bisa mengubah pengaturan portal, whitelist pengurus, routing Telegram, dan ekspor cadangan JSON. **Operator / CP** hanya mengelola tiket, inventaris, shortener, dan rekap. |
+| **Artifact (GitHub Actions)**        | File hasil kerja otomatis (misalnya file cadangan database terenkripsi `.dump.enc`) yang disimpan sementara di halaman GitHub Actions untuk diunduh pengurus.                                                                         |
+| **Cron Job**                         | Jadwal kerja otomatis harian/mingguan yang dijalankan server tanpa perlu diklik manual (misalnya pengingat inventaris jam 08:00 WIB & pembersihan retensi jam 09:00 WIB).                                                             |
+| **Dry-Run (Mode Laporan Saja)**      | Mode simulasi aman: sistem hanya menghitung dan melaporkan berapa data yang _akan_ diproses, tanpa menghapus atau mengubah data sungguhan.                                                                                            |
+| **Environment Variable (Env)**       | Variabel pengaturan rahasia di dashboard Vercel (seperti kata sandi database, token bot Telegram, `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`) yang disimpan terpisah dari kode program.                                                     |
+| **Google OAuth / Sign-In**           | Mekanisme tombol "Masuk dengan Google" agar pengurus tidak perlu membuat password baru. Status **In production** di Google Cloud wajib aktif supaya tidak memblokir pengurus baru.                                                    |
+| **`localStorage`**                   | Memori kecil di dalam browser pengguna sendiri (bukan di server) yang dipakai untuk mengingat nama/NRP/nomor WA terakhir agar tidak perlu mengetik ulang saat mengisi form.                                                           |
+| **`pg_dump` / `pg_restore`**         | Perintah resmi PostgreSQL untuk menyalin seluruh isi database menjadi satu file cadangan (`pg_dump`) dan mengembalikannya ke database baru (`pg_restore`).                                                                            |
+| **Pooler / Supavisor (`port 6543`)** | Perantara koneksi database di Supabase agar ratusan pengunjung bersamaan tidak menghabiskan batas koneksi database. Koneksi langsung (**Direct `port 5432`**) hanya dipakai untuk migrasi dan backup.                                 |
+| **Redirect Loop**                    | Kesalahan saat alamat A mengarah ke alamat B dan alamat B kembali mengarah ke alamat A terus-menerus sehingga browser menolak membuka halaman.                                                                                        |
+| **Retensi Data**                     | Aturan batas lama penyimpanan data pribadi (kontak 180 hari, foto 90 hari, arsip tiket 730 hari) agar privasi mahasiswa terjaga dan kuota gratis tidak penuh.                                                                         |
+| **RLS (Row Level Security)**         | Kunci keamanan langsung di dalam database Supabase yang memastikan pengunjung umum tanpa login tidak dapat membaca data sensitif (tiket, daftar pengurus, pinjaman).                                                                  |
+| **Shortlink & Slug**                 | Tautan pendek buatan portal (mis. `ebio.my.id/webinar`). Bagian akhir setelah garis miring (`webinar`) disebut **slug**.                                                                                                              |
+| **Token Lacak (`public_token`)**     | Kode acak 8 huruf/angka di belakang kode tiket (mis. `SRT-0142-k7m2x9q4`) yang berfungsi sebagai kunci rahasia agar orang asing tidak bisa menebak halaman lacak tiket lain.                                                          |
+| **Tunnel (`cloudflared`)**           | Saluran HTTPS sementara dari komputer lokal pengembang ke internet yang hanya dipakai saat menguji bot Telegram dev secara lokal.                                                                                                     |
+| **Vercel Deployment Protection**     | Fitur pengaman bawaan Vercel yang mengunci alamat Preview dengan halaman login Vercel (sehingga webhook Telegram tidak bisa menembus URL Preview).                                                                                    |
+| **Webhook**                          | Alamat URL di portal (`/api/telegram/webhook`) yang dipanggil otomatis oleh server Telegram setiap kali pengurus menekan tombol `Ambil`/`Selesai` atau mengetik `/status` di grup CP.                                                 |
+| **Whitelist Admin**                  | Daftar email Google pengurus resmi di tabel `admins` (diatur di `/admin/pengaturan`) yang diizinkan masuk ke Admin Panel.                                                                                                             |

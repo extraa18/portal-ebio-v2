@@ -49,7 +49,8 @@ Saat ini repositori masih berada di akun pribadi pengembang awal (`github.com/ex
    - Buka `https://github.com/extraa18/portal-ebio-v2/settings` → gulir ke **Danger Zone** → klik **Transfer ownership**.
    - Masukkan username akun GitHub resmi E-BIO sebagai pemilik baru dan konfirmasi.
    - Login ke email resmi E-BIO dan klik tautan persetujuan transfer dari GitHub (berlaku 24 jam).
-3. **Pastikan visibilitas & proteksi branch:**
+3. **Pastikan visibilitas WAJIB Private & proteksi branch:**
+   - Buka **Settings → General → Danger Zone → Change repository visibility** dan pastikan repositori **WAJIB berstatus Private** (tidak boleh _Public_, karena repositori menyimpan workflow cadangan database terenkripsi di GitHub Actions Artifacts serta dokumentasi internal organisasi).
    - Buka **Settings → Branches** di repo baru → lindungi branch `main` (aktifkan _Require a pull request before merging_ dan wajibkan check `CI` hijau).
    - Isi ulang GitHub Actions Secrets untuk backup mingguan (`SUPABASE_BACKUP_DB_URL`, `BACKUP_ENCRYPTION_PASSPHRASE`, dll. — lihat Bagian 3.9).
 4. **Hubungkan ulang ke akun Vercel resmi E-BIO:**
@@ -147,21 +148,51 @@ Portal E-BIO saat ini berjalan di paket gratis **Vercel Hobby** dengan catatan o
 
 #### A. Menyalakan Backup Mingguan Otomatis di GitHub (`[TINDAKAN MANUSIA]`)
 
-Workflow [`.github/workflows/backup-db.yml`](.github/workflows/backup-db.yml) berjalan otomatis setiap **Senin pukul 02:00 WIB** (dan dapat dipicu manual kapan saja lewat tab **Actions → Weekly Encrypted Database Backup → Run workflow**). Agar berjalan, buka **GitHub Repository → Settings → Secrets and variables → Actions → New repository secret** dan isi 4 secret berikut:
+> **Syarat keamanan wajib:** Repositori GitHub Portal E-BIO **WAJIB berstatus Private** sebelum mengaktifkan backup otomatis agar artefak terenkripsi tidak dapat diunduh pihak luar.
 
-1. `SUPABASE_BACKUP_DB_URL` — Alamat koneksi **Direct / Session** Supabase produksi (port `5432`, sama dengan `DIRECT_URL`).
-2. `BACKUP_ENCRYPTION_PASSPHRASE` — Frasa sandi acak minimal 24 karakter untuk mengenkripsi file cadangan. **Simpan salinan frasa sandi ini di pengelola sandi / arsip tertutup BPH** (tanpa frasa ini file cadangan tidak bisa dibuka).
-3. `BACKUP_ALERT_TELEGRAM_BOT_TOKEN` _(opsional, sangat disarankan)_ — Token bot Telegram untuk mengirim peringatan jika backup mingguan gagal.
-4. `BACKUP_ALERT_TELEGRAM_CHAT_ID` _(opsional, sangat disarankan)_ — Chat ID admin/grup yang menerima peringatan gagal backup.
+Workflow [`.github/workflows/backup-db.yml`](.github/workflows/backup-db.yml) berjalan otomatis setiap **Senin pukul 02:00 WIB** (dan dapat dipicu manual kapan saja lewat tab **Actions → Weekly Encrypted Database Backup → Run workflow**).
+
+1. **Buat Peran Database Khusus Baca-Saja (_Read-Only Backup Role_ `ebio_backup_ro`):**
+   Agar secret backup di GitHub **tidak bisa mengubah atau menghapus data** meskipun suatu saat bocor, jalankan SQL berikut sekali saja di **Supabase Dashboard → SQL Editor** (ganti `<PASSWORD_ACAK_MIN_24_KARAKTER>` dengan kata sandi acak kuat):
+   ```sql
+   CREATE ROLE ebio_backup_ro LOGIN PASSWORD '<PASSWORD_ACAK_MIN_24_KARAKTER>';
+   GRANT USAGE ON SCHEMA public TO ebio_backup_ro;
+   GRANT SELECT ON ALL TABLES IN SCHEMA public TO ebio_backup_ro;
+   GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO ebio_backup_ro;
+   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ebio_backup_ro;
+   -- Izinkan peran baca-saja membaca baris tabel yang dilindungi RLS saat pg_dump
+   DO $$
+   DECLARE tbl text;
+   BEGIN
+     FOR tbl IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+       EXECUTE format('DROP POLICY IF EXISTS backup_ro_select ON public.%I', tbl);
+       EXECUTE format('CREATE POLICY backup_ro_select ON public.%I FOR SELECT TO ebio_backup_ro USING (true)', tbl);
+     END LOOP;
+   END $$;
+   ```
+   _(Catatan: peran `ebio_backup_ro` hanya punya izin `SELECT` dan ditolak untuk `INSERT`/`UPDATE`/`DELETE`/`DROP`.)_
+2. **Isi 4 Secret di GitHub Repository → Settings → Secrets and variables → Actions → New repository secret:**
+   - `SUPABASE_BACKUP_DB_URL` — Wajib memakai **Supabase Session Pooler (IPv4, port `5432`)**, bukan Direct URI (`db.*.supabase.co` yang IPv6-only sehingga gagal di GitHub Actions IPv4) dan bukan Transaction Pooler (`port 6543` yang tidak kompatibel dengan `pg_dump`). Format:
+     `postgresql://ebio_backup_ro.<PROJECT_REF>:<PASSWORD_BACKUP_RO>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres?sslmode=require`
+   - `BACKUP_ENCRYPTION_PASSPHRASE` — Frasa sandi acak minimal 24 karakter (`openssl rand -base64 32`) untuk mengenkripsi file cadangan. **Wajib disimpan di pengelola kata sandi organisasi** (mis. Bitwarden / Proton Pass / KeePassXC resmi E-BIO yang dipegang minimal 2 pengurus inti BPH) — **jangan pernah** menuliskannya di chat WhatsApp, file repo, atau `HANDOVER.md`.
+   - `BACKUP_ALERT_TELEGRAM_BOT_TOKEN` _(opsional, sangat disarankan)_ — Token bot Telegram untuk mengirim peringatan jika backup mingguan gagal.
+   - `BACKUP_ALERT_TELEGRAM_CHAT_ID` _(opsional, sangat disarankan)_ — Chat ID admin/grup yang menerima peringatan gagal backup.
 
 Hasil cadangan tersimpan otomatis sebagai **Artifact terenkripsi (`.dump.enc` + `.sha256`)** pada halaman workflow GitHub Actions selama **90 hari**.
 
-#### B. Cadangan Manual Bulanan & Foto Katalog Inventaris (`[TINDAKAN MANUSIA]`)
+#### B. Cadangan Manual Bulanan & Ekspor Foto Katalog dari Storage (`[TINDAKAN MANUSIA]`)
 
 1. Setiap bulan (atau sebelum mengubah banyak pengaturan), login sebagai **Admin Penuh**, buka **Admin Panel → Rekap & CSV** (`/admin/rekap`) atau **Pengaturan → tab Shortener & Retensi**, lalu unduh:
-   - **Cadangkan Pengaturan & Shortlink (JSON)** — menyimpan seluruh kontak CP, daftar departemen, opsi form, routing Telegram, kebijakan retensi, dan daftar shortlink.
-   - **Unduh Rekap Tiket (CSV)** dan **Unduh Rekap Inventaris (CSV)**.
-2. **Foto Katalog Inventaris:** Karena `pg_dump` hanya mencadangkan database (bukan file foto), simpan salinan folder foto barang katalog dari **Supabase Dashboard → Storage → bucket `inventory-catalog`** ke Google Drive resmi E-BIO setiap kali ada pembaruan besar katalog / _stock opname_.
+   - **Cadangkan Pengaturan & Shortlink (JSON)** — menyimpan hanya pengaturan allowlist portal (kontak CP, departemen, opsi form, routing Telegram, kebijakan retensi) dan daftar shortlink, **tanpa** token, kata sandi, kunci API, maupun PII tiket.
+   - **Unduh Rekap Tiket (CSV)** dan **Unduh Rekap Inventaris (CSV)**. _(Catatan `F-34`: kerjakan penyesuaian filter tanggal UI/recap WIB pukul `00:00–06:59` sebelum penarikan LPJ semester pertama agar angka rekap per tanggal dini hari 100% selaras antara layar admin dan CSV.)_
+2. **Langkah Mengekspor Foto Katalog Inventaris dari Storage (`inventory-catalog`):**
+   Karena `pg_dump` hanya mencadangkan tabel database (bukan file gambar di Supabase Storage), lakukan ekspor foto katalog setiap selesai _stock opname_ atau minimal sekali per semester:
+   - **Cara Non-Teknis (Supabase Dashboard):** Buka **Supabase Dashboard → Storage → bucket `inventory-catalog`** → pilih seluruh file foto barang (atau folder per kategori) → klik **Download** → unggah seluruh file beserta nama file aslinya ke folder Google Drive resmi E-BIO (`Arsip Portal E-BIO / Cadangan Foto Katalog / YYYY-MM`).
+   - **Cara Massal (jika barang > 20, via Supabase CLI):** Jalankan dari komputer pengurus teknis yang sudah login Supabase CLI:
+     ```bash
+     supabase storage cp -r ss:///inventory-catalog ./cadangan-foto-katalog --experimental
+     ```
+     Lalu kompres folder `./cadangan-foto-katalog` menjadi `.zip` dan simpan di Google Drive resmi E-BIO. _(Foto bukti pengembalian di bucket privat `inventory-return-proofs` sengaja tidak dicadangkan jangka panjang karena mengikuti kebijakan hapus otomatis 90 hari di `/privasi`.)_
 
 #### C. Prosedur Pemulihan Lengkap ke Proyek Supabase Baru (Non-Teknis)
 

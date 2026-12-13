@@ -58,7 +58,7 @@ export default async function AdminLoginPage({ searchParams }: AdminLoginPagePro
               />
               <span className="border-navy-200 bg-navy-50 text-navy-700 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold">
                 <ShieldCheck className="size-3.5" aria-hidden="true" />
-                WHITELIST ONLY
+                KHUSUS PENGURUS
               </span>
             </div>
             <div>

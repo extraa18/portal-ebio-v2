@@ -49,7 +49,7 @@ export const metadata: Metadata = {
     template: "%s | Portal E-BIO PENS",
   },
   description:
-    "Portal layanan operasional dan pemendek tautan resmi Organisasi E-BIO PENS — Permintaan Surat, Request & Konsul Desain MEDFO, Inventaris, dan URL Shortener.",
+    "Portal layanan operasional dan pemendek tautan resmi Organisasi E-BIO PENS — Permintaan Surat, Request & Konsul Desain MEDFO, Inventaris, dan Pemendek Tautan.",
   applicationName: "Portal E-BIO PENS",
   openGraph: {
     type: "website",

@@ -38,7 +38,6 @@ export function MedfoStudioHeader({ active, prefix, title, subtitle }: MedfoStud
                 width={38}
                 height={38}
                 className="size-9 object-contain"
-                priority
               />
             </span>
             <div>

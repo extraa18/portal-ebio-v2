@@ -85,7 +85,7 @@ export default function OpenGraphImage() {
             }}
           >
             Satu pintu untuk Permintaan Surat, Request &amp; Konsul Desain MEDFO, Peminjaman
-            Inventaris, Pelacakan Tiket, dan URL Shortener.
+            Inventaris, Pelacakan Tiket, dan Pemendek Tautan.
           </div>
         </div>
 

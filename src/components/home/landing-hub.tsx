@@ -193,7 +193,7 @@ export function LandingHub({ hostLabel = "portal-ebio-v2.vercel.app" }: { hostLa
                   </span>
                   <div>
                     <p className="text-gold-400 font-mono text-[11px] font-semibold tracking-wider uppercase">
-                      URL Shortener
+                      Pemendek Tautan
                     </p>
                     <h2 className="font-heading text-xl font-bold text-white">Pendekkan Tautan</h2>
                   </div>

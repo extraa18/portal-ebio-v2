@@ -736,7 +736,7 @@ export function ShortenerManager({ initialLinks, origin }: ShortenerManagerProps
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="admin-create-slug">Custom Alias (Opsional)</Label>
+            <Label htmlFor="admin-create-slug">Alias Kustom (Opsional)</Label>
             <Input
               id="admin-create-slug"
               value={createSlug}

@@ -7,7 +7,7 @@ import { ShortenerWorkbench } from "@/components/shortener/shortener-workbench";
 export const metadata: Metadata = {
   title: "Pendekkan Tautan",
   description:
-    "Pemendek tautan resmi Organisasi E-BIO PENS dengan custom alias, cek ketersediaan real-time, dan QR Code PNG/SVG siap cetak.",
+    "Pemendek tautan resmi Organisasi E-BIO PENS dengan alias kustom, cek ketersediaan langsung, dan QR Code PNG/SVG siap cetak.",
 };
 
 function getDisplayHost(): string {
@@ -37,7 +37,7 @@ export default function ShortenerPage() {
           <div className="max-w-2xl space-y-2">
             <p className="text-navy-700 inline-flex items-center gap-2 font-mono text-xs font-semibold tracking-wide uppercase">
               <span className="bg-gold-400 size-2 rounded-[2px]" aria-hidden="true" />
-              <span>E-BIO URL Shortener</span>
+              <span>Pemendek Tautan E-BIO</span>
             </p>
             <h1 className="font-heading text-navy-900 text-3xl font-extrabold tracking-tight sm:text-4xl">
               Pendekkan tautan kegiatan dalam hitungan detik.

@@ -74,7 +74,6 @@ export function SiteHeader() {
               width={28}
               height={28}
               className="size-7 object-contain"
-              priority
             />
           </span>
           <span className="flex min-w-0 flex-col">

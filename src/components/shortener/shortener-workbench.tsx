@@ -313,9 +313,9 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
                 </p>
               </div>
 
-              {/* Custom Alias + Real-time Checker */}
+              {/* Alias Kustom + Cek Ketersediaan */}
               <div className="space-y-1.5">
-                <Label htmlFor="shortener-custom-slug">Custom Alias (Opsional)</Label>
+                <Label htmlFor="shortener-custom-slug">Alias Kustom (Opsional)</Label>
                 <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-0">
                   <span
                     aria-hidden="true"
@@ -488,6 +488,11 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
                       <p className="text-navy-200 font-mono text-[11px] uppercase">
                         Tautan Pendek E-BIO
                       </p>
+                      {activeResult.title ? (
+                        <p className="font-heading text-sm font-bold break-words text-white">
+                          {activeResult.title}
+                        </p>
+                      ) : null}
                       <a
                         href={activeResult.shortUrl}
                         target="_blank"
@@ -523,6 +528,12 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
 
                   {/* Destination & Expiry Summary */}
                   <div className="border-border bg-surface-subtle/60 space-y-1 rounded-xl border px-3.5 py-2.5 text-xs">
+                    {activeResult.title ? (
+                      <p className="text-foreground">
+                        <span className="font-semibold">Label Kegiatan: </span>
+                        <span className="break-words">{activeResult.title}</span>
+                      </p>
+                    ) : null}
                     <p className="text-foreground-muted">
                       <span className="text-foreground font-semibold">Tujuan: </span>
                       <span className="break-all">{activeResult.targetUrl}</span>
@@ -622,15 +633,20 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
             {recentLinks.map((item) => (
               <div
                 key={item.slug}
-                className="border-border bg-surface flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow-[var(--shadow-card)]"
+                className="border-border bg-surface flex min-w-0 flex-col justify-between gap-3 rounded-2xl border p-4 shadow-[var(--shadow-card)]"
               >
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
+                  {item.title ? (
+                    <p className="font-heading text-navy-900 truncate text-sm font-bold">
+                      {item.title}
+                    </p>
+                  ) : null}
+                  <div className="flex min-w-0 items-center justify-between gap-2">
                     <a
                       href={item.shortUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-navy-900 hover:text-navy-700 truncate font-mono text-sm font-semibold underline-offset-4 hover:underline"
+                      className="text-navy-900 hover:text-navy-700 min-w-0 flex-1 truncate font-mono text-sm font-semibold underline-offset-4 hover:underline"
                     >
                       {item.shortUrl.replace(/^https?:\/\//, "")}
                     </a>

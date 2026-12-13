@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Portal E-BIO PENS",
     short_name: "Portal E-BIO",
     description:
-      "Portal layanan operasional dan pemendek tautan resmi Organisasi E-BIO PENS — Surat, Desain MEDFO, Inventaris, dan URL Shortener.",
+      "Portal layanan operasional dan pemendek tautan resmi Organisasi E-BIO PENS — Surat, Desain MEDFO, Inventaris, dan Pemendek Tautan.",
     start_url: "/",
     display: "standalone",
     background_color: "#F8F7F4",

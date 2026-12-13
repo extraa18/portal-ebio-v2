@@ -71,7 +71,7 @@ describe("F-19 — Ticket Update isPublic Isolation & Non-Dropping Orthogonal Ev
           const ticket = await seedSuratTicket(code, tr.from, null);
           const noteSentinel = `NOTE_SENTINEL_${tr.label}_a${assignToSelf ? 1 : 0}_p${String(isPublicNote)}`;
 
-          const res = await invokeRouteHandler<{ ok: boolean }>(
+          const res = await invokeRouteHandler<{ ok: boolean }, { id: string }>(
             patchAdminTicket,
             createNextRequest(`/api/admin/tickets/${ticket.id}`, {
               method: "PATCH",
@@ -140,12 +140,15 @@ describe("F-19 — Ticket Update isPublic Isolation & Non-Dropping Orthogonal Ev
     const ticket = await seedSuratTicket("SRT-1999", "baru", null);
     const secretInternalNote = "RAHASIA_INTERNAL_TIDAK_BOLEH_BOCOR";
 
-    const res = await invokeRouteHandler<{
-      ok: boolean;
-      detail: {
-        events: Array<{ type: string; isPublic: boolean; note: string | null }>;
-      };
-    }>(
+    const res = await invokeRouteHandler<
+      {
+        ok: boolean;
+        detail: {
+          events: Array<{ type: string; isPublic: boolean; note: string | null }>;
+        };
+      },
+      { id: string }
+    >(
       patchAdminTicket,
       createNextRequest(`/api/admin/tickets/${ticket.id}`, {
         method: "PATCH",

@@ -59,20 +59,29 @@ export default async function ShortlinkRedirectPage({ params }: ShortlinkRedirec
   }
 
   if (decision.status === "redirect") {
-    // Capture request metadata BEFORE calling after() (Next.js Server Component rule)
+    // Capture request metadata BEFORE calling after() (Next.js Server Component rule).
+    // Never let a missing IP_HASH_SALT break public 307 shortlink redirects (F-22).
     const reqHeaders = await headers();
-    const ipHash = hashIp(extractClientIp(reqHeaders));
+    let ipHash: string | null = null;
+    try {
+      ipHash = hashIp(extractClientIp(reqHeaders));
+    } catch {
+      console.error("[/[slug]] Click logging skipped: IP_HASH_SALT is not configured properly.");
+    }
     const device = detectDevice(reqHeaders.get("user-agent"));
     const referrer = normalizeReferrer(reqHeaders.get("referer"));
     const linkId = decision.link.id;
 
-    after(async () => {
-      try {
-        await recordLinkClick({ linkId, device, referrer, ipHash });
-      } catch (err) {
-        console.error("Async click logging failed for link", linkId, err);
-      }
-    });
+    if (ipHash) {
+      const safeIpHash = ipHash;
+      after(async () => {
+        try {
+          await recordLinkClick({ linkId, device, referrer, ipHash: safeIpHash });
+        } catch (err) {
+          console.error("Async click logging failed for link", linkId, err);
+        }
+      });
+    }
 
     // Next.js redirect() issues HTTP 307 Temporary Redirect with no-store caching
     redirect(decision.targetUrl);

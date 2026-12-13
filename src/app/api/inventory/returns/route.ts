@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit, getRateLimitStatus } from "@/lib/rate-limit";
+import { isServerConfigError } from "@/lib/secrets";
 import { sanitizeUserText } from "@/lib/text-sanitize";
 import {
   completeInventoryReturn,
@@ -214,6 +215,12 @@ export async function POST(request: NextRequest) {
       message: `Pengembalian untuk tiket ${outcome.ticketCode} berhasil dicatat.`,
     });
   } catch (err) {
+    if (isServerConfigError(err)) {
+      return NextResponse.json(
+        { ok: false, code: err.code, message: err.message },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     console.error("[POST /api/inventory/returns] Unexpected error:", err);
     return NextResponse.json(
       {

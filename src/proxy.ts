@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { safeDecodeURIComponent } from "@/lib/date-utils";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { checkRateLimit, getRateLimitStatuses } from "@/lib/rate-limit";
+import { isServerConfigError } from "@/lib/secrets";
 import { doesPublicTrackingTicketExist } from "@/modules/tickets/service";
 
 const TRACK_NOT_FOUND_LIMIT = 30; // Campus Wi-Fi / CGNAT friendly anti-enumeration cap (DEC-023 / DEC-024)
@@ -45,7 +46,20 @@ async function handlePublicTrackProxy(request: NextRequest): Promise<NextRespons
   }
 
   const rawIp = extractClientIp(request.headers);
-  const ipHash = hashIp(rawIp);
+  let ipHash: string;
+  try {
+    ipHash = hashIp(rawIp);
+  } catch (err) {
+    const message = isServerConfigError(err)
+      ? err.message
+      : "Layanan pelacakan sementara tidak tersedia karena konfigurasi keamanan server belum lengkap.";
+    return applyTrackPrivacyHeaders(
+      new NextResponse(message, {
+        status: 503,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      }),
+    );
+  }
 
   const [notFoundStatus, okStatus] = await getRateLimitStatuses([
     {

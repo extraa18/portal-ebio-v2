@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
+import { isServerConfigError } from "@/lib/secrets";
 import { createShortlink } from "@/modules/shortener/service";
 import { createShortlinkPayloadSchema } from "@/modules/shortener/validation";
 
@@ -122,6 +123,12 @@ export async function POST(request: NextRequest) {
       },
     );
   } catch (error) {
+    if (isServerConfigError(error)) {
+      return NextResponse.json(
+        { ok: false, code: error.code, message: error.message },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     console.error("Failed to create shortlink:", error);
     return NextResponse.json(
       {

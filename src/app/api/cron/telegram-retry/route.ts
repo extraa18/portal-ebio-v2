@@ -1,21 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logSafeError } from "@/lib/safe-log";
-import { getValidatedCronSecret } from "@/lib/secrets";
+import { authorizeCronRequest } from "@/lib/secrets";
 import { processTelegramRetryQueue } from "@/modules/telegram/queue";
-import { verifySecretToken } from "@/modules/telegram/webhook";
-
-function isAuthorizedCron(request: NextRequest): boolean {
-  const secret = getValidatedCronSecret();
-  if (!secret) return false;
-  const authHeader = request.headers.get("authorization");
-  if (!authHeader?.startsWith("Bearer ")) return false;
-  const token = authHeader.slice("Bearer ".length).trim();
-  return verifySecretToken(token, secret);
-}
 
 async function handleRetry(request: NextRequest) {
-  if (!isAuthorizedCron(request)) {
-    return NextResponse.json({ ok: false, message: "Unauthorized." }, { status: 401 });
+  const auth = authorizeCronRequest(request);
+  if (!auth.ok) {
+    return NextResponse.json(
+      { ok: false, code: auth.code, message: auth.message },
+      { status: auth.status, headers: { "Cache-Control": "no-store" } },
+    );
   }
 
   try {

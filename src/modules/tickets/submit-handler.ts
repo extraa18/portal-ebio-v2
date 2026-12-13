@@ -3,6 +3,7 @@ import { extractClientIp, hashIp } from "@/lib/ip";
 import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import { logSafeError } from "@/lib/safe-log";
+import { isServerConfigError } from "@/lib/secrets";
 import type { ServiceFormConfig } from "@/modules/forms/types";
 import { validateFormSubmission } from "@/modules/forms/validators";
 import { processTelegramOpportunisticAfterSubmit } from "@/modules/telegram/queue";
@@ -126,6 +127,12 @@ export async function handleServiceTicketPost(
       { status: 201 },
     );
   } catch (error) {
+    if (isServerConfigError(error)) {
+      return NextResponse.json(
+        { ok: false, code: error.code, message: error.message },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     logSafeError(`[POST /api/tickets/${config.slug}] Failed to create ticket:`, error);
     return NextResponse.json(
       {

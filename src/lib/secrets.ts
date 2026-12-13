@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+
 const PLACEHOLDER_PREFIXES = [
   "replace-with",
   "replace_with",
@@ -73,15 +75,68 @@ export function getValidatedCronSecret(): string | null {
   return secret;
 }
 
+export class ServerConfigError extends Error {
+  readonly code = "SERVER_CONFIG_ERROR";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "ServerConfigError";
+  }
+}
+
+export function isServerConfigError(err: unknown): err is ServerConfigError {
+  return (
+    err instanceof ServerConfigError || (err instanceof Error && err.name === "ServerConfigError")
+  );
+}
+
 /**
- * Returns a validated `IP_HASH_SALT`. Throws immediately if missing, short, or placeholder —
- * strictly NO static fallback salt (F-22 / F-43).
+ * Constant-time authorization helper for `/api/cron/*` endpoints (F-22):
+ * - Returns HTTP `503` (`CRON_SECRET_NOT_CONFIGURED`) when `CRON_SECRET` is missing, short, or placeholder.
+ * - Returns HTTP `401` (`UNAUTHORIZED`) when `CRON_SECRET` is configured but Bearer header is missing/wrong.
+ */
+export function authorizeCronRequest(
+  request: Request,
+): { ok: true } | { ok: false; status: 401 | 503; code: string; message: string } {
+  const secret = getValidatedCronSecret();
+  if (!secret) {
+    return {
+      ok: false,
+      status: 503,
+      code: "CRON_SECRET_NOT_CONFIGURED",
+      message:
+        "Cron dinonaktifkan karena CRON_SECRET belum diisi atau masih menggunakan nilai contoh.",
+    };
+  }
+
+  const authHeader = request.headers.get("authorization");
+  if (!authHeader?.startsWith("Bearer ")) {
+    return { ok: false, status: 401, code: "UNAUTHORIZED", message: "Unauthorized." };
+  }
+
+  const provided = authHeader.slice("Bearer ".length).trim();
+  if (!provided) {
+    return { ok: false, status: 401, code: "UNAUTHORIZED", message: "Unauthorized." };
+  }
+
+  const a = crypto.createHash("sha256").update(provided).digest();
+  const b = crypto.createHash("sha256").update(secret).digest();
+  if (!crypto.timingSafeEqual(a, b)) {
+    return { ok: false, status: 401, code: "UNAUTHORIZED", message: "Unauthorized." };
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Returns a validated `IP_HASH_SALT`. Throws `ServerConfigError` immediately if missing,
+ * short, or placeholder — strictly NO static fallback salt (F-22 / F-43).
  */
 export function getValidatedIpHashSalt(): string {
   const salt = process.env.IP_HASH_SALT?.trim() ?? "";
   if (isWeakOrPlaceholderSecret(salt)) {
-    throw new Error(
-      "IP_HASH_SALT belum dikonfigurasi dengan benar: wajib diisi minimal 16 karakter acak dan bukan nilai placeholder.",
+    throw new ServerConfigError(
+      "Layanan sementara tidak tersedia karena konfigurasi keamanan server (IP_HASH_SALT) belum diisi atau masih menggunakan nilai contoh. Hubungi admin portal.",
     );
   }
   return salt;

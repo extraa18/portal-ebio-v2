@@ -15,15 +15,39 @@ export type AdminAuthResult =
   | { status: "forbidden"; email: string | null; user: User }
   | { status: "authorized"; admin: AdminRow; user: User };
 
+const SAFE_REDIRECT_DUMMY_BASE = "https://portal.invalid";
+const ASCII_CONTROL_OR_DEL_RE = /[\u0000-\u001f\u007f]/;
+const ENCODED_CONTROL_RE = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i;
+
 /**
  * Prevents open-redirect attacks on OAuth callback `next` query parameters.
+ * Rejects ASCII control characters / DEL, backslashes, protocol-relative URLs,
+ * cross-origin URLs, and any path outside `/admin`.
  */
 export function getSafeRedirectPath(rawNext: string | null | undefined, fallback = "/admin") {
   if (!rawNext) return fallback;
-  if (!rawNext.startsWith("/") || rawNext.startsWith("//") || rawNext.startsWith("/\\")) {
+  if (
+    ASCII_CONTROL_OR_DEL_RE.test(rawNext) ||
+    ENCODED_CONTROL_RE.test(rawNext) ||
+    rawNext.includes("\\") ||
+    !rawNext.startsWith("/") ||
+    rawNext.startsWith("//")
+  ) {
     return fallback;
   }
-  return rawNext;
+
+  try {
+    const resolved = new URL(rawNext, SAFE_REDIRECT_DUMMY_BASE);
+    if (resolved.origin !== SAFE_REDIRECT_DUMMY_BASE) {
+      return fallback;
+    }
+    if (resolved.pathname !== "/admin" && !resolved.pathname.startsWith("/admin/")) {
+      return fallback;
+    }
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return fallback;
+  }
 }
 
 async function fetchActiveAdminRowByEmail(normalizedEmail: string): Promise<AdminRow | null> {

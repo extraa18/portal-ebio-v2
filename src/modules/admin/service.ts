@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
+import { getPgErrorCode } from "@/db/errors";
 import { SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
 import { admins, links, loans, ticketEvents, tickets, type AdminRow } from "@/db/schema";
 import { invalidateAdminWhitelistCache } from "@/lib/auth/admin";
@@ -902,15 +903,28 @@ export async function createAdminAccount(params: {
     };
   }
 
-  const [inserted] = await db
-    .insert(admins)
-    .values({
-      email: normalizedEmail,
-      name: params.name.trim(),
-      role: params.role,
-      active: true,
-    })
-    .returning();
+  let inserted: typeof admins.$inferSelect | undefined;
+  try {
+    const [row] = await db
+      .insert(admins)
+      .values({
+        email: normalizedEmail,
+        name: params.name.trim(),
+        role: params.role,
+        active: true,
+      })
+      .returning();
+    inserted = row;
+  } catch (error: unknown) {
+    if (getPgErrorCode(error) === "23505") {
+      return {
+        ok: false,
+        status: 409,
+        message: "Email tersebut sudah terdaftar di daftar pengurus.",
+      };
+    }
+    throw error;
+  }
 
   if (!inserted) {
     return { ok: false, status: 500, message: "Gagal menambahkan pengurus baru." };

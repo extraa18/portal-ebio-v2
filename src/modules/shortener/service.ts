@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, ilike, isNull, lte, or, sql } from "drizzle-orm";
 import { revalidateTag, unstable_cache } from "next/cache";
 import { getDb } from "@/db";
+import { getPgErrorCode } from "@/db/errors";
 import { linkClicks, linkDailyStats, links, type LinkRow } from "@/db/schema";
 import { type ClickDevice } from "@/lib/ip";
 import { getAllowedPunycodeDomains, getBlockedDomains, getReservedSlugs } from "@/lib/settings";
@@ -156,11 +157,7 @@ export async function createShortlink(
       invalidateShortlinkCache(created.slug);
       return { ok: true, link: created };
     } catch (error: unknown) {
-      const pgCode =
-        typeof error === "object" && error !== null && "code" in error
-          ? String((error as { code?: unknown }).code)
-          : "";
-      if (pgCode === "23505") {
+      if (getPgErrorCode(error) === "23505") {
         return {
           ok: false,
           status: 409,
@@ -197,11 +194,7 @@ export async function createShortlink(
         return { ok: true, link: created };
       }
     } catch (error: unknown) {
-      const pgCode =
-        typeof error === "object" && error !== null && "code" in error
-          ? String((error as { code?: unknown }).code)
-          : "";
-      if (pgCode === "23505") continue;
+      if (getPgErrorCode(error) === "23505") continue;
       throw error;
     }
   }

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
+import { getPgErrorCode } from "@/db/errors";
 import {
   inventoryItems,
   loanItems,
@@ -305,7 +306,19 @@ export async function deleteInventoryItem(
     };
   }
 
-  await db.delete(inventoryItems).where(eq(inventoryItems.id, itemId));
+  try {
+    await db.delete(inventoryItems).where(eq(inventoryItems.id, itemId));
+  } catch (error: unknown) {
+    if (getPgErrorCode(error) === "23503") {
+      return {
+        ok: false,
+        status: 409,
+        message:
+          "Barang ini sudah tercatat dalam riwayat peminjaman sehingga tidak bisa dihapus permanen. Ubah statusnya menjadi Nonaktif agar tidak muncul di katalog publik.",
+      };
+    }
+    throw error;
+  }
   if (existing.photoPath) {
     await deleteCatalogPhoto(existing.photoPath);
   }

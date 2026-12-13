@@ -1,11 +1,18 @@
 import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { linkClicks, linkDailyStats, loans, rateLimits, tickets } from "@/db/schema";
+import {
+  inventoryItems,
+  linkClicks,
+  linkDailyStats,
+  loans,
+  rateLimits,
+  tickets,
+} from "@/db/schema";
 import { getSettingValue } from "@/lib/settings";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import { getPiiFieldNames } from "@/modules/forms/validators";
-import { PROOFS_BUCKET } from "@/modules/inventory/storage";
+import { CATALOG_BUCKET, PROOFS_BUCKET } from "@/modules/inventory/storage";
 import { TERMINAL_TICKET_STATUSES } from "@/modules/tickets/status";
 import type { ServiceType } from "@/types";
 
@@ -105,9 +112,124 @@ export interface RetentionRunSummary {
   policy: RetentionPolicy;
   anonymizedTickets: number;
   deletedReturnPhotos: number;
+  reconciledOrphanPhotos: number;
+  orphanStorageObjects: string[];
   rolledUpClicks: number;
   purgedTickets: number;
   purgedRateLimits: number;
+}
+
+export interface StorageReconciliationResult {
+  reconciledOrphanPhotos: number;
+  orphanStorageObjects: string[];
+}
+
+function normalizeListedPath(prefix: string, name: string): string {
+  const cleanPrefix = prefix.replace(/^\/+|\/+$/g, "");
+  const cleanName = name.replace(/^\/+/, "");
+  if (!cleanPrefix) return cleanName;
+  return cleanName.startsWith(`${cleanPrefix}/`) ? cleanName : `${cleanPrefix}/${cleanName}`;
+}
+
+/**
+ * Reconciles Supabase Storage buckets (`inventory-proofs` & `inventory-catalog`) against DB rows
+ * (`loans.return_photo_path` & `inventory_items.photo_path`).
+ * Reports orphan objects in `dryRun: true` without deleting, and deletes them in `dryRun: false` (F-12).
+ */
+export async function reconcileOrphanStorageObjects(options?: {
+  dryRun?: boolean;
+}): Promise<StorageReconciliationResult> {
+  const dryRun = Boolean(options?.dryRun);
+  const db = getDb();
+  const orphanStorageObjects: string[] = [];
+
+  try {
+    const supabase = createSupabaseAdminClient();
+
+    // 1. Check `inventory-proofs` (`proofs/` prefix) against `public.loans.return_photo_path`
+    const [{ data: listedProofs, error: proofListErr }, loanPathRows] = await Promise.all([
+      supabase.storage.from(PROOFS_BUCKET).list("proofs", { limit: 500 }),
+      db
+        .select({ path: loans.returnPhotoPath })
+        .from(loans)
+        .where(isNotNull(loans.returnPhotoPath)),
+    ]);
+
+    const referencedProofs = new Set(
+      loanPathRows.map((r) => r.path).filter((p): p is string => Boolean(p)),
+    );
+    const orphanProofPaths: string[] = [];
+    if (!proofListErr && Array.isArray(listedProofs)) {
+      for (const entry of listedProofs) {
+        if (!entry?.name || entry.name === ".emptyFolderPlaceholder") continue;
+        const fullPath = normalizeListedPath("proofs", entry.name);
+        if (!referencedProofs.has(fullPath)) {
+          orphanProofPaths.push(fullPath);
+          orphanStorageObjects.push(`${PROOFS_BUCKET}/${fullPath}`);
+        }
+      }
+    }
+
+    // 2. Check `inventory-catalog` (`items/` prefix) against `public.inventory_items.photo_path`
+    const [{ data: listedCatalog, error: catalogListErr }, itemPathRows] = await Promise.all([
+      supabase.storage.from(CATALOG_BUCKET).list("items", { limit: 500 }),
+      db
+        .select({ path: inventoryItems.photoPath })
+        .from(inventoryItems)
+        .where(isNotNull(inventoryItems.photoPath)),
+    ]);
+
+    const referencedCatalog = new Set(
+      itemPathRows.map((r) => r.path).filter((p): p is string => Boolean(p)),
+    );
+    const orphanCatalogPaths: string[] = [];
+    if (!catalogListErr && Array.isArray(listedCatalog)) {
+      for (const entry of listedCatalog) {
+        if (!entry?.name || entry.name === ".emptyFolderPlaceholder") continue;
+        const fullPath = normalizeListedPath("items", entry.name);
+        if (!referencedCatalog.has(fullPath)) {
+          orphanCatalogPaths.push(fullPath);
+          orphanStorageObjects.push(`${CATALOG_BUCKET}/${fullPath}`);
+        }
+      }
+    }
+
+    if (dryRun) {
+      return {
+        reconciledOrphanPhotos: orphanStorageObjects.length,
+        orphanStorageObjects,
+      };
+    }
+
+    let deletedCount = 0;
+    if (orphanProofPaths.length > 0) {
+      const { error } = await supabase.storage.from(PROOFS_BUCKET).remove(orphanProofPaths);
+      if (!error) {
+        deletedCount += orphanProofPaths.length;
+      } else {
+        console.error("[retention/reconcile] Failed removing orphan proofs:", error.message);
+      }
+    }
+    if (orphanCatalogPaths.length > 0) {
+      const { error } = await supabase.storage.from(CATALOG_BUCKET).remove(orphanCatalogPaths);
+      if (!error) {
+        deletedCount += orphanCatalogPaths.length;
+      } else {
+        console.error(
+          "[retention/reconcile] Failed removing orphan catalog photos:",
+          error.message,
+        );
+      }
+    }
+
+    return {
+      reconciledOrphanPhotos: deletedCount,
+      orphanStorageObjects,
+    };
+  } catch (err) {
+    console.error("[retention/reconcile] Storage reconciliation skipped:", err);
+    return { reconciledOrphanPhotos: 0, orphanStorageObjects: [] };
+  }
 }
 
 export interface RetentionRunOptions {
@@ -296,7 +418,8 @@ export async function runDataRetentionCleanup(
   }
 
   // 4. Purge expired terminal tickets (> ticketRetentionDays anchored on `completed_at`,
-  //    excluding `retain_permanently = true` and any ticket with `borrowed`/`pending_approval` loans; D6 / F-06)
+  //    excluding `retain_permanently = true` and any ticket with `borrowed`/`pending_approval` loans; D6 / F-06).
+  //    F-12: ALWAYS delete any remaining `loans.return_photo_path` from Storage BEFORE deleting tickets!
   const purgeTicketWhere = and(
     inArray(tickets.status, [...TERMINAL_TICKET_STATUSES]),
     eq(tickets.retainPermanently, false),
@@ -309,22 +432,71 @@ export async function runDataRetentionCleanup(
         and l.status in ('borrowed', 'pending_approval')
     )`,
   );
+
+  const ticketsToPurge = await db.select({ id: tickets.id }).from(tickets).where(purgeTicketWhere);
+
   let purgedTickets = 0;
-  if (dryRun) {
-    const [countRow] = await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(tickets)
-      .where(purgeTicketWhere);
-    purgedTickets = Number(countRow?.total ?? 0);
-  } else {
-    const purgedTicketRows = await db
-      .delete(tickets)
-      .where(purgeTicketWhere)
-      .returning({ id: tickets.id });
-    purgedTickets = purgedTicketRows.length;
+  if (ticketsToPurge.length > 0) {
+    const candidateTicketIds = ticketsToPurge.map((t) => t.id);
+    const prePurgeLoans = await db
+      .select({
+        ticketId: loans.ticketId,
+        returnPhotoPath: loans.returnPhotoPath,
+      })
+      .from(loans)
+      .where(
+        and(
+          inArray(loans.ticketId, candidateTicketIds),
+          isNotNull(loans.returnPhotoPath),
+          isNull(loans.returnPhotoDeletedAt),
+        ),
+      );
+
+    const step2PhotoPaths = new Set(
+      loansWithOldPhotos.map((r) => r.returnPhotoPath).filter((p): p is string => Boolean(p)),
+    );
+    const prePurgePhotoPaths = prePurgeLoans
+      .map((r) => r.returnPhotoPath)
+      .filter((p): p is string => Boolean(p));
+
+    if (dryRun) {
+      const additionalPrePurgePhotos = prePurgePhotoPaths.filter((p) => !step2PhotoPaths.has(p));
+      deletedReturnPhotos += additionalPrePurgePhotos.length;
+      purgedTickets = candidateTicketIds.length;
+    } else {
+      let storageCleanOk = true;
+      if (prePurgePhotoPaths.length > 0) {
+        const supabase = createSupabaseAdminClient();
+        const { error } = await supabase.storage.from(PROOFS_BUCKET).remove(prePurgePhotoPaths);
+        if (error) {
+          storageCleanOk = false;
+          console.error(
+            "[retention] Aborting ticket purge for rows with unremoved proof photos:",
+            error.message,
+          );
+        } else {
+          deletedReturnPhotos += prePurgePhotoPaths.length;
+        }
+      }
+
+      const photoBlockedTicketIds = new Set(
+        storageCleanOk ? [] : prePurgeLoans.map((r) => r.ticketId),
+      );
+      const safeDeleteIds = candidateTicketIds.filter((id) => !photoBlockedTicketIds.has(id));
+      if (safeDeleteIds.length > 0) {
+        const purgedTicketRows = await db
+          .delete(tickets)
+          .where(inArray(tickets.id, safeDeleteIds))
+          .returning({ id: tickets.id });
+        purgedTickets = purgedTicketRows.length;
+      }
+    }
   }
 
-  // 5. Purge expired rate limit buckets
+  // 5. Reconcile orphan Storage objects with no matching DB row (report-only in dryRun, delete on execute; F-12)
+  const reconciliation = await reconcileOrphanStorageObjects({ dryRun });
+
+  // 6. Purge expired rate limit buckets
   let purgedRateLimits = 0;
   if (dryRun) {
     const [rateRow] = await db
@@ -345,6 +517,8 @@ export async function runDataRetentionCleanup(
     policy,
     anonymizedTickets,
     deletedReturnPhotos,
+    reconciledOrphanPhotos: reconciliation.reconciledOrphanPhotos,
+    orphanStorageObjects: reconciliation.orphanStorageObjects,
     rolledUpClicks,
     purgedTickets,
     purgedRateLimits,

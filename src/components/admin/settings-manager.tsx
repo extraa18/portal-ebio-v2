@@ -1089,6 +1089,10 @@ export function SettingsManager({
                         <strong>{retentionPreview.deletedReturnPhotos}</strong> file
                       </li>
                       <li>
+                        Objek Storage yatim akan dibersihkan:{" "}
+                        <strong>{retentionPreview.reconciledOrphanPhotos}</strong> file
+                      </li>
+                      <li>
                         Klik mentah akan diringkas:{" "}
                         <strong>{retentionPreview.rolledUpClicks}</strong> klik
                       </li>

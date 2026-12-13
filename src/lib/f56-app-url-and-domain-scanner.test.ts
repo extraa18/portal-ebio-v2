@@ -21,11 +21,20 @@ function walkSourceFiles(dir: string): string[] {
 }
 
 describe("F-56 — Centralized NEXT_PUBLIC_APP_URL helper, zero hardcoded domains, and design-source isolation", () => {
-  it("throws in production when NEXT_PUBLIC_APP_URL is missing or invalid, and falls back to localhost only in dev/test", () => {
+  it("handles all 3 environments: strict production, Vercel preview fallback to https://VERCEL_URL, and dev/test localhost", () => {
+    // 1. Production: MUST fail if NEXT_PUBLIC_APP_URL is missing/invalid (even when VERCEL_URL is present)
     expect(() => getAppUrl({ NODE_ENV: "production", NEXT_PUBLIC_APP_URL: "" })).toThrow(
       /NEXT_PUBLIC_APP_URL/,
     );
     expect(() => getAppUrl({ NODE_ENV: "production" })).toThrow(/NEXT_PUBLIC_APP_URL/);
+    expect(() =>
+      getAppUrl({
+        NODE_ENV: "production",
+        VERCEL_ENV: "production",
+        VERCEL_URL: "portal-ebio-prod-abc.vercel.app",
+        NEXT_PUBLIC_APP_URL: "",
+      }),
+    ).toThrow(/NEXT_PUBLIC_APP_URL/);
     expect(() =>
       getAppUrl({ NODE_ENV: "production", NEXT_PUBLIC_APP_URL: "not-a-valid-url" }),
     ).toThrow(/NEXT_PUBLIC_APP_URL/);
@@ -33,15 +42,50 @@ describe("F-56 — Centralized NEXT_PUBLIC_APP_URL helper, zero hardcoded domain
       getAppUrl({ NODE_ENV: "production", NEXT_PUBLIC_APP_URL: "javascript:alert(1)" }),
     ).toThrow(/NEXT_PUBLIC_APP_URL/);
 
-    // Production with valid URL succeeds
+    // Production with valid NEXT_PUBLIC_APP_URL succeeds
     expect(
-      getAppOrigin({ NODE_ENV: "production", NEXT_PUBLIC_APP_URL: "https://portal.contoh.org/" }),
+      getAppOrigin({
+        NODE_ENV: "production",
+        VERCEL_ENV: "production",
+        NEXT_PUBLIC_APP_URL: "https://portal.contoh.org/",
+      }),
     ).toBe("https://portal.contoh.org");
     expect(
       getAppHost({ NODE_ENV: "production", NEXT_PUBLIC_APP_URL: "https://portal.contoh.org/foo" }),
     ).toBe("portal.contoh.org");
 
-    // Development & test fallback to http://localhost:3000
+    // 2. Vercel Preview (`VERCEL_ENV=preview`, where Vercel sets NODE_ENV=production):
+    //    Falls back cleanly to `https://${VERCEL_URL}` when NEXT_PUBLIC_APP_URL is unset
+    expect(
+      getAppOrigin({
+        NODE_ENV: "production",
+        VERCEL_ENV: "preview",
+        VERCEL_URL: "portal-ebio-v2-git-fix-audit-fase2-team.vercel.app",
+        NEXT_PUBLIC_APP_URL: "",
+      }),
+    ).toBe("https://portal-ebio-v2-git-fix-audit-fase2-team.vercel.app");
+    expect(
+      getAppHost({
+        NODE_ENV: "production",
+        VERCEL_ENV: "preview",
+        VERCEL_URL: "portal-ebio-v2-git-fix-audit-fase2-team.vercel.app",
+      }),
+    ).toBe("portal-ebio-v2-git-fix-audit-fase2-team.vercel.app");
+    // Explicit NEXT_PUBLIC_APP_URL in Preview still takes precedence over VERCEL_URL
+    expect(
+      getAppOrigin({
+        NODE_ENV: "production",
+        VERCEL_ENV: "preview",
+        VERCEL_URL: "ephemeral.vercel.app",
+        NEXT_PUBLIC_APP_URL: "https://staging.contoh.org/",
+      }),
+    ).toBe("https://staging.contoh.org");
+    // Preview without BOTH NEXT_PUBLIC_APP_URL and VERCEL_URL still fails clearly
+    expect(() =>
+      getAppUrl({ NODE_ENV: "production", VERCEL_ENV: "preview", NEXT_PUBLIC_APP_URL: "" }),
+    ).toThrow(/VERCEL_URL|NEXT_PUBLIC_APP_URL/);
+
+    // 3. Development & test: fallback to http://localhost:3000
     expect(getAppOrigin({ NODE_ENV: "development", NEXT_PUBLIC_APP_URL: "" })).toBe(
       "http://localhost:3000",
     );

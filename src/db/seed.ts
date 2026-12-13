@@ -1,8 +1,7 @@
 import { config } from "dotenv";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { DEFAULT_SETTINGS, DEFAULT_TICKET_COUNTERS } from "./defaults";
-import { admins, settings, ticketCounters } from "./schema";
+import { seedDatabase } from "./seed-runner";
 
 // Load .env.local first, fallback to .env
 config({ path: ".env.local" });
@@ -18,45 +17,24 @@ async function runSeed() {
   const db = drizzle(client);
 
   try {
-    console.log("Seeding ticket_counters...");
-    await db
-      .insert(ticketCounters)
-      .values([...DEFAULT_TICKET_COUNTERS])
-      .onConflictDoNothing();
+    console.log(
+      "Seeding ticket_counters, default settings (idempotent — existing admin values preserved), and initial admin...",
+    );
+    const result = await seedDatabase(db, {
+      initialAdminEmail: process.env.SEED_INITIAL_ADMIN_EMAIL,
+      initialAdminName: process.env.SEED_INITIAL_ADMIN_NAME,
+    });
 
-    console.log("Seeding default settings (idempotent — existing admin values are preserved)...");
-    await db
-      .insert(settings)
-      .values(
-        DEFAULT_SETTINGS.map((entry) => ({
-          key: entry.key,
-          value: entry.value,
-          description: entry.description,
-        })),
-      )
-      .onConflictDoNothing();
-
-    const initialAdminEmail = process.env.SEED_INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
-    const initialAdminName = process.env.SEED_INITIAL_ADMIN_NAME?.trim() || "Admin E-BIO";
-
-    if (initialAdminEmail && initialAdminEmail !== "ebio.pens@example.com") {
-      console.log(`Seeding initial super-admin (${initialAdminEmail})...`);
-      await db
-        .insert(admins)
-        .values({
-          email: initialAdminEmail,
-          name: initialAdminName,
-          role: "admin",
-          active: true,
-        })
-        .onConflictDoNothing();
-    } else {
+    if (result.seededInitialAdmin) {
       console.log(
-        "Skipping initial admin seed (set SEED_INITIAL_ADMIN_EMAIL in .env.local to seed one).",
+        `Initial super-admin ensured (${process.env.SEED_INITIAL_ADMIN_EMAIL?.trim().toLowerCase()}).`,
       );
     }
+    if (result.warning) {
+      console.warn(`\n⚠️  ${result.warning}\n`);
+    }
 
-    console.log("Seed completed successfully.");
+    console.log(`Seed completed successfully (active super-admins: ${result.activeAdminCount}).`);
   } finally {
     await client.end();
   }

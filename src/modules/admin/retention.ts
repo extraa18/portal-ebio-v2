@@ -130,9 +130,20 @@ export interface RetentionRunSummary {
   purgedRateLimits: number;
 }
 
+export const ORPHAN_STORAGE_MIN_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours (F-12 safeguard a)
+export const MAX_ORPHAN_DELETE_PER_RUN = 100; // Batch cap per execution (F-12 safeguard c)
+
 export interface StorageReconciliationResult {
   reconciledOrphanPhotos: number;
   orphanStorageObjects: string[];
+}
+
+export interface StorageReconciliationOptions {
+  dryRun?: boolean;
+  /** Optional override for deterministic DB-failure testing (F-12 safeguard b). */
+  fetchProofReferences?: () => Promise<string[]>;
+  /** Optional override for deterministic DB-failure testing (F-12 safeguard b). */
+  fetchCatalogReferences?: () => Promise<string[]>;
 }
 
 function normalizeListedPath(prefix: string, name: string): string {
@@ -142,75 +153,142 @@ function normalizeListedPath(prefix: string, name: string): string {
   return cleanName.startsWith(`${cleanPrefix}/`) ? cleanName : `${cleanPrefix}/${cleanName}`;
 }
 
+function isStorageEntryOlderThanCutoff(
+  entry: { created_at?: string | null; updated_at?: string | null },
+  cutoffMs: number,
+): boolean {
+  const rawTimestamp = entry.created_at ?? entry.updated_at;
+  if (!rawTimestamp) return false;
+  const parsed = Date.parse(rawTimestamp);
+  if (Number.isNaN(parsed)) return false;
+  return parsed <= cutoffMs;
+}
+
 /**
  * Reconciles Supabase Storage buckets (`inventory-proofs` & `inventory-catalog`) against DB rows
- * (`loans.return_photo_path` & `inventory_items.photo_path`).
- * Reports orphan objects in `dryRun: true` without deleting, and deletes them in `dryRun: false` (F-12).
+ * (`loans.return_photo_path` & `inventory_items.photo_path`) with 3 mandatory safeguards (F-12):
+ * (a) Only objects strictly older than 24 hours are eligible (protects in-flight uploads).
+ * (b) Aborts per bucket if the DB reference query fails OR returns 0 references while the bucket
+ *     contains objects (circuit breaker against wiping Storage on empty/misconfigured DB).
+ * (c) Caps deletions at 100 objects per execution; remaining orphans are cleaned in subsequent runs.
  */
-export async function reconcileOrphanStorageObjects(options?: {
-  dryRun?: boolean;
-}): Promise<StorageReconciliationResult> {
+export async function reconcileOrphanStorageObjects(
+  options?: StorageReconciliationOptions,
+): Promise<StorageReconciliationResult> {
   const dryRun = Boolean(options?.dryRun);
   const db = getDb();
-  const orphanStorageObjects: string[] = [];
+  const ageCutoffMs = Date.now() - ORPHAN_STORAGE_MIN_AGE_MS;
+
+  const fetchProofs =
+    options?.fetchProofReferences ??
+    (async () => {
+      const rows = await db
+        .select({ path: loans.returnPhotoPath })
+        .from(loans)
+        .where(isNotNull(loans.returnPhotoPath));
+      return rows.map((r) => r.path).filter((p): p is string => Boolean(p));
+    });
+
+  const fetchCatalog =
+    options?.fetchCatalogReferences ??
+    (async () => {
+      const rows = await db
+        .select({ path: inventoryItems.photoPath })
+        .from(inventoryItems)
+        .where(isNotNull(inventoryItems.photoPath));
+      return rows.map((r) => r.path).filter((p): p is string => Boolean(p));
+    });
 
   try {
     const supabase = createSupabaseAdminClient();
+    const candidates: Array<{ bucket: string; path: string }> = [];
 
-    // 1. Check `inventory-proofs` (`proofs/` prefix) against `public.loans.return_photo_path`
-    const [{ data: listedProofs, error: proofListErr }, loanPathRows] = await Promise.all([
-      supabase.storage.from(PROOFS_BUCKET).list("proofs", { limit: 500 }),
-      db
-        .select({ path: loans.returnPhotoPath })
-        .from(loans)
-        .where(isNotNull(loans.returnPhotoPath)),
-    ]);
+    // 1. Reconcile `inventory-proofs` (`proofs/` prefix)
+    let proofRefs: Set<string> | null = null;
+    try {
+      proofRefs = new Set(await fetchProofs());
+    } catch (dbErr) {
+      console.error(
+        "[retention/reconcile] Aborting proofs reconciliation — DB query failed:",
+        dbErr,
+      );
+    }
 
-    const referencedProofs = new Set(
-      loanPathRows.map((r) => r.path).filter((p): p is string => Boolean(p)),
-    );
-    const orphanProofPaths: string[] = [];
-    if (!proofListErr && Array.isArray(listedProofs)) {
-      for (const entry of listedProofs) {
-        if (!entry?.name || entry.name === ".emptyFolderPlaceholder") continue;
-        const fullPath = normalizeListedPath("proofs", entry.name);
-        if (!referencedProofs.has(fullPath)) {
-          orphanProofPaths.push(fullPath);
-          orphanStorageObjects.push(`${PROOFS_BUCKET}/${fullPath}`);
+    if (proofRefs !== null) {
+      const { data: listedProofs, error: proofListErr } = await supabase.storage
+        .from(PROOFS_BUCKET)
+        .list("proofs", { limit: 500 });
+
+      const validEntries =
+        !proofListErr && Array.isArray(listedProofs)
+          ? listedProofs.filter((e) => Boolean(e?.name) && e.name !== ".emptyFolderPlaceholder")
+          : [];
+
+      // Safeguard (b): abort if bucket has objects while DB reference set is empty
+      if (validEntries.length > 0 && proofRefs.size === 0) {
+        console.warn(
+          "[retention/reconcile] Aborting proofs reconciliation: DB reference set is empty while bucket has objects.",
+        );
+      } else {
+        for (const entry of validEntries) {
+          const fullPath = normalizeListedPath("proofs", entry.name);
+          if (!proofRefs.has(fullPath) && isStorageEntryOlderThanCutoff(entry, ageCutoffMs)) {
+            candidates.push({ bucket: PROOFS_BUCKET, path: fullPath });
+          }
         }
       }
     }
 
-    // 2. Check `inventory-catalog` (`items/` prefix) against `public.inventory_items.photo_path`
-    const [{ data: listedCatalog, error: catalogListErr }, itemPathRows] = await Promise.all([
-      supabase.storage.from(CATALOG_BUCKET).list("items", { limit: 500 }),
-      db
-        .select({ path: inventoryItems.photoPath })
-        .from(inventoryItems)
-        .where(isNotNull(inventoryItems.photoPath)),
-    ]);
+    // 2. Reconcile `inventory-catalog` (`items/` prefix)
+    let catalogRefs: Set<string> | null = null;
+    try {
+      catalogRefs = new Set(await fetchCatalog());
+    } catch (dbErr) {
+      console.error(
+        "[retention/reconcile] Aborting catalog reconciliation — DB query failed:",
+        dbErr,
+      );
+    }
 
-    const referencedCatalog = new Set(
-      itemPathRows.map((r) => r.path).filter((p): p is string => Boolean(p)),
-    );
-    const orphanCatalogPaths: string[] = [];
-    if (!catalogListErr && Array.isArray(listedCatalog)) {
-      for (const entry of listedCatalog) {
-        if (!entry?.name || entry.name === ".emptyFolderPlaceholder") continue;
-        const fullPath = normalizeListedPath("items", entry.name);
-        if (!referencedCatalog.has(fullPath)) {
-          orphanCatalogPaths.push(fullPath);
-          orphanStorageObjects.push(`${CATALOG_BUCKET}/${fullPath}`);
+    if (catalogRefs !== null) {
+      const { data: listedCatalog, error: catalogListErr } = await supabase.storage
+        .from(CATALOG_BUCKET)
+        .list("items", { limit: 500 });
+
+      const validEntries =
+        !catalogListErr && Array.isArray(listedCatalog)
+          ? listedCatalog.filter((e) => Boolean(e?.name) && e.name !== ".emptyFolderPlaceholder")
+          : [];
+
+      // Safeguard (b): abort if bucket has objects while DB reference set is empty
+      if (validEntries.length > 0 && catalogRefs.size === 0) {
+        console.warn(
+          "[retention/reconcile] Aborting catalog reconciliation: DB reference set is empty while bucket has objects.",
+        );
+      } else {
+        for (const entry of validEntries) {
+          const fullPath = normalizeListedPath("items", entry.name);
+          if (!catalogRefs.has(fullPath) && isStorageEntryOlderThanCutoff(entry, ageCutoffMs)) {
+            candidates.push({ bucket: CATALOG_BUCKET, path: fullPath });
+          }
         }
       }
     }
 
-    if (dryRun) {
+    // Safeguard (c): deterministic sort & cap at MAX_ORPHAN_DELETE_PER_RUN (100) objects per run
+    candidates.sort((a, b) => `${a.bucket}/${a.path}`.localeCompare(`${b.bucket}/${b.path}`));
+    const batch = candidates.slice(0, MAX_ORPHAN_DELETE_PER_RUN);
+    const orphanStorageObjects = batch.map((c) => `${c.bucket}/${c.path}`);
+
+    if (dryRun || batch.length === 0) {
       return {
-        reconciledOrphanPhotos: orphanStorageObjects.length,
+        reconciledOrphanPhotos: batch.length,
         orphanStorageObjects,
       };
     }
+
+    const orphanProofPaths = batch.filter((c) => c.bucket === PROOFS_BUCKET).map((c) => c.path);
+    const orphanCatalogPaths = batch.filter((c) => c.bucket === CATALOG_BUCKET).map((c) => c.path);
 
     let deletedCount = 0;
     if (orphanProofPaths.length > 0) {

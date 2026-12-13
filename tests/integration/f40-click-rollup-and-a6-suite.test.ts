@@ -235,9 +235,18 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
       .returning();
 
     const photo4mo = "proofs/a6-4mo-proof.jpg";
+    const recentValidPhoto = "proofs/a6-recent-valid-proof.jpg";
     const orphanFile = "proofs/a6-orphan-leftover.jpg";
-    testFetchMocks.storage.putFile(PROOFS_BUCKET, photo4mo);
-    testFetchMocks.storage.putFile(PROOFS_BUCKET, orphanFile);
+    const hours48Ago = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    testFetchMocks.storage.putFile(PROOFS_BUCKET, photo4mo, undefined, undefined, hours48Ago);
+    testFetchMocks.storage.putFile(
+      PROOFS_BUCKET,
+      recentValidPhoto,
+      undefined,
+      undefined,
+      hours48Ago,
+    );
+    testFetchMocks.storage.putFile(PROOFS_BUCKET, orphanFile, undefined, undefined, hours48Ago);
 
     await db.insert(loans).values({
       ticketId: tLoan4mo!.id,
@@ -251,6 +260,34 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
       returnPhotoPath: photo4mo,
       note: "Catatan pribadi",
       returnConditionNote: "Kembali oleh Eka",
+    });
+
+    // Recent returned loan with referenced proof photo (satisfies F-12 safeguard b non-empty DB ref set)
+    const [tLoanRecent] = await db
+      .insert(tickets)
+      .values({
+        code: "INV-4006",
+        service: "inventaris",
+        status: "selesai",
+        title: "Pinjam Terbaru Valid",
+        requesterName: "Fani Terbaru",
+        requesterContact: "6281234564006",
+        payload: { purpose: "Pinjam Terbaru Valid" },
+        createdAt: sql`now() - interval '5 days'`,
+        completedAt: sql`now() - interval '3 days'`,
+      })
+      .returning();
+
+    await db.insert(loans).values({
+      ticketId: tLoanRecent!.id,
+      borrowerName: "Fani Terbaru",
+      borrowerContact: "6281234564006",
+      purpose: "Pinjam Terbaru Valid",
+      borrowDate: "2026-12-08",
+      dueDate: "2026-12-10",
+      status: "returned",
+      returnedAt: sql`now() - interval '3 days'`,
+      returnPhotoPath: recentValidPhoto,
     });
 
     await db.insert(telegramNotifications).values({

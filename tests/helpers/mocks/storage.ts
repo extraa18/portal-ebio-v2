@@ -10,7 +10,13 @@ export interface SupabaseStorageMockController {
   readonly uploadCalls: Array<{ bucket: string; path: string; size: number; contentType: string }>;
   readonly removeCalls: Array<{ bucket: string; paths: string[] }>;
   readonly signCalls: Array<{ bucket: string; path: string; expiresIn: number }>;
-  putFile: (bucket: string, objectPath: string, bytes?: Uint8Array, contentType?: string) => void;
+  putFile: (
+    bucket: string,
+    objectPath: string,
+    bytes?: Uint8Array,
+    contentType?: string,
+    createdAt?: string,
+  ) => void;
   hasFile: (bucket: string, objectPath: string) => boolean;
   listFiles: (bucket: string) => string[];
   setFailNextUpload: (message: string | null) => void;
@@ -62,6 +68,7 @@ export function createSupabaseStorageMock(): SupabaseStorageMockController {
     objectPath: string,
     bytes: Uint8Array = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
     contentType = "image/jpeg",
+    createdAt = new Date().toISOString(),
   ): void {
     const clean = objectPath.replace(/^\/+/, "");
     objects.set(objectKey(bucket, clean), {
@@ -69,7 +76,7 @@ export function createSupabaseStorageMock(): SupabaseStorageMockController {
       path: clean,
       bytes,
       contentType,
-      createdAt: new Date().toISOString(),
+      createdAt,
     });
   }
 

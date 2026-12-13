@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { inventoryItems, loans, tickets } from "@/db/schema";
-import { runDataRetentionCleanup } from "@/modules/admin/retention";
+import { reconcileOrphanStorageObjects, runDataRetentionCleanup } from "@/modules/admin/retention";
 import { CATALOG_BUCKET, PROOFS_BUCKET } from "@/modules/inventory/storage";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { testFetchMocks } from "../helpers/mocks/fetch-router";
+
+const HOURS_48_AGO = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+const HOURS_2_AGO = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
 
 describe("F-12 — Pre-Purge Storage Photo Cleanup & Orphan Storage Reconciliation", () => {
   beforeEach(async () => {
@@ -72,10 +75,34 @@ describe("F-12 — Pre-Purge Storage Photo Cleanup & Orphan Storage Reconciliati
     const orphanCatalogPath = "items/f12-orphan-item.jpg";
     const orphanProofPath = "proofs/f12-orphan-proof.jpg";
 
-    testFetchMocks.storage.putFile(CATALOG_BUCKET, validCatalogPath);
-    testFetchMocks.storage.putFile(CATALOG_BUCKET, orphanCatalogPath);
-    testFetchMocks.storage.putFile(PROOFS_BUCKET, validProofPath);
-    testFetchMocks.storage.putFile(PROOFS_BUCKET, orphanProofPath);
+    testFetchMocks.storage.putFile(
+      CATALOG_BUCKET,
+      validCatalogPath,
+      undefined,
+      undefined,
+      HOURS_48_AGO,
+    );
+    testFetchMocks.storage.putFile(
+      CATALOG_BUCKET,
+      orphanCatalogPath,
+      undefined,
+      undefined,
+      HOURS_48_AGO,
+    );
+    testFetchMocks.storage.putFile(
+      PROOFS_BUCKET,
+      validProofPath,
+      undefined,
+      undefined,
+      HOURS_48_AGO,
+    );
+    testFetchMocks.storage.putFile(
+      PROOFS_BUCKET,
+      orphanProofPath,
+      undefined,
+      undefined,
+      HOURS_48_AGO,
+    );
 
     await db.insert(inventoryItems).values({
       name: "Barang Dengan Foto Valid",
@@ -143,5 +170,134 @@ describe("F-12 — Pre-Purge Storage Photo Cleanup & Orphan Storage Reconciliati
       reconciledOrphanPhotos?: number;
     };
     expect(secondRun.reconciledOrphanPhotos).toBe(0);
+  });
+
+  it("safeguard (a): skips unreferenced objects newer than 24 hours and only deletes orphans > 24h old", async () => {
+    const db = getDb();
+    const validProof = "proofs/f12-age-valid.jpg";
+    const freshOrphan = "proofs/f12-age-fresh-2h.jpg";
+    const staleOrphan = "proofs/f12-age-stale-48h.jpg";
+
+    testFetchMocks.storage.putFile(PROOFS_BUCKET, validProof, undefined, undefined, HOURS_48_AGO);
+    testFetchMocks.storage.putFile(PROOFS_BUCKET, freshOrphan, undefined, undefined, HOURS_2_AGO);
+    testFetchMocks.storage.putFile(PROOFS_BUCKET, staleOrphan, undefined, undefined, HOURS_48_AGO);
+
+    const [t] = await db
+      .insert(tickets)
+      .values({
+        code: "INV-1210",
+        service: "inventaris",
+        status: "selesai",
+        title: "Pinjam Safeguard Age",
+        requesterName: "Andi",
+        requesterContact: "6281234561210",
+        payload: { purpose: "Safeguard Age" },
+        completedAt: sql`now() - interval '2 days'`,
+      })
+      .returning();
+
+    await db.insert(loans).values({
+      ticketId: t!.id,
+      borrowerName: "Andi",
+      borrowerContact: "6281234561210",
+      purpose: "Safeguard Age",
+      borrowDate: "2026-12-01",
+      dueDate: "2026-12-05",
+      status: "returned",
+      returnedAt: sql`now() - interval '2 days'`,
+      returnPhotoPath: validProof,
+    });
+
+    const result = await reconcileOrphanStorageObjects({ dryRun: false });
+    expect(result.reconciledOrphanPhotos).toBe(1);
+    expect(testFetchMocks.storage.hasFile(PROOFS_BUCKET, staleOrphan)).toBe(false);
+    // Fresh (< 24h) unreferenced upload MUST be preserved (protects in-flight uploads!)
+    expect(testFetchMocks.storage.hasFile(PROOFS_BUCKET, freshOrphan)).toBe(true);
+    expect(testFetchMocks.storage.hasFile(PROOFS_BUCKET, validProof)).toBe(true);
+  });
+
+  it("safeguard (b): aborts reconciliation when DB reference set is empty or DB query fails while bucket contains objects", async () => {
+    const oldProof1 = "proofs/f12-empty-db-1.jpg";
+    const oldProof2 = "proofs/f12-empty-db-2.jpg";
+    testFetchMocks.storage.putFile(PROOFS_BUCKET, oldProof1, undefined, undefined, HOURS_48_AGO);
+    testFetchMocks.storage.putFile(PROOFS_BUCKET, oldProof2, undefined, undefined, HOURS_48_AGO);
+
+    // 1. DB `loans` has 0 return_photo_path rows while bucket has 2 objects -> MUST ABORT (0 deletions!)
+    const emptyResult = await reconcileOrphanStorageObjects({ dryRun: false });
+    expect(emptyResult.reconciledOrphanPhotos).toBe(0);
+    expect(testFetchMocks.storage.removeCalls).toHaveLength(0);
+    expect(testFetchMocks.storage.hasFile(PROOFS_BUCKET, oldProof1)).toBe(true);
+    expect(testFetchMocks.storage.hasFile(PROOFS_BUCKET, oldProof2)).toBe(true);
+
+    // 2. DB reference query fails/throws -> MUST ABORT (0 deletions!)
+    const failedDbResult = await reconcileOrphanStorageObjects({
+      dryRun: false,
+      fetchProofReferences: async () => {
+        throw new Error("Simulated DB connection timeout");
+      },
+    } as Parameters<typeof reconcileOrphanStorageObjects>[0]);
+    expect(failedDbResult.reconciledOrphanPhotos).toBe(0);
+    expect(testFetchMocks.storage.removeCalls).toHaveLength(0);
+    expect(testFetchMocks.storage.hasFile(PROOFS_BUCKET, oldProof1)).toBe(true);
+    expect(testFetchMocks.storage.hasFile(PROOFS_BUCKET, oldProof2)).toBe(true);
+  });
+
+  it("safeguard (c): caps orphan deletions at 100 objects per execution and processes the remainder on the next run", async () => {
+    const db = getDb();
+    const validProof = "proofs/f12-cap-valid.jpg";
+    testFetchMocks.storage.putFile(PROOFS_BUCKET, validProof, undefined, undefined, HOURS_48_AGO);
+
+    const [t] = await db
+      .insert(tickets)
+      .values({
+        code: "INV-1211",
+        service: "inventaris",
+        status: "selesai",
+        title: "Pinjam Safeguard Cap 100",
+        requesterName: "Siti",
+        requesterContact: "6281234561211",
+        payload: { purpose: "Safeguard Cap" },
+        completedAt: sql`now() - interval '2 days'`,
+      })
+      .returning();
+
+    await db.insert(loans).values({
+      ticketId: t!.id,
+      borrowerName: "Siti",
+      borrowerContact: "6281234561211",
+      purpose: "Safeguard Cap",
+      borrowDate: "2026-12-01",
+      dueDate: "2026-12-05",
+      status: "returned",
+      returnedAt: sql`now() - interval '2 days'`,
+      returnPhotoPath: validProof,
+    });
+
+    // Place 125 >24h orphan files in Storage
+    for (let i = 1; i <= 125; i++) {
+      testFetchMocks.storage.putFile(
+        PROOFS_BUCKET,
+        `proofs/f12-cap-orphan-${String(i).padStart(3, "0")}.jpg`,
+        undefined,
+        undefined,
+        HOURS_48_AGO,
+      );
+    }
+
+    // Dry-run reports at most 100 for this execution and touches nothing
+    const dry = await reconcileOrphanStorageObjects({ dryRun: true });
+    expect(dry.reconciledOrphanPhotos).toBe(100);
+    expect(testFetchMocks.storage.removeCalls).toHaveLength(0);
+
+    // Run 1 deletes EXACTLY 100 orphans -> 25 orphans + 1 valid file = 26 files remain
+    const run1 = await reconcileOrphanStorageObjects({ dryRun: false });
+    expect(run1.reconciledOrphanPhotos).toBe(100);
+    expect(testFetchMocks.storage.listFiles(PROOFS_BUCKET)).toHaveLength(26);
+    expect(testFetchMocks.storage.hasFile(PROOFS_BUCKET, validProof)).toBe(true);
+
+    // Run 2 deletes the remaining 25 orphans -> strictly 1 valid file remains
+    const run2 = await reconcileOrphanStorageObjects({ dryRun: false });
+    expect(run2.reconciledOrphanPhotos).toBe(25);
+    expect(testFetchMocks.storage.listFiles(PROOFS_BUCKET)).toEqual([validProof]);
   });
 });

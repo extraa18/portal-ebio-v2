@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { telegramNotifications, tickets } from "@/db/schema";
 import { setSettingValue } from "@/lib/settings";
 import { DEFAULT_RETENTION_POLICY, runDataRetentionCleanup } from "@/modules/admin/retention";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { resetAndSeedTestDb } from "../helpers/db";
 
 describe("F-10 — Telegram Notifications PII Anonymization & 180-Day Purge", () => {
@@ -23,6 +24,7 @@ describe("F-10 — Telegram Notifications PII Anonymization & 180-Day Purge", ()
       .insert(tickets)
       .values({
         code: "SRT-1001",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Tiket Sudah Dianonimkan Sebelumnya",
@@ -54,6 +56,7 @@ describe("F-10 — Telegram Notifications PII Anonymization & 180-Day Purge", ()
       .insert(tickets)
       .values({
         code: "SRT-1002",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Tiket Baru Masuk Batas Anonimisasi",
@@ -127,6 +130,7 @@ describe("F-10 — Telegram Notifications PII Anonymization & 180-Day Purge", ()
       .insert(tickets)
       .values({
         code: "SRT-1003",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Tiket Ditahan",

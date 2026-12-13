@@ -76,6 +76,23 @@ begin
 end;
 $$;
 
+-- Helper: prevent mutating `tickets.public_token` except inside the dedicated super-admin rotation transaction (F-15)
+create or replace function private.guard_ticket_public_token_change()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.public_token is distinct from old.public_token then
+    if coalesce(current_setting('ebio.allow_public_token_rotate', true), '') <> 'on' then
+      raise exception 'public_token tidak dapat diubah secara langsung; gunakan fungsi rotasi admin.'
+        using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
 -- =============================================================================
 -- 2. Enable RLS on all public tables (defense in depth)
 -- =============================================================================
@@ -340,6 +357,12 @@ begin
     );
   end loop;
 end $$;
+
+drop trigger if exists guard_ticket_public_token_change on public.tickets;
+create trigger guard_ticket_public_token_change
+  before update on public.tickets
+  for each row
+  execute function private.guard_ticket_public_token_change();
 
 -- =============================================================================
 -- 5. Supabase Storage Buckets & Policies

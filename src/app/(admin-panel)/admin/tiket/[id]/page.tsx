@@ -17,7 +17,7 @@ interface AdminTicketDetailPageProps {
 }
 
 export default async function AdminTicketDetailPage({ params }: AdminTicketDetailPageProps) {
-  await requireAdminPage();
+  const { admin } = await requireAdminPage();
   const { id } = await params;
   const ticketId = Number(id);
   if (!Number.isSafeInteger(ticketId) || ticketId <= 0) {
@@ -39,7 +39,7 @@ export default async function AdminTicketDetailPage({ params }: AdminTicketDetai
         <span>Kembali ke Daftar Tiket</span>
       </Link>
 
-      <TicketDetailView initialDetail={detail} />
+      <TicketDetailView initialDetail={detail} isSuperAdmin={admin.role === "admin"} />
     </div>
   );
 }

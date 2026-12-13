@@ -48,6 +48,7 @@ export const SYSTEM_RESERVED_SLUGS = [
   "konsul",
   "inventaris",
   "lacak",
+  "lacak-tidak-ditemukan",
   "pendekkan",
   "privasi",
   "akses-ditolak",

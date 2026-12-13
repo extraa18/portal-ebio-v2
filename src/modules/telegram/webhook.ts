@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { telegramNotifications, ticketEvents, tickets, type TicketRow } from "@/db/schema";
-import { getPublicTicketByCode } from "@/modules/tickets/service";
+import { getPublicTicketByTrackingCode } from "@/modules/tickets/service";
+import { buildPublicTrackingPath } from "@/modules/tickets/tracking-token";
 import {
   answerTelegramCallbackQuery,
   editTelegramMessage,
@@ -13,7 +14,6 @@ import {
 import {
   buildInventoryAdminUrl,
   buildTicketInlineKeyboard,
-  escapeTelegramHtml,
   formatHelpCommandReplyHtml,
   formatIdCommandReplyHtml,
   formatStatusCommandReplyHtml,
@@ -136,31 +136,34 @@ async function handleBotCommand(message: TelegramMessage, origin: string): Promi
   }
 
   if (parsed.command === "status") {
-    const code = parsed.arg.split(/\s+/)[0]?.trim().toUpperCase() ?? "";
-    if (!code) {
+    const rawTrackingSlug = parsed.arg.split(/\s+/)[0]?.trim() ?? "";
+    if (!rawTrackingSlug) {
       await sendTelegramMessage({
         chatId,
         threadId,
-        html: "Sertakan kode tiket setelah perintah, contoh: <code>/status SRT-0001</code>.",
+        html: "Sertakan kode lacak lengkap setelah perintah, contoh: <code>/status SRT-0001-k7m2x9q4</code>.",
+        disableWebPagePreview: true,
       });
       return;
     }
 
-    const ticket = await getPublicTicketByCode(code);
+    const ticket = await getPublicTicketByTrackingCode(rawTrackingSlug);
     if (!ticket) {
       await sendTelegramMessage({
         chatId,
         threadId,
-        html: `Tiket dengan kode <code>${escapeTelegramHtml(code)}</code> tidak ditemukan.`,
+        html: "Tiket tidak ditemukan. Pastikan kamu memasukkan kode lacak lengkap (contoh: <code>/status SRT-0001-k7m2x9q4</code>).",
+        disableWebPagePreview: true,
       });
       return;
     }
 
-    const trackingUrl = `${origin}/lacak/${ticket.code}`;
+    const trackingUrl = `${origin}/lacak/${ticket.publicTrackingCode}`;
     await sendTelegramMessage({
       chatId,
       threadId,
       html: formatStatusCommandReplyHtml({ ticket, trackingUrl }),
+      disableWebPagePreview: true,
     });
   }
 }
@@ -350,7 +353,7 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
   }
 
   const syncTelegramMessage = async (ticket: TicketRow) => {
-    const trackingUrl = `${origin}/lacak/${ticket.code}`;
+    const trackingUrl = `${origin}${buildPublicTrackingPath(ticket.code, ticket.publicToken)}`;
     const adminUrl = `${origin}/admin/tiket/${ticket.id}`;
     const inventoryAdminUrl =
       ticket.service === "inventaris" ? buildInventoryAdminUrl(origin, ticket.status) : undefined;

@@ -4,6 +4,7 @@ import { POST as telegramWebhookPost } from "@/app/api/telegram/webhook/route";
 import { getDb } from "@/db";
 import { ticketEvents, tickets } from "@/db/schema";
 import { saveTelegramRouting } from "@/modules/telegram/queue";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { createNextRequest } from "../helpers/http";
 import { testFetchMocks } from "../helpers/mocks/fetch-router";
@@ -54,6 +55,7 @@ async function seedTicket(params: {
     .insert(tickets)
     .values({
       code: params.code,
+      publicToken: generatePublicTrackingToken(),
       service: params.service,
       status: "baru",
       title: `Tiket Uji ${params.code}`,

@@ -8,6 +8,7 @@ import { linkClicks, linkDailyStats, links, loans, tickets } from "@/db/schema";
 import { setSettingValue } from "@/lib/settings";
 import { DEFAULT_RETENTION_POLICY, reconcileOrphanStorageObjects } from "@/modules/admin/retention";
 import { PROOFS_BUCKET } from "@/modules/inventory/storage";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { asAdmin } from "../helpers/auth";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { createNextRequest } from "../helpers/http";
@@ -23,6 +24,7 @@ async function seedBackdatedRetentionFixtures() {
     .insert(tickets)
     .values({
       code: "SRT-3901",
+      publicToken: generatePublicTrackingToken(),
       service: "surat",
       status: "selesai",
       title: "Surat 200 Hari",
@@ -39,6 +41,7 @@ async function seedBackdatedRetentionFixtures() {
     .insert(tickets)
     .values({
       code: "INV-3902",
+      publicToken: generatePublicTrackingToken(),
       service: "inventaris",
       status: "selesai",
       title: "Pinjam 120 Hari",
@@ -72,6 +75,7 @@ async function seedBackdatedRetentionFixtures() {
     .insert(tickets)
     .values({
       code: "SRT-3903",
+      publicToken: generatePublicTrackingToken(),
       service: "surat",
       status: "selesai",
       title: "Surat 800 Hari",
@@ -267,6 +271,7 @@ describe("F-39 — Retention Dry-Run Mode (Cron & Admin API)", () => {
       .insert(tickets)
       .values({
         code: "SRT-3909",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "selesai",
         title: "Pinjam 10 Hari",

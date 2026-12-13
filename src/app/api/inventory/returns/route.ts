@@ -210,6 +210,7 @@ export async function POST(request: NextRequest) {
       ok: true,
       ticketCode: outcome.ticketCode,
       loanId: outcome.loanId,
+      trackingPath: outcome.trackingPath,
       message: `Pengembalian untuk tiket ${outcome.ticketCode} berhasil dicatat.`,
     });
   } catch (err) {

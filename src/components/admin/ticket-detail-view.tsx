@@ -3,13 +3,16 @@
 import Link from "next/link";
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
   LoaderCircle,
   Lock,
   MessageSquare,
+  RefreshCw,
   Save,
   Send,
   UserCheck,
@@ -35,6 +38,7 @@ const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
 
 interface TicketDetailViewProps {
   initialDetail: AdminTicketDetail;
+  isSuperAdmin: boolean;
 }
 
 function formatWibDateTime(iso: string): string {
@@ -53,12 +57,15 @@ function formatWibDateTime(iso: string): string {
   );
 }
 
-export function TicketDetailView({ initialDetail }: TicketDetailViewProps) {
+export function TicketDetailView({ initialDetail, isSuperAdmin }: TicketDetailViewProps) {
   const [detail, setDetail] = useState<AdminTicketDetail>(initialDetail);
   const [status, setStatus] = useState<TicketStatus>(initialDetail.status);
   const [note, setNote] = useState("");
   const [isPublicNote, setIsPublicNote] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [rotatingToken, setRotatingToken] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const waReplyUrl = detail.requesterContact
@@ -93,6 +100,52 @@ export function TicketDetailView({ initialDetail }: TicketDetailViewProps) {
       setFeedback({ kind: "error", text: "Koneksi gagal saat menyimpan perubahan." });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleCopyTrackingLink() {
+    const fullUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}${detail.trackingPath}`
+        : detail.trackingPath;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      setFeedback({
+        kind: "error",
+        text: "Browser tidak mengizinkan salin otomatis. Salin tautan dari tombol Halaman Lacak Publik.",
+      });
+    }
+  }
+
+  async function handleRotateTrackingToken() {
+    setRotatingToken(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/tickets/${detail.id}/rotate-token`, {
+        method: "POST",
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        detail?: AdminTicketDetail;
+      };
+      if (!res.ok || !data.ok || !data.detail) {
+        setFeedback({ kind: "error", text: data.message ?? "Gagal membuat tautan lacak baru." });
+        return;
+      }
+      setDetail(data.detail);
+      setConfirmRotate(false);
+      setFeedback({
+        kind: "ok",
+        text: data.message ?? "Tautan lacak baru berhasil dibuat. Tautan lama tidak lagi berlaku.",
+      });
+    } catch {
+      setFeedback({ kind: "error", text: "Koneksi gagal saat membuat tautan lacak baru." });
+    } finally {
+      setRotatingToken(false);
     }
   }
 
@@ -151,14 +204,29 @@ export function TicketDetailView({ initialDetail }: TicketDetailViewProps) {
                 </span>
               ) : null}
             </div>
-            <Link
-              href={`/lacak/${detail.code}`}
-              target="_blank"
-              className="text-gold-400 inline-flex items-center gap-1 text-xs font-semibold hover:underline"
-            >
-              <span>Halaman Lacak Publik</span>
-              <ExternalLink className="size-3.5" aria-hidden="true" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyTrackingLink()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+              >
+                {copiedLink ? (
+                  <Check className="text-gold-400 size-3.5" aria-hidden="true" />
+                ) : (
+                  <Copy className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{copiedLink ? "Tautan tersalin" : "Salin Tautan Lacak"}</span>
+              </button>
+              <Link
+                href={detail.trackingPath}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-gold-400 inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+              >
+                <span>Halaman Lacak Publik</span>
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
           <h1 className="font-heading mt-3 text-xl font-extrabold text-white sm:text-2xl">
             {detail.title}
@@ -167,6 +235,8 @@ export function TicketDetailView({ initialDetail }: TicketDetailViewProps) {
             Masuk {formatWibDateTime(detail.createdAt)}
             {detail.dueDate ? ` · Batas tanggal ${formatHumanDateId(detail.dueDate)}` : ""}
             {detail.assignedName ? ` · Ditangani oleh ${detail.assignedName}` : " · Belum diambil"}
+            {" · Kode lacak "}
+            <span className="font-mono text-white">{detail.publicTrackingCode}</span>
           </p>
         </div>
 
@@ -196,6 +266,50 @@ export function TicketDetailView({ initialDetail }: TicketDetailViewProps) {
               <UserCheck className="size-3.5" aria-hidden="true" />
               <span>Ambil Alih Tiket</span>
             </Button>
+
+            {isSuperAdmin ? (
+              confirmRotate ? (
+                <div className="border-gold-400/70 bg-gold-50 flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1 text-xs">
+                  <span className="text-foreground font-semibold">
+                    Tautan lama akan nonaktif. Lanjutkan?
+                  </span>
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    disabled={rotatingToken}
+                    onClick={() => void handleRotateTrackingToken()}
+                  >
+                    {rotatingToken ? (
+                      <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="size-3.5" aria-hidden="true" />
+                    )}
+                    <span>Ya, Buat Baru</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={rotatingToken}
+                    onClick={() => setConfirmRotate(false)}
+                  >
+                    <span>Batal</span>
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || rotatingToken}
+                  onClick={() => setConfirmRotate(true)}
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  <span>Buat tautan lacak baru</span>
+                </Button>
+              )
+            ) : null}
           </div>
 
           {/* Retain Permanently ("Tahan Data") Switch */}

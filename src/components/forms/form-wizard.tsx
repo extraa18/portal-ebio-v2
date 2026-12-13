@@ -467,7 +467,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   // Success Confirmation View (PRD Bagian 4.2 & 4.3)
   // =========================================================================
   if (submittedResult) {
-    const { ticket, trackingPath, cpName, whatsapp } = submittedResult;
+    const { ticket, publicTrackingCode, trackingPath, cpName, whatsapp } = submittedResult;
     return (
       <motion.section
         initial={{ opacity: 0, y: 8 }}
@@ -497,8 +497,8 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                 </div>
               </div>
               <CopyUrlButton
-                value={ticket.code}
-                label="Salin Kode"
+                value={publicTrackingCode}
+                label="Salin Kode Lacak"
                 copiedLabel="Kode tersalin"
                 variant="gold"
                 size="sm"
@@ -506,9 +506,13 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
             </div>
 
             <p className="text-navy-100/90 mt-3 text-sm leading-relaxed">
-              Simpan kode tiket ini untuk mengecek progres pengajuan kapan saja tanpa perlu login.
-              Lanjutkan kirim ringkasan pesan ke WhatsApp{" "}
-              <strong className="text-white">{cpName}</strong> agar segera ditindaklanjuti.
+              Simpan kode lacak lengkap{" "}
+              <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
+                {publicTrackingCode}
+              </code>{" "}
+              untuk mengecek progres pengajuan kapan saja tanpa login. Lanjutkan kirim ringkasan
+              pesan ke WhatsApp <strong className="text-white">{cpName}</strong> agar segera
+              ditindaklanjuti.
             </p>
           </div>
 

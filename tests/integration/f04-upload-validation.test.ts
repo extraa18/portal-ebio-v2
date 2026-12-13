@@ -5,6 +5,7 @@ import { POST as adminCreateItemPost } from "@/app/api/admin/inventory/items/rou
 import { POST as publicReturnPost } from "@/app/api/inventory/returns/route";
 import { getDb } from "@/db";
 import { inventoryItems, loans, tickets } from "@/db/schema";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import {
   CATALOG_BUCKET,
   PROOFS_BUCKET,
@@ -102,6 +103,7 @@ async function seedBorrowedLoan(): Promise<number> {
     .insert(tickets)
     .values({
       code: "INV-0404",
+      publicToken: generatePublicTrackingToken(),
       service: "inventaris",
       status: "diproses",
       title: "Peminjaman Kamera Uji F04",

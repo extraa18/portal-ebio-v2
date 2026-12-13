@@ -9,6 +9,7 @@ import { getDb } from "@/db";
 import { inventoryItems, loanItems, loans, rateLimits, ticketEvents, tickets } from "@/db/schema";
 import { adminUpdateLoanStatus } from "@/modules/inventory/service";
 import { PROOFS_BUCKET } from "@/modules/inventory/storage";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { asAdmin } from "../helpers/auth";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { createNextRequest } from "../helpers/http";
@@ -44,6 +45,7 @@ async function seedBorrowedLoan(params: {
     .insert(tickets)
     .values({
       code: params.code,
+      publicToken: generatePublicTrackingToken(),
       service: "inventaris",
       status: params.status === "returned" ? "selesai" : "diproses",
       title: `Peminjaman ${params.code}`,

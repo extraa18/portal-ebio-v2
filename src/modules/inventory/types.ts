@@ -99,7 +99,6 @@ export interface PublicLoanView {
   id: number;
   ticketCode: string;
   department: string | null;
-  purpose: string;
   borrowDate: string;
   dueDate: string;
   returnedAt: string | null;
@@ -111,6 +110,7 @@ export interface PublicLoanView {
 
 export interface AdminLoanView extends PublicLoanView {
   ticketId: number;
+  purpose: string;
   borrowerName: string | null;
   borrowerContact: string | null;
   note: string | null;

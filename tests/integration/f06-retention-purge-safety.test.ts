@@ -6,6 +6,7 @@ import { loans, tickets } from "@/db/schema";
 import { setSettingValue } from "@/lib/settings";
 import { DEFAULT_RETENTION_POLICY, runDataRetentionCleanup } from "@/modules/admin/retention";
 import { getAllEditableSettings } from "@/modules/admin/service";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { asAdmin } from "../helpers/auth";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { createNextRequest } from "../helpers/http";
@@ -27,6 +28,7 @@ describe("F-06 / D6 — Safe Ticket Purge (completed_at anchor, active loan guar
       .insert(tickets)
       .values({
         code: "SRT-0601",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Tiket Lama Baru Selesai",
@@ -44,6 +46,7 @@ describe("F-06 / D6 — Safe Ticket Purge (completed_at anchor, active loan guar
       .insert(tickets)
       .values({
         code: "INV-0602",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "selesai",
         title: "Tiket Legacy Pinjaman Belum Kembali",
@@ -71,6 +74,7 @@ describe("F-06 / D6 — Safe Ticket Purge (completed_at anchor, active loan guar
       .insert(tickets)
       .values({
         code: "INV-0603",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "dibatalkan",
         title: "Tiket Legacy Pending Approval",
@@ -98,6 +102,7 @@ describe("F-06 / D6 — Safe Ticket Purge (completed_at anchor, active loan guar
       .insert(tickets)
       .values({
         code: "SRT-0604",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Arsip Penting Ditahan",
@@ -115,6 +120,7 @@ describe("F-06 / D6 — Safe Ticket Purge (completed_at anchor, active loan guar
       .insert(tickets)
       .values({
         code: "SRT-0605",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "ditolak",
         title: "Tiket Ditolak 780 Hari Lalu",

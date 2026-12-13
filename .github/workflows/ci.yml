@@ -52,14 +52,15 @@ jobs:
       - name: Unit tests
         run: npm run test
 
-      - name: Integration tests (ephemeral PostgreSQL + RLS)
-        env:
-          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
-        run: npm run test:integration
-
       - name: Production build
         env:
           NEXT_PUBLIC_APP_URL: https://portal-ebio.test
           NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
         run: npm run build
+
+      - name: Integration tests (ephemeral PostgreSQL + RLS + real HTTP next start)
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          SKIP_NEXT_BUILD_FOR_HTTP_TEST: "1"
+        run: npm run test:integration

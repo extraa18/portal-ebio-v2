@@ -1,5 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
+import { getPgErrorCode } from "@/db/errors";
 import { ticketCounters, ticketEvents, tickets, type TicketRow } from "@/db/schema";
 import { getSettingValue } from "@/lib/settings";
 import { isValidCalendarDate } from "@/lib/date-utils";
@@ -14,6 +15,13 @@ import {
   formatWhatsAppMessage,
   type WhatsAppLinkPayload,
 } from "./message-template";
+import {
+  buildPublicTrackingPath,
+  constantTimeTokenEqual,
+  formatPublicTrackingCode,
+  generatePublicTrackingToken,
+  parsePublicTrackingSlug,
+} from "./tracking-token";
 
 export interface ServiceContactSetting {
   name: string;
@@ -83,6 +91,7 @@ export interface CreateServiceTicketResult {
     dueDate: string | null;
     createdAt: string;
   };
+  publicTrackingCode: string;
   trackingPath: string;
   trackingUrl: string;
   cpName: string;
@@ -141,20 +150,36 @@ export async function createServiceTicket(params: {
     const requesterContact =
       String(validatedData[config.requesterContactField] ?? "").trim() || null;
 
-    const [ticket] = await tx
-      .insert(tickets)
-      .values({
-        code,
-        service: config.service,
-        status: "baru",
-        title,
-        department,
-        payload: validatedData,
-        requesterName,
-        requesterContact,
-        dueDate,
-      })
-      .returning();
+    let ticket: TicketRow | undefined;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const publicToken = generatePublicTrackingToken();
+      try {
+        const [inserted] = await tx.transaction(async (sp) =>
+          sp
+            .insert(tickets)
+            .values({
+              code,
+              publicToken,
+              service: config.service,
+              status: "baru",
+              title,
+              department,
+              payload: validatedData,
+              requesterName,
+              requesterContact,
+              dueDate,
+            })
+            .returning(),
+        );
+        ticket = inserted;
+        break;
+      } catch (err) {
+        if (getPgErrorCode(err) === "23505" && attempt < 4) {
+          continue;
+        }
+        throw err;
+      }
+    }
 
     if (!ticket) {
       throw new Error("Failed to insert ticket row.");
@@ -175,7 +200,11 @@ export async function createServiceTicket(params: {
   });
 
   const cleanOrigin = origin.replace(/\/$/, "");
-  const trackingPath = `/lacak/${createdTicket.code}`;
+  const publicTrackingCode = formatPublicTrackingCode(
+    createdTicket.code,
+    createdTicket.publicToken,
+  );
+  const trackingPath = buildPublicTrackingPath(createdTicket.code, createdTicket.publicToken);
   const trackingUrl = `${cleanOrigin}${trackingPath}`;
 
   const [contact, intro] = await Promise.all([
@@ -222,6 +251,7 @@ export async function createServiceTicket(params: {
       dueDate: createdTicket.dueDate,
       createdAt: createdTicket.createdAt.toISOString(),
     },
+    publicTrackingCode,
     trackingPath,
     trackingUrl,
     cpName: contact.name,
@@ -232,6 +262,7 @@ export async function createServiceTicket(params: {
 
 export interface PublicTicketView {
   code: string;
+  publicTrackingCode: string;
   service: ServiceType;
   status: TicketStatus;
   title: string;
@@ -253,19 +284,42 @@ export interface PublicTicketView {
 }
 
 /**
- * Fetches a privacy-safe public view of a ticket for `/lacak/[kode]`.
- * Never returns `requesterName`, `requesterContact`, PII payload fields,
- * or internal admin notes (`isPublic = false`).
+ * Lightweight indexed existence check for `src/proxy.ts` `/lacak/[kode]` routing (F-15).
+ * Probes `tickets_public_token_uidx` first so existing-code + wrong-token and non-existent-code
+ * take the exact same B-tree path with zero timing oracle.
  */
-export async function getPublicTicketByCode(rawCode: string): Promise<PublicTicketView | null> {
-  const code = rawCode.trim().toUpperCase();
-  if (!code) return null;
+export async function doesPublicTrackingTicketExist(rawSlug: string): Promise<boolean> {
+  const parsed = parsePublicTrackingSlug(rawSlug);
+  if (!parsed) return false;
+
+  const db = getDb();
+  const [row] = await db
+    .select({ publicToken: tickets.publicToken })
+    .from(tickets)
+    .where(and(eq(tickets.publicToken, parsed.token), eq(tickets.code, parsed.code)))
+    .limit(1);
+
+  if (!row) return false;
+  return constantTimeTokenEqual(row.publicToken, parsed.token);
+}
+
+/**
+ * Fetches a privacy-safe public view of a ticket for `/lacak/[kode]-[token]` (DEC-024 / F-15).
+ * Rejects bare short codes (`SRT-0001`), never returns `requesterName`, `requesterContact`,
+ * PII payload fields, or internal admin notes (`isPublic = false`).
+ */
+export async function getPublicTicketByTrackingCode(
+  rawSlug: string,
+): Promise<PublicTicketView | null> {
+  const parsed = parsePublicTrackingSlug(rawSlug);
+  if (!parsed) return null;
 
   const db = getDb();
   const [ticket] = await db
     .select({
       id: tickets.id,
       code: tickets.code,
+      publicToken: tickets.publicToken,
       service: tickets.service,
       status: tickets.status,
       title: tickets.title,
@@ -277,10 +331,12 @@ export async function getPublicTicketByCode(rawCode: string): Promise<PublicTick
       updatedAt: tickets.updatedAt,
     })
     .from(tickets)
-    .where(eq(tickets.code, code))
+    .where(and(eq(tickets.publicToken, parsed.token), eq(tickets.code, parsed.code)))
     .limit(1);
 
-  if (!ticket) return null;
+  if (!ticket || !constantTimeTokenEqual(ticket.publicToken, parsed.token)) {
+    return null;
+  }
 
   const publicEvents = await db
     .select({
@@ -331,6 +387,7 @@ export async function getPublicTicketByCode(rawCode: string): Promise<PublicTick
 
   return {
     code: ticket.code,
+    publicTrackingCode: formatPublicTrackingCode(ticket.code, ticket.publicToken),
     service: ticket.service,
     status: ticket.status,
     title: ticket.title,

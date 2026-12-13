@@ -6,8 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-const TICKET_CODE_PATTERN = /^(SRT|DSN|KSL|INV)-\d{3,6}$/i;
+import { extractTrackingSlugFromUserInput } from "@/modules/tickets/tracking-token-shared";
 
 export function QuickTrackBar() {
   const router = useRouter();
@@ -16,22 +15,23 @@ export function QuickTrackBar() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalized = code.trim().toUpperCase();
+    const raw = code.trim();
 
-    if (!normalized) {
-      setError("Masukkan kode tiket terlebih dahulu, misalnya SRT-0142.");
+    if (!raw) {
+      setError("Masukkan kode lacak lengkap terlebih dahulu, misalnya SRT-0142-k7m2x9q4.");
       return;
     }
 
-    if (!TICKET_CODE_PATTERN.test(normalized)) {
+    const extractedSlug = extractTrackingSlugFromUserInput(raw);
+    if (!extractedSlug) {
       setError(
-        "Format kode belum cocok. Gunakan format SRT-0142, DSN-0031, KSL-0009, atau INV-0075.",
+        "Format kode lacak belum cocok. Gunakan kode lacak lengkap (contoh: SRT-0142-k7m2x9q4) atau tempel tautan /lacak/... dari pesan WhatsApp.",
       );
       return;
     }
 
     setError(null);
-    router.push(`/lacak/${encodeURIComponent(normalized)}`);
+    router.push(`/lacak/${encodeURIComponent(extractedSlug)}`);
   }
 
   return (
@@ -40,7 +40,7 @@ export function QuickTrackBar() {
         htmlFor="quick-track-code"
         className="text-foreground-muted text-xs tracking-wide uppercase"
       >
-        Sudah punya kode tiket? Lacak progresnya langsung
+        Sudah punya kode lacak? Pantau progresnya langsung
       </Label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
@@ -49,15 +49,15 @@ export function QuickTrackBar() {
             name="code"
             value={code}
             onChange={(event) => {
-              setCode(event.target.value.toUpperCase());
+              setCode(event.target.value);
               if (error) setError(null);
             }}
-            placeholder="Contoh: SRT-0142"
+            placeholder="Contoh: SRT-0142-k7m2x9q4 atau tempel tautan lacak"
             autoComplete="off"
             spellCheck={false}
             aria-invalid={error ? "true" : undefined}
             aria-describedby={error ? "quick-track-error" : undefined}
-            className="font-mono uppercase"
+            className="font-mono"
           />
         </div>
         <Button type="submit" size="lg" className="sm:w-auto">

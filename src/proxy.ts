@@ -1,12 +1,117 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeDecodeURIComponent } from "@/lib/date-utils";
+import { extractClientIp, hashIp } from "@/lib/ip";
+import { checkRateLimit, getRateLimitStatuses } from "@/lib/rate-limit";
+import { doesPublicTrackingTicketExist } from "@/modules/tickets/service";
+
+const TRACK_NOT_FOUND_LIMIT = 10; // Strict cap against enumeration (DEC-023 / DEC-024)
+const TRACK_OK_LIMIT = 60; // Generous cap for legitimate CGNAT / campus Wi-Fi lookups
+const TRACK_WINDOW_SECONDS = 300; // 5 minutes
+
+const TRACK_PRIVACY_HEADERS: Record<string, string> = {
+  "Cache-Control": "no-store, private",
+  "Referrer-Policy": "no-referrer",
+  "X-Robots-Tag": "noindex, nofollow",
+};
+
+function applyTrackPrivacyHeaders(response: NextResponse): NextResponse {
+  for (const [key, value] of Object.entries(TRACK_PRIVACY_HEADERS)) {
+    response.headers.set(key, value);
+  }
+  return response;
+}
 
 /**
- * Next.js 16 Proxy for refreshing Supabase Auth session cookies on admin/auth routes.
- * Deliberately scoped away from public pages and root shortlink redirects (/[slug])
- * so shortlink redirects stay well under 200ms without auth round-trips.
+ * Handles `/lacak/*` without touching Supabase Auth (no auth round-trip):
+ * - Enforces split per-IP rate limits (`public:track:not_found` 10/5m vs `public:track:ok` 60/5m)
+ * - Rewrites all invalid/missing slugs to a static 404 target (`/lacak/tidak-ditemukan`) so every
+ *   not-found response has an identical true HTTP 404 status and byte-identical HTML body (F-15)
+ * - Always applies `Cache-Control: no-store, private`, `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex, nofollow`.
+ */
+async function handlePublicTrackProxy(request: NextRequest): Promise<NextResponse> {
+  const pathname = request.nextUrl.pathname;
+
+  if (!process.env.DATABASE_URL) {
+    return applyTrackPrivacyHeaders(NextResponse.next({ request }));
+  }
+
+  const rawIp = extractClientIp(request.headers);
+  const ipHash = hashIp(rawIp);
+
+  const [notFoundStatus, okStatus] = await getRateLimitStatuses([
+    {
+      namespace: "public:track:not_found",
+      identifier: ipHash,
+      limit: TRACK_NOT_FOUND_LIMIT,
+      windowSeconds: TRACK_WINDOW_SECONDS,
+    },
+    {
+      namespace: "public:track:ok",
+      identifier: ipHash,
+      limit: TRACK_OK_LIMIT,
+      windowSeconds: TRACK_WINDOW_SECONDS,
+    },
+  ]);
+
+  if ((notFoundStatus && !notFoundStatus.allowed) || (okStatus && !okStatus.allowed)) {
+    const retryAfter = Math.max(
+      notFoundStatus?.retryAfterSeconds ?? 0,
+      okStatus?.retryAfterSeconds ?? 0,
+      1,
+    );
+    return applyTrackPrivacyHeaders(
+      new NextResponse(
+        "Terlalu banyak percobaan pelacakan dalam waktu singkat. Silakan coba lagi beberapa menit lagi.",
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Retry-After": String(retryAfter),
+          },
+        },
+      ),
+    );
+  }
+
+  const rawSegment = pathname.slice("/lacak/".length);
+  const decodedSegment =
+    rawSegment && !rawSegment.includes("/") ? safeDecodeURIComponent(rawSegment) : null;
+  const exists = decodedSegment ? await doesPublicTrackingTicketExist(decodedSegment) : false;
+
+  if (!exists) {
+    await checkRateLimit({
+      namespace: "public:track:not_found",
+      identifier: ipHash,
+      limit: TRACK_NOT_FOUND_LIMIT,
+      windowSeconds: TRACK_WINDOW_SECONDS,
+    });
+
+    const rewriteUrl = new URL("/lacak-tidak-ditemukan", request.url);
+    return applyTrackPrivacyHeaders(NextResponse.rewrite(rewriteUrl));
+  }
+
+  await checkRateLimit({
+    namespace: "public:track:ok",
+    identifier: ipHash,
+    limit: TRACK_OK_LIMIT,
+    windowSeconds: TRACK_WINDOW_SECONDS,
+  });
+
+  return applyTrackPrivacyHeaders(NextResponse.next({ request }));
+}
+
+/**
+ * Next.js 16 Proxy:
+ * - Protects `/lacak/*` with split enumeration-resistant rate limits & privacy headers (F-15)
+ * - Refreshes Supabase Auth session cookies on admin/auth routes (`/admin/*`, `/auth/*`, `/akses-ditolak`, `/dev/*`)
+ * - Deliberately scoped away from root shortlink redirects (`/[slug]`) so redirects stay <200ms.
  */
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/lacak/")) {
+    return handlePublicTrackProxy(request);
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabasePublishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
@@ -42,5 +147,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/auth/:path*", "/akses-ditolak", "/dev/:path*"],
+  matcher: ["/admin/:path*", "/auth/:path*", "/akses-ditolak", "/dev/:path*", "/lacak/:path*"],
 };

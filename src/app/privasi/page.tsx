@@ -85,16 +85,37 @@ export default function PrivacyPolicyPage() {
                 3. Perlindungan Data Pribadi pada Halaman Publik
               </h2>
               <p>
-                Halaman pelacakan tiket (<code className="font-mono">/lacak/[kode]</code>) hanya
-                menampilkan nomor tiket, jenis layanan, departemen, tenggat waktu, status progres,
-                dan catatan publik dari pengurus. Nama peminta, NRP, nomor WhatsApp, catatan
-                internal pengurus, serta foto bukti pengembalian inventaris tidak pernah ditampilkan
-                ke publik.
+                Halaman pelacakan tiket (<code className="font-mono">/lacak/[kode]-[token]</code>)
+                memerlukan kode lacak lengkap dengan token acak 8 karakter yang diberikan saat
+                pengajuan — kode tiket pendek saja tidak dapat digunakan untuk menebak atau membuka
+                tiket orang lain. Halaman pelacakan hanya menampilkan nomor tiket, jenis layanan,
+                departemen, tenggat waktu, status progres, dan catatan publik dari pengurus. Nama
+                peminta, NRP, nomor WhatsApp, catatan internal pengurus, serta foto bukti
+                pengembalian inventaris tidak pernah ditampilkan ke publik.
               </p>
               <p>
-                Foto bukti pengembalian inventaris disimpan di penyimpanan privat terproteksi dan
-                hanya dapat dilihat oleh pengurus yang telah login melalui tautan bertanda tangan
-                yang kedaluwarsa otomatis.
+                Untuk mencegah kebocoran tautan, halaman pelacakan diproteksi oleh tag{" "}
+                <code className="font-mono">noindex, nofollow</code>, header{" "}
+                <code className="font-mono">Cache-Control: no-store</code> dan{" "}
+                <code className="font-mono">Referrer-Policy: no-referrer</code>, serta pembatasan
+                laju (<em>rate limit</em>) khusus percobaan tebakan. Apabila tautan lacak tidak
+                sengaja tersebar, Admin Penuh dapat membuat tautan lacak baru melalui Admin Panel
+                sehingga tautan lama langsung tidak berlaku.
+              </p>
+              <p>
+                Riwayat publik pada halaman Inventaris hanya menampilkan kode tiket, status,
+                departemen, rentang tanggal, dan daftar barang — tanpa nama peminjam, keperluan,
+                nomor kontak, maupun tautan lacak bertoken. Foto bukti pengembalian disimpan di
+                penyimpanan privat terproteksi dan hanya dapat dilihat oleh pengurus yang telah
+                login melalui tautan bertanda tangan yang kedaluwarsa otomatis.
+              </p>
+              <p>
+                <strong>Catatan log akses server:</strong> Seperti situs web pada umumnya, alamat
+                jalur HTTP yang diakses (termasuk jalur{" "}
+                <code className="font-mono">/lacak/...</code>) dapat tercatat sementara pada log
+                akses infrastruktur hosting (Vercel) sesuai masa simpan log platform. Mohon simpan
+                tautan lacak secara pribadi, tidak membagikannya ke forum publik, dan hubungi
+                pengurus untuk merotasi tautan apabila diperlukan.
               </p>
             </section>
 

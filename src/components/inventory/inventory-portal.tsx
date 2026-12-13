@@ -160,6 +160,7 @@ export function InventoryPortal({
   const [returnError, setReturnError] = useState<string | null>(null);
   const [returnSuccess, setReturnSuccess] = useState<{
     ticketCode: string;
+    trackingPath?: string;
     message: string;
   } | null>(null);
 
@@ -213,12 +214,7 @@ export function InventoryPortal({
     return loans.filter((loan) => {
       if (historyStatus !== "all" && loan.effectiveStatus !== historyStatus) return false;
       if (q) {
-        const hay = [
-          loan.ticketCode,
-          loan.purpose,
-          loan.department ?? "",
-          ...loan.items.map((i) => i.itemName),
-        ]
+        const hay = [loan.ticketCode, loan.department ?? "", ...loan.items.map((i) => i.itemName)]
           .join(" ")
           .toLowerCase();
         return hay.includes(q);
@@ -433,6 +429,7 @@ export function InventoryPortal({
       const data = (await res.json()) as {
         ok?: boolean;
         ticketCode?: string;
+        trackingPath?: string;
         message?: string;
       };
       if (!res.ok || !data.ok) {
@@ -442,6 +439,7 @@ export function InventoryPortal({
 
       setReturnSuccess({
         ticketCode: data.ticketCode ?? normalizedTicketCode,
+        trackingPath: data.trackingPath,
         message: data.message ?? "Pengembalian berhasil dicatat.",
       });
       setReturnTicketCode("");
@@ -557,15 +555,23 @@ export function InventoryPortal({
                     </div>
                   </div>
                   <CopyUrlButton
-                    value={loanResult.ticket.code}
-                    label="Salin Kode"
+                    value={loanResult.publicTrackingCode}
+                    label="Salin Kode Lacak"
                     copiedLabel="Tersalin"
                     variant="gold"
                     size="sm"
                   />
                 </div>
                 <p className="text-navy-100/90 mt-3 text-sm leading-relaxed">
-                  Stok barang sudah diamankan untuk jadwal kegiatanmu. Kirim ringkasan ke WhatsApp{" "}
+                  Stok barang sudah diamankan. Simpan kode lacak{" "}
+                  <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
+                    {loanResult.publicTrackingCode}
+                  </code>{" "}
+                  (dan kode tiket{" "}
+                  <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
+                    {loanResult.ticket.code}
+                  </code>{" "}
+                  untuk pengembalian). Kirim ringkasan ke WhatsApp{" "}
                   <strong className="text-white">{loanResult.cpName}</strong> untuk koordinasi
                   pengambilan barang.
                 </p>
@@ -1171,10 +1177,15 @@ export function InventoryPortal({
                   <span>{returnSuccess.message}</span>
                 </p>
                 <p className="text-xs">
-                  Stok barang otomatis tersedia kembali untuk panitia lain.{" "}
-                  <Link href={`/lacak/${returnSuccess.ticketCode}`} className="font-bold underline">
-                    Lihat status tiket {returnSuccess.ticketCode}
-                  </Link>
+                  Stok barang otomatis tersedia kembali untuk panitia lain.
+                  {returnSuccess.trackingPath ? (
+                    <>
+                      {" "}
+                      <Link href={returnSuccess.trackingPath} className="font-bold underline">
+                        Lihat status tiket {returnSuccess.ticketCode}
+                      </Link>
+                    </>
+                  ) : null}
                 </p>
               </div>
             ) : null}
@@ -1356,8 +1367,8 @@ export function InventoryPortal({
                   Riwayat Transaksi Inventaris
                 </h2>
                 <CardDescription>
-                  Status peminjaman terbaru. Demi privasi, nomor kontak dan foto bukti hanya dapat
-                  diakses pengurus di Admin Panel.
+                  Status peminjaman terbaru. Demi privasi, nama peminjam, keperluan, nomor kontak,
+                  tautan lacak, dan foto bukti hanya dapat diakses pengurus di Admin Panel.
                 </CardDescription>
               </div>
               <div className="relative w-full sm:max-w-xs">
@@ -1369,7 +1380,7 @@ export function InventoryPortal({
                   id="inv-history-search"
                   name="historySearch"
                   type="search"
-                  placeholder="Cari kode INV, proker, barang..."
+                  placeholder="Cari kode INV, departemen, barang..."
                   value={historyQuery}
                   onChange={(e) => setHistoryQuery(e.target.value)}
                   className="pl-9"
@@ -1419,12 +1430,9 @@ export function InventoryPortal({
                   >
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Link
-                          href={`/lacak/${loan.ticketCode}`}
-                          className="border-navy-200 bg-navy-50 text-navy-900 hover:border-navy-700 rounded border px-2 py-0.5 font-mono text-xs font-bold transition-colors"
-                        >
+                        <span className="border-navy-200 bg-navy-50 text-navy-900 rounded border px-2 py-0.5 font-mono text-xs font-bold">
                           {loan.ticketCode}
-                        </Link>
+                        </span>
                         <StatusBadge status={mapLoanStatusToBadge(loan.effectiveStatus)} />
                         {loan.department ? (
                           <span className="text-foreground-muted text-xs font-semibold">
@@ -1433,23 +1441,15 @@ export function InventoryPortal({
                         ) : null}
                       </div>
                       <h3 className="text-navy-900 text-sm font-bold break-words">
-                        {loan.purpose}
+                        {loan.items.map((i) => `${i.itemName} (${i.qty}x)`).join(" · ") ||
+                          "Peminjaman Inventaris"}
                       </h3>
-                      <p className="text-foreground-muted text-xs">
-                        {loan.items.map((i) => `${i.itemName} (${i.qty}x)`).join(" · ")}
-                      </p>
                     </div>
 
                     <div className="text-foreground-muted shrink-0 text-xs sm:text-right">
                       <p>
                         {formatHumanDateId(loan.borrowDate)} – {formatHumanDateId(loan.dueDate)}
                       </p>
-                      <Link
-                        href={`/lacak/${loan.ticketCode}`}
-                        className="text-navy-700 mt-1 inline-block font-semibold hover:underline"
-                      >
-                        Lacak detail →
-                      </Link>
                     </div>
                   </article>
                 ))}

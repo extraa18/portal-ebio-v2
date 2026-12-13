@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { telegramNotifications, tickets, type TicketRow } from "@/db/schema";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getSettingValue, setSettingValue } from "@/lib/settings";
+import { buildPublicTrackingPath } from "@/modules/tickets/tracking-token";
 import type { ServiceType } from "@/types";
 import { isTelegramConfigured, sendTelegramMessage } from "./client";
 import {
@@ -85,7 +86,7 @@ export async function enqueueNewTicketTelegramNotification(params: {
   }
 
   const cleanOrigin = params.origin.replace(/\/$/, "");
-  const trackingUrl = `${cleanOrigin}/lacak/${params.ticket.code}`;
+  const trackingUrl = `${cleanOrigin}${buildPublicTrackingPath(params.ticket.code, params.ticket.publicToken)}`;
   const adminUrl = `${cleanOrigin}/admin/tiket/${params.ticket.id}`;
   const inventoryAdminUrl =
     params.ticket.service === "inventaris"
@@ -231,6 +232,7 @@ export async function processTelegramRetryQueue(options?: {
       threadId: row.thread_id,
       html: row.payload_html,
       replyMarkup: row.reply_markup,
+      disableWebPagePreview: true,
     });
 
     if (delivery.ok) {

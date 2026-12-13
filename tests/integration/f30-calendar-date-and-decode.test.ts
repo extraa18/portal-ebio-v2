@@ -77,10 +77,18 @@ describe("F-30: real calendar date validation & safe decodeURIComponent", () => 
     expect(exportRes.status).toBe(200);
   });
 
-  it("does NOT throw URIError on malformed percent-encoding in /lacak/[kode]", async () => {
-    const element = await TrackTicketPage({
-      params: Promise.resolve({ kode: "%E0%A4%A" }),
-    });
-    expect(element).toBeTruthy();
+  it("does NOT throw URIError on malformed percent-encoding in /lacak/[kode] (triggers clean 404 instead)", async () => {
+    let caught: unknown;
+    try {
+      await TrackTicketPage({
+        params: Promise.resolve({ kode: "%E0%A4%A" }),
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeDefined();
+    expect(caught).not.toBeInstanceOf(URIError);
+    expect((caught as { digest?: string }).digest).toContain("NEXT_HTTP_ERROR_FALLBACK;404");
   });
 });

@@ -13,6 +13,7 @@ import {
   telegramNotifications,
   tickets,
 } from "@/db/schema";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { setSettingValue } from "@/lib/settings";
 import { processTelegramRetryQueue, saveTelegramRouting } from "@/modules/telegram/queue";
 import { resetAndSeedTestDb } from "../helpers/db";
@@ -165,6 +166,7 @@ describe("F-16: non-spoofable IP extraction, global hourly quotas, and Telegram 
         .insert(tickets)
         .values({
           code,
+          publicToken: generatePublicTrackingToken(),
           service: "inventaris",
           status: "diproses",
           title: `Pinjam ${code}`,

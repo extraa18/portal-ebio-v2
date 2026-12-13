@@ -9,6 +9,7 @@ import {
   runDataRetentionCleanup,
 } from "@/modules/admin/retention";
 import { CATALOG_BUCKET, PROOFS_BUCKET } from "@/modules/inventory/storage";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { testFetchMocks } from "../helpers/mocks/fetch-router";
 
@@ -34,6 +35,7 @@ describe("F-12 — Pre-Purge Storage Photo Cleanup & Orphan Storage Reconciliati
       .insert(tickets)
       .values({
         code: "INV-1201",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "selesai",
         title: "Tiket Kedaluwarsa Masih Punya Foto",
@@ -126,6 +128,7 @@ describe("F-12 — Pre-Purge Storage Photo Cleanup & Orphan Storage Reconciliati
       .insert(tickets)
       .values({
         code: "INV-1202",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "selesai",
         title: "Pinjam Foto Valid",
@@ -195,6 +198,7 @@ describe("F-12 — Pre-Purge Storage Photo Cleanup & Orphan Storage Reconciliati
       .insert(tickets)
       .values({
         code: "INV-1210",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "selesai",
         title: "Pinjam Safeguard Age",
@@ -260,6 +264,7 @@ describe("F-12 — Pre-Purge Storage Photo Cleanup & Orphan Storage Reconciliati
       .insert(tickets)
       .values({
         code: "INV-1211",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "selesai",
         title: "Pinjam Safeguard Cap 100",

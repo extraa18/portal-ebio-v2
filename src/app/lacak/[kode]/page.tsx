@@ -1,30 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  CalendarDays,
-  CheckCircle2,
-  Clock,
-  FileSearch,
-  ShieldCheck,
-  UserCheck,
-} from "lucide-react";
+import { notFound } from "next/navigation";
+import { ArrowLeft, CalendarDays, CheckCircle2, Clock, ShieldCheck, UserCheck } from "lucide-react";
 import { QuickTrackBar } from "@/components/home/quick-track-bar";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { CopyUrlButton } from "@/components/shortener/copy-url-button";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { safeDecodeURIComponent } from "@/lib/date-utils";
 import { formatHumanDateId } from "@/modules/tickets/message-template";
-import { getPublicTicketByCode } from "@/modules/tickets/service";
+import { getPublicTicketByTrackingCode } from "@/modules/tickets/service";
 import type { ServiceType } from "@/types";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Lacak Status Tiket",
-  description: "Pelacakan publik status pengajuan layanan E-BIO PENS tanpa login.",
+  description: "Pelacakan status pengajuan layanan E-BIO PENS tanpa login.",
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+  },
 };
 
 const SERVICE_META: Record<ServiceType, { label: string; unit: string }> = {
@@ -54,59 +51,10 @@ interface TrackTicketPageProps {
 export default async function TrackTicketPage({ params }: TrackTicketPageProps) {
   const { kode } = await params;
   const decoded = safeDecodeURIComponent(kode);
-  const normalizedCode = decoded ? decoded.trim().toUpperCase() : "";
-  const ticket = normalizedCode ? await getPublicTicketByCode(normalizedCode) : null;
+  const ticket = decoded ? await getPublicTicketByTrackingCode(decoded) : null;
 
   if (!ticket) {
-    return (
-      <PortalShell>
-        <div className="mx-auto max-w-xl space-y-6 px-4 py-10 sm:py-16">
-          <Link
-            href="/"
-            className="text-foreground-muted hover:text-navy-700 inline-flex items-center gap-1.5 text-sm font-medium transition-colors"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            <span>Kembali ke Beranda</span>
-          </Link>
-
-          <Card className="shadow-[var(--shadow-card)]">
-            <CardHeader className="space-y-3">
-              <div className="flex items-center gap-3">
-                <span className="border-border bg-surface-subtle text-navy-700 flex size-11 shrink-0 items-center justify-center rounded-xl border">
-                  <FileSearch className="size-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="text-foreground-muted font-mono text-xs font-semibold uppercase">
-                    Kode: {normalizedCode || "-"}
-                  </p>
-                  <h1 className="font-heading text-navy-900 text-2xl font-bold tracking-tight">
-                    Tiket tidak ditemukan
-                  </h1>
-                </div>
-              </div>
-              <CardDescription>
-                Pastikan penulisan kode tiket sudah benar (contoh:{" "}
-                <span className="text-foreground font-mono">SRT-0001</span>). Tiket yang sudah
-                dihapus atau belum selesai dikirim tidak akan muncul di sini.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <div className="border-border bg-background rounded-xl border p-4">
-                <QuickTrackBar />
-              </div>
-              <div className="flex flex-wrap gap-2.5">
-                <Button asChild variant="default">
-                  <Link href="/sop/surat">Ajukan Permintaan Surat</Link>
-                </Button>
-                <Button asChild variant="outline">
-                  <Link href="/">Kembali ke Beranda</Link>
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </PortalShell>
-    );
+    notFound();
   }
 
   const serviceInfo = SERVICE_META[ticket.service];
@@ -131,8 +79,8 @@ export default async function TrackTicketPage({ params }: TrackTicketPageProps) 
                   {ticket.code}
                 </span>
                 <CopyUrlButton
-                  value={ticket.code}
-                  label="Salin"
+                  value={ticket.publicTrackingCode}
+                  label="Salin Kode Lacak"
                   copiedLabel="Tersalin"
                   variant="ghost"
                   size="sm"
@@ -260,8 +208,9 @@ export default async function TrackTicketPage({ params }: TrackTicketPageProps) 
             <div className="border-border bg-surface-subtle/50 text-foreground-muted flex items-start gap-2.5 rounded-xl border p-3.5 text-xs leading-relaxed">
               <ShieldCheck className="text-navy-700 mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <p>
-                Demi privasi, nama peminta, NRP, nomor WhatsApp, dan catatan internal pengurus tidak
-                ditampilkan di halaman pelacakan publik.
+                Tautan pelacakan ini menggunakan token acak pribadi dan tidak diindeks mesin
+                pencari. Nama peminta, NRP, nomor WhatsApp, dan catatan internal pengurus tidak
+                ditampilkan di halaman ini.
               </p>
             </div>
           </CardContent>

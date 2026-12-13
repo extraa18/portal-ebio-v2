@@ -13,6 +13,7 @@ import { setSettingValue } from "@/lib/settings";
 import { DEFAULT_RETENTION_POLICY, runDataRetentionCleanup } from "@/modules/admin/retention";
 import { getTodayWibDateString } from "@/modules/forms/validators";
 import { PROOFS_BUCKET } from "@/modules/inventory/storage";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { getLinkAnalytics } from "@/modules/shortener/service";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { testFetchMocks } from "../helpers/mocks/fetch-router";
@@ -159,6 +160,7 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
       .insert(tickets)
       .values({
         code: "SRT-4001",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Surat 7 Bulan",
@@ -180,6 +182,7 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
       .insert(tickets)
       .values({
         code: "SRT-4002",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Surat 25 Bulan",
@@ -196,6 +199,7 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
       .insert(tickets)
       .values({
         code: "SRT-4003",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Surat Ditahan",
@@ -213,6 +217,7 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
       .insert(tickets)
       .values({
         code: "SRT-4004",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "diproses",
         title: "Surat Masih Diproses",
@@ -228,6 +233,7 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
       .insert(tickets)
       .values({
         code: "INV-4005",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "selesai",
         title: "Pinjam 4 Bulan",
@@ -272,6 +278,7 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
       .insert(tickets)
       .values({
         code: "INV-4006",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "selesai",
         title: "Pinjam Terbaru Valid",

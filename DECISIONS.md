@@ -479,6 +479,24 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-024 — Token Pelacakan Publik (`public_token`), HTTP 404 Murni (Hapus `loading.tsx`), & Rotasi Token Admin
+
+- **Tanggal:** 2026-12-13
+- **Tahap:** Fase 2 Perbaikan — Tahap R5b (`F-15` / Keputusan D3)
+- **Status:** Ditetapkan
+- **Akar Masalah:**
+  1. Kode tiket berurutan (`SRT-0001`, `SRT-0002`, ...) dapat ditebak oleh pengunjung anonim untuk mengenumerasi judul kegiatan, departemen, dan progres seluruh tiket publik.
+  2. Keberadaan `src/app/lacak/[kode]/loading.tsx` di Next.js App Router membungkus segmen rute dalam `<Suspense>`, memaksa server mengirim header HTTP **`200`** (streaming skeleton) sebelum `page.tsx` sempat memanggil `notFound()`. Akibatnya respons "tidak ditemukan" tetap mengembalikan status HTTP `200` (soft-404) alih-alih `404` murni.
+  3. Riwayat publik inventaris (`GET /api/inventory/history`) sebelumnya menampilkan kolom `purpose` (keperluan proker) serta tautan langsung `/lacak/INV-XXXX`.
+- **Keputusan:**
+  1. **Skema & Token Kriptografis:** Menambah kolom `tickets.public_token` (`text NOT NULL`, indeks unik `tickets_public_token_uidx`, constraint format `^[abcdefghjkmnpqrstuvwxyz23456789]{8}$`). Token 8 karakter dibuat via `crypto.randomBytes` dengan _rejection sampling_ tanpa modulo bias ($31^8 \approx 8{,}53 \times 10^{11}$ kombinasi) memakai alfabet tanpa karakter rancu (`0/o/1/l/i`). Format tautan publik menjadi `/lacak/SRT-0142-k7m2x9q4`.
+  2. **Hapus `src/app/lacak/[kode]/loading.tsx` & Respons 404 Seragam:** `loading.tsx` dihapus permanen pada segmen `/lacak/[kode]` agar Next.js menuntaskan pencarian sebelum mengirim status HTTP dan mengembalikan **HTTP `404` murni**. Seluruh permintaan `/lacak/*` yang kode/tokennya tidak valid di-rewrite internal oleh `src/proxy.ts` ke target statis `/lacak-tidak-ditemukan` (di luar matcher `/lacak/:path*` agar counter tidak terhitung ganda, memanggil `notFound()` tanpa menggemakan input pengguna), sehingga 100% tebakan kode pendek maupun token salah menghasilkan status `404` dan isi respons identik (SHA-256 tunggal) tanpa oracle waktu.
+  3. **Header Privasi & Metadata Generik:** Seluruh respons `/lacak/*` (200, 404, maupun 429) membawa `Cache-Control: no-store, private`, `Referrer-Policy: no-referrer`, dan `X-Robots-Tag: noindex, nofollow`. Metadata halaman memakai judul generik `"Lacak Status Tiket"` dan `robots: noindex, nofollow`.
+  4. **Immutability Trigger & Rotasi Admin Penuh:** Trigger `BEFORE UPDATE` (`private.guard_ticket_public_token_change`) pada `public.tickets` menolak perubahan `public_token` langsung (`SQLSTATE 42501`), kecuali melalui transaksi `rotateTicketPublicToken` (`POST /api/admin/tickets/[id]/rotate-token`, khusus peran `admin` penuh) yang menyetel `ebio.allow_public_token_rotate = 'on'` secara transaction-local dan mencatat event internal tanpa menulis token ke catatan maupun log.
+  5. **Penempatan Token & Privasi Riwayat Publik:** Token hanya muncul di layar sukses peminta, pesan WA, pesan Telegram grup CP (`link_preview_options: { is_disabled: true }`), dan halaman detail/tombol salin admin — tidak pernah di ekspor CSV, API publik inventaris, log konsol, atau kunci cache. Kolom `purpose` dan tautan `/lacak` dihapus dari `PublicLoanView` & tab Riwayat publik inventaris.
+
+---
+
 ## Ringkasan Status Seluruh Tahap
 
 - **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**

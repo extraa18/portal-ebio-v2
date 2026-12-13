@@ -7,6 +7,7 @@ import { inventoryItems, loans, telegramNotifications, tickets } from "@/db/sche
 import { setSettingValue } from "@/lib/settings";
 import { DEFAULT_RETENTION_POLICY, runDataRetentionCleanup } from "@/modules/admin/retention";
 import { getTodayWibDateString } from "@/modules/forms/validators";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import {
   adminUpdateLoanStatus,
   completeInventoryReturn,
@@ -120,6 +121,7 @@ describe("F-09 — INV <-> loans Sync (Option a), Status Transition Matrix, Tele
       .insert(tickets)
       .values({
         code: "SRT-0901",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "baru",
         title: "Surat Uji Matriks Transisi",
@@ -333,6 +335,7 @@ describe("F-09 — INV <-> loans Sync (Option a), Status Transition Matrix, Tele
       .insert(tickets)
       .values({
         code: "SRT-0991",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "diproses",
         title: "Tiket Dibuka Kembali dengan completed_at Lama",
@@ -368,6 +371,7 @@ describe("F-09 — INV <-> loans Sync (Option a), Status Transition Matrix, Tele
       .insert(tickets)
       .values({
         code: "SRT-0992",
+        publicToken: generatePublicTrackingToken(),
         service: "surat",
         status: "selesai",
         title: "Tiket Terminal Lama",

@@ -19,6 +19,11 @@ import {
   type LoanItemSummary,
 } from "@/modules/inventory/types";
 import { formatHumanDateId, formatPhoneForDisplay } from "@/modules/tickets/message-template";
+import {
+  buildPublicTrackingPath,
+  formatPublicTrackingCode,
+  generatePublicTrackingToken,
+} from "@/modules/tickets/tracking-token";
 import type { AdminRole, ServiceType, TicketStatus } from "@/types";
 import { getRetentionPolicy, type RetentionPolicy } from "./retention";
 
@@ -232,6 +237,8 @@ export async function listAdminTickets(filters?: {
 export interface AdminTicketDetail {
   id: number;
   code: string;
+  publicTrackingCode: string;
+  trackingPath: string;
   service: ServiceType;
   status: TicketStatus;
   title: string;
@@ -327,6 +334,8 @@ export async function getAdminTicketDetail(ticketId: number): Promise<AdminTicke
   return {
     id: ticket.id,
     code: ticket.code,
+    publicTrackingCode: formatPublicTrackingCode(ticket.code, ticket.publicToken),
+    trackingPath: buildPublicTrackingPath(ticket.code, ticket.publicToken),
     service: ticket.service,
     status: ticket.status,
     title: ticket.title,
@@ -499,6 +508,100 @@ export async function updateAdminTicket(params: {
         isPublic: Boolean(params.isPublicNote),
       });
     }
+
+    return { ok: true as const, ticketId };
+  });
+
+  if (!txOutcome.ok) {
+    return txOutcome;
+  }
+
+  const detail = await getAdminTicketDetail(txOutcome.ticketId);
+  if (!detail) {
+    return { ok: false, status: 404, message: "Tiket tidak ditemukan." };
+  }
+
+  return { ok: true, detail };
+}
+
+/**
+ * Super-admin-only rotation of a ticket's `public_token` (F-15).
+ * Explicitly enables transaction-local session flag `ebio.allow_public_token_rotate = 'on'`
+ * required by DB trigger `guard_ticket_public_token_change`, retries on rare `23505` collisions,
+ * and records an internal audit event WITHOUT logging either the old or new token.
+ */
+export async function rotateTicketPublicToken(params: {
+  ticketId: number;
+  admin: AdminRow;
+}): Promise<
+  { ok: true; detail: AdminTicketDetail } | { ok: false; status: number; message: string }
+> {
+  const db = getDb();
+
+  const txOutcome = await db.transaction(async (tx) => {
+    const lockedRows = (await tx.execute(sql`
+      select id, code, status, public_token
+      from public.tickets
+      where id = ${params.ticketId}
+      for update
+    `)) as unknown as Array<{
+      id: number | string;
+      code: string;
+      status: TicketStatus;
+      public_token: string;
+    }>;
+
+    const existing = lockedRows[0];
+    if (!existing) {
+      return { ok: false as const, status: 404, message: "Tiket tidak ditemukan." };
+    }
+
+    const ticketId = Number(existing.id);
+
+    // Authorize this transaction ONLY to bypass `guard_ticket_public_token_change`
+    await tx.execute(sql`select set_config('ebio.allow_public_token_rotate', 'on', true)`);
+
+    let updated = false;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      let nextToken = generatePublicTrackingToken();
+      while (nextToken === existing.public_token) {
+        nextToken = generatePublicTrackingToken();
+      }
+      try {
+        await tx.transaction(async (sp) => {
+          await sp
+            .update(tickets)
+            .set({
+              publicToken: nextToken,
+              updatedAt: sql`now()`,
+            })
+            .where(eq(tickets.id, ticketId));
+        });
+        updated = true;
+        break;
+      } catch (err) {
+        if (getPgErrorCode(err) === "23505" && attempt < 4) {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!updated) {
+      throw new Error("Failed to rotate ticket public token after retries.");
+    }
+
+    await tx.insert(ticketEvents).values({
+      ticketId,
+      type: "internal_note",
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      actorType: "admin",
+      actorAdminId: params.admin.id,
+      actorName: params.admin.name,
+      note: `Tautan lacak publik diperbarui oleh ${params.admin.name} (tautan lama dinonaktifkan).`,
+      isPublic: false,
+    });
 
     return { ok: true as const, ticketId };
   });

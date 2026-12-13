@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rateLimits } from "@/db/schema";
 
@@ -111,6 +111,59 @@ export async function getRateLimitStatus(options: RateLimitOptions): Promise<Rat
     resetAt: row.resetAt,
     retryAfterSeconds,
   };
+}
+
+/**
+ * Fetches multiple non-incrementing rate-limit statuses in a single SQL `IN (...)` query
+ * to halve roundtrips and avoid connection-pool fan-out under burst traffic (e.g. `/lacak/*` proxy).
+ */
+export async function getRateLimitStatuses(
+  items: readonly RateLimitOptions[],
+): Promise<RateLimitResult[]> {
+  if (items.length === 0) return [];
+  const keys = items.map((item) => `${item.namespace}:${item.identifier}`);
+  const db = getDb();
+
+  const rows = await db
+    .select({
+      key: rateLimits.key,
+      count: rateLimits.count,
+      resetAt: rateLimits.resetAt,
+    })
+    .from(rateLimits)
+    .where(and(inArray(rateLimits.key, keys), gt(rateLimits.resetAt, sql`now()`)));
+
+  const rowByKey = new Map(rows.map((r) => [r.key, r]));
+  const nowMs = Date.now();
+
+  return items.map((item, idx) => {
+    const row = rowByKey.get(keys[idx]!);
+    if (!row) {
+      return {
+        allowed: true,
+        count: 0,
+        limit: item.limit,
+        remaining: item.limit,
+        resetAt: new Date(nowMs + item.windowSeconds * 1000),
+        retryAfterSeconds: 0,
+      };
+    }
+
+    const allowed = row.count < item.limit;
+    const remaining = Math.max(0, item.limit - row.count);
+    const retryAfterSeconds = allowed
+      ? 0
+      : Math.max(1, Math.ceil((row.resetAt.getTime() - nowMs) / 1000));
+
+    return {
+      allowed,
+      count: row.count,
+      limit: item.limit,
+      remaining,
+      resetAt: row.resetAt,
+      retryAfterSeconds,
+    };
+  });
 }
 
 export type GlobalHourlyQuotaKind = "tickets" | "uploads" | "shortener";

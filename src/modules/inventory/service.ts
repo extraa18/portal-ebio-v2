@@ -10,6 +10,7 @@ import {
   ticketCounters,
   ticketEvents,
   tickets,
+  type TicketRow,
 } from "@/db/schema";
 import { isValidCalendarDate } from "@/lib/date-utils";
 import { getSettingValue, setSettingValue } from "@/lib/settings";
@@ -30,6 +31,11 @@ import {
   getServiceMessageIntro,
 } from "@/modules/tickets/service";
 import { getTicketStatusForLoanStatus } from "@/modules/tickets/status";
+import {
+  buildPublicTrackingPath,
+  formatPublicTrackingCode,
+  generatePublicTrackingToken,
+} from "@/modules/tickets/tracking-token";
 import {
   SERVICE_PREFIX_MAP,
   type ItemCondition,
@@ -338,6 +344,7 @@ export interface CreateInventoryLoanResult {
     dueDate: string;
     items: LoanItemSummary[];
   };
+  publicTrackingCode: string;
   trackingPath: string;
   trackingUrl: string;
   cpName: string;
@@ -528,28 +535,44 @@ export async function createInventoryLoan(params: {
 
     const code = formatTicketCode(counter.prefix, counter.lastNumber);
 
-    // 4. Insert unified `INV-*` ticket
-    const [createdTicket] = await tx
-      .insert(tickets)
-      .values({
-        code,
-        service: "inventaris",
-        status: ticketStatus,
-        title: params.purpose.trim(),
-        department: params.department.trim(),
-        payload: {
-          purpose: params.purpose.trim(),
-          borrowDate: params.borrowDate,
-          dueDate: params.dueDate,
-          items: itemSummaries,
-          note: params.note?.trim() || "",
-          requireApproval: policy.requireApproval,
-        },
-        requesterName: params.borrowerName.trim(),
-        requesterContact: phone.normalized,
-        dueDate: params.dueDate,
-      })
-      .returning();
+    // 4. Insert unified `INV-*` ticket with cryptographic `public_token` (F-15)
+    let createdTicket: TicketRow | undefined;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const publicToken = generatePublicTrackingToken();
+      try {
+        const [inserted] = await tx.transaction(async (sp) =>
+          sp
+            .insert(tickets)
+            .values({
+              code,
+              publicToken,
+              service: "inventaris",
+              status: ticketStatus,
+              title: params.purpose.trim(),
+              department: params.department.trim(),
+              payload: {
+                purpose: params.purpose.trim(),
+                borrowDate: params.borrowDate,
+                dueDate: params.dueDate,
+                items: itemSummaries,
+                note: params.note?.trim() || "",
+                requireApproval: policy.requireApproval,
+              },
+              requesterName: params.borrowerName.trim(),
+              requesterContact: phone.normalized,
+              dueDate: params.dueDate,
+            })
+            .returning(),
+        );
+        createdTicket = inserted;
+        break;
+      } catch (err) {
+        if (getPgErrorCode(err) === "23505" && attempt < 4) {
+          continue;
+        }
+        throw err;
+      }
+    }
 
     if (!createdTicket) {
       throw new Error("Failed to insert inventaris ticket.");
@@ -609,7 +632,11 @@ export async function createInventoryLoan(params: {
   }
 
   const cleanOrigin = params.origin.replace(/\/$/, "");
-  const trackingPath = `/lacak/${txResult.ticket.code}`;
+  const publicTrackingCode = formatPublicTrackingCode(
+    txResult.ticket.code,
+    txResult.ticket.publicToken,
+  );
+  const trackingPath = buildPublicTrackingPath(txResult.ticket.code, txResult.ticket.publicToken);
   const trackingUrl = `${cleanOrigin}${trackingPath}`;
 
   const [contact, intro] = await Promise.all([
@@ -666,6 +693,7 @@ export async function createInventoryLoan(params: {
         dueDate: params.dueDate,
         items: txResult.itemSummaries,
       },
+      publicTrackingCode,
       trackingPath,
       trackingUrl,
       cpName: contact.name,
@@ -740,6 +768,7 @@ interface LockedLoanTicketRow {
   status: LoanStatus;
   borrower_contact: string | null;
   ticket_code: string;
+  ticket_public_token: string;
   ticket_status: "baru" | "diproses" | "selesai" | "ditolak" | "dibatalkan";
 }
 
@@ -755,7 +784,8 @@ export async function completeInventoryReturn(params: {
   returnPhotoPath: string;
   returnConditionNote?: string;
 }): Promise<
-  { ok: true; ticketCode: string; loanId: number } | { ok: false; status: number; message: string }
+  | { ok: true; ticketCode: string; loanId: number; trackingPath: string }
+  | { ok: false; status: number; message: string }
 > {
   const normalizedCode = params.ticketCode.trim().toUpperCase();
   const normalizedLast4 = params.phoneLast4.trim();
@@ -769,6 +799,7 @@ export async function completeInventoryReturn(params: {
         l.status,
         l.borrower_contact,
         t.code as ticket_code,
+        t.public_token as ticket_public_token,
         t.status as ticket_status
       from public.loans l
       inner join public.tickets t on t.id = l.ticket_id
@@ -836,7 +867,12 @@ export async function completeInventoryReturn(params: {
       isPublic: true,
     });
 
-    return { ok: true, ticketCode: loanRow.ticket_code, loanId };
+    return {
+      ok: true,
+      ticketCode: loanRow.ticket_code,
+      loanId,
+      trackingPath: buildPublicTrackingPath(loanRow.ticket_code, loanRow.ticket_public_token),
+    };
   });
 }
 
@@ -1053,7 +1089,8 @@ async function fetchItemsMapForLoans(loanIds: number[]): Promise<Map<number, Loa
 }
 
 /**
- * Privacy-safe public transaction history (ZERO PII: no borrower name, no phone, no private proof URL).
+ * Privacy-safe public transaction history (ZERO PII & ZERO purpose/token: no borrower name,
+ * no phone, no purpose, no public_token, no private proof URL — F-15).
  */
 export async function listPublicLoans(options?: {
   status?: string;
@@ -1069,7 +1106,6 @@ export async function listPublicLoans(options?: {
       id: loans.id,
       ticketCode: tickets.code,
       department: loans.department,
-      purpose: loans.purpose,
       borrowDate: loans.borrowDate,
       dueDate: loans.dueDate,
       returnedAt: loans.returnedAt,
@@ -1089,7 +1125,6 @@ export async function listPublicLoans(options?: {
       id: row.id,
       ticketCode: row.ticketCode,
       department: row.department,
-      purpose: row.purpose,
       borrowDate: row.borrowDate,
       dueDate: row.dueDate,
       returnedAt: row.returnedAt ? row.returnedAt.toISOString() : null,
@@ -1105,7 +1140,6 @@ export async function listPublicLoans(options?: {
       if (normalizedQuery) {
         const haystack = [
           loan.ticketCode,
-          loan.purpose,
           loan.department ?? "",
           ...loan.items.map((i) => i.itemName),
         ]
@@ -1282,6 +1316,7 @@ export async function sendOverdueInventoryReminders(origin: string): Promise<{
     .select({
       id: loans.id,
       ticketCode: tickets.code,
+      ticketPublicToken: tickets.publicToken,
       department: loans.department,
       purpose: loans.purpose,
       borrowerName: loans.borrowerName,
@@ -1327,7 +1362,7 @@ export async function sendOverdueInventoryReminders(origin: string): Promise<{
       borrowerContact: r.borrowerContact,
       dueDate: r.dueDate,
       items: itemsMap.get(r.id) ?? [],
-      trackingUrl: `${cleanOrigin}/lacak/${r.ticketCode}`,
+      trackingUrl: `${cleanOrigin}${buildPublicTrackingPath(r.ticketCode, r.ticketPublicToken)}`,
     })),
   });
 

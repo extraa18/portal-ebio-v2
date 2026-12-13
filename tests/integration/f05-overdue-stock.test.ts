@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import { inventoryItems, loanItems, loans, tickets } from "@/db/schema";
 import { getTodayWibDateString } from "@/modules/forms/validators";
 import { adminUpdateLoanStatus } from "@/modules/inventory/service";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { createNextRequest } from "../helpers/http";
 
@@ -38,6 +39,7 @@ async function seedItemWithLoan(params: {
     .insert(tickets)
     .values({
       code: params.loanCode,
+      publicToken: generatePublicTrackingToken(),
       service: "inventaris",
       status: params.status === "pending_approval" ? "baru" : "diproses",
       title: `Pinjam ${params.itemName}`,

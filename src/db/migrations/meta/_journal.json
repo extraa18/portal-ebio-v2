@@ -8,6 +8,13 @@
       "when": 1797016857091,
       "tag": "0000_flippant_hobgoblin",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0001_add_ticket_public_token",
+      "breakpoints": true
     }
   ]
 }

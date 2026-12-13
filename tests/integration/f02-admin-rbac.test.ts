@@ -40,11 +40,13 @@ import {
   GET as getAdminTicketById,
   PATCH as patchAdminTicketById,
 } from "@/app/api/admin/tickets/[id]/route";
+import { POST as postRotateTicketToken } from "@/app/api/admin/tickets/[id]/rotate-token/route";
 import { getDb } from "@/db";
 import { admins, inventoryItems, links, loanItems, loans, tickets } from "@/db/schema";
 import { getAllEditableSettings } from "@/modules/admin/service";
 import { PROOFS_BUCKET } from "@/modules/inventory/storage";
 import { saveTelegramRouting } from "@/modules/telegram/queue";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { asAdmin, asNonWhitelisted, asOperator, clearTestSession } from "../helpers/auth";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { createNextRequest, invokeRouteHandler } from "../helpers/http";
@@ -82,6 +84,7 @@ const KNOWN_ADMIN_ROUTE_FILES = [
   "shortener/route.ts",
   "telegram/action/route.ts",
   "telegram/routing/route.ts",
+  "tickets/[id]/rotate-token/route.ts",
   "tickets/[id]/route.ts",
   "tickets/route.ts",
 ] as const;
@@ -158,6 +161,7 @@ describe("F-02 — Admin API RBAC & Exhaustive Guard Scanner", () => {
         .insert(tickets)
         .values({
           code: "INV-0001",
+          publicToken: generatePublicTrackingToken(),
           service: "inventaris",
           status: "diproses",
           title: "Peminjaman Uji RBAC",
@@ -325,6 +329,18 @@ describe("F-02 — Admin API RBAC & Exhaustive Guard Scanner", () => {
                 body: { active: false },
               }),
               { params: { id: String(extraAdminId) } },
+            ),
+          expectedAdminStatus: [200],
+        },
+        {
+          name: "POST /api/admin/tickets/[id]/rotate-token (F-15)",
+          call: () =>
+            invokeRouteHandler(
+              postRotateTicketToken,
+              createNextRequest(`/api/admin/tickets/${ticketId}/rotate-token`, {
+                method: "POST",
+              }),
+              { params: { id: String(ticketId) } },
             ),
           expectedAdminStatus: [200],
         },

@@ -368,7 +368,7 @@ export function formatHelpCommandReplyHtml(): string {
     "<b>Bot Portal E-BIO PENS</b>",
     "",
     "<b>Perintah tersedia:</b>",
-    "• <code>/status SRT-0001</code> — Cek status dan penangani tiket.",
+    "• <code>/status SRT-0001-k7m2x9q4</code> — Cek status dan penangani tiket menggunakan kode lacak lengkap.",
     "• <code>/id</code> — Tampilkan Chat ID grup &amp; Thread ID topik ini untuk pengaturan Admin Panel.",
     "• <code>/bantuan</code> — Tampilkan panduan ini.",
     "",

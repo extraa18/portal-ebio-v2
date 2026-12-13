@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { inventoryItems, loanItems, loans, tickets } from "@/db/schema";
 import { createAdminAccount } from "@/modules/admin/service";
 import { deleteInventoryItem } from "@/modules/inventory/service";
+import { generatePublicTrackingToken } from "@/modules/tickets/tracking-token";
 import { asAdmin } from "../helpers/auth";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { createNextRequest, invokeRouteHandler } from "../helpers/http";
@@ -97,6 +98,7 @@ describe("F-27: extract PostgreSQL error code from DrizzleQueryError.cause", () 
       .insert(tickets)
       .values({
         code: "INV-0001",
+        publicToken: generatePublicTrackingToken(),
         service: "inventaris",
         status: "diproses",
         title: "Pinjam Mic F27",

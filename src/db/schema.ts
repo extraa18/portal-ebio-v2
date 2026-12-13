@@ -151,6 +151,8 @@ export const tickets = pgTable(
   {
     id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
     code: text("code").notNull(),
+    // Cryptographic 8-char suffix required for public /lacak/[code]-[token] access (DEC-024 / F-15)
+    publicToken: text("public_token").notNull(),
     service: serviceTypeEnum("service").notNull(),
     status: ticketStatusEnum("status").notNull().default("baru"),
     // Short public-safe summary (e.g., event name / loan purpose) shown on /lacak/[code]
@@ -176,6 +178,11 @@ export const tickets = pgTable(
   },
   (t) => [
     uniqueIndex("tickets_code_uidx").on(t.code),
+    uniqueIndex("tickets_public_token_uidx").on(t.publicToken),
+    check(
+      "tickets_public_token_format_chk",
+      sql`${t.publicToken} ~ '^[abcdefghjkmnpqrstuvwxyz23456789]{8}$'`,
+    ),
     index("tickets_service_status_created_idx").on(t.service, t.status, t.createdAt.desc()),
     index("tickets_status_created_idx").on(t.status, t.createdAt.desc()),
     index("tickets_department_idx")

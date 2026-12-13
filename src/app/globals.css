@@ -30,8 +30,8 @@
   --gold-100: #fdf3b8;
   --gold-400: #f2ca13;
   --gold-500: #dfb606;
-  --gold-600: #a17c00;
-  --gold-800: #6b5200;
+  --gold-600: #a17c00; /* 3.89:1 di atas #FFFFFF — khusus border/ikon non-teks (>= 3:1 WCAG 1.4.11); untuk teks normal gunakan --gold-800 */
+  --gold-800: #6b5200; /* 7.42:1 di atas #FFFFFF, 7.17:1 di atas --gold-50 (WCAG AAA) */
 
   /* Brand Semantic Roles (shadcn/ui compatible) */
   --primary: var(--navy-700);

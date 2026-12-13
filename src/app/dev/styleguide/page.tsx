@@ -41,13 +41,13 @@ const COLOR_GROUPS = [
       {
         token: "navy-700",
         hex: "#104A7B",
-        usage: "Warna primer tombol & tautan (9.1:1)",
+        usage: "Warna primer tombol & tautan (9.2:1)",
         darkText: false,
       },
       {
         token: "navy-900",
         hex: "#092A47",
-        usage: "Jangkar gelap / panel / footer (15.1:1)",
+        usage: "Jangkar gelap / panel / footer (14.6:1)",
         darkText: false,
       },
     ],
@@ -60,19 +60,19 @@ const COLOR_GROUPS = [
       {
         token: "gold-400",
         hex: "#F2CA13",
-        usage: "Aksen pita & CTA gold (tinta #131313, 12.4:1)",
+        usage: "Aksen pita & CTA gold (tinta #131313, 11.7:1)",
         darkText: true,
       },
       {
         token: "gold-600",
         hex: "#A17C00",
-        usage: "Border / ikon kuning di latar terang",
+        usage: "Khusus border / ikon non-teks (3.89:1 di putih — jangan dipakai untuk teks normal)",
         darkText: true,
       },
       {
         token: "gold-800",
         hex: "#6B5200",
-        usage: "Teks aksesibel di atas tint kuning (7.4:1)",
+        usage: "Teks aksesibel di atas tint kuning (7.2:1) & putih (7.4:1)",
         darkText: false,
       },
     ],
@@ -115,7 +115,7 @@ const COLOR_GROUPS = [
       {
         token: "success-fg",
         hex: "#1D5E15",
-        usage: "Teks hijau daun aksesibel (7.6:1)",
+        usage: "Teks hijau daun aksesibel di latar success-bg (7.2:1)",
         darkText: false,
       },
       { token: "danger-bg", hex: "#FDF0F3", usage: "Latar Ditolak / Terlambat", darkText: true },

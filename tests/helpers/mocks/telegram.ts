@@ -13,6 +13,7 @@ export interface TelegramMockController {
   setMemberStatus: (chatId: string | number, userId: number, status: string) => void;
   setDefaultMemberStatus: (status: string) => void;
   setMethodDelay: (method: string, delayMs: number) => void;
+  setMethodFailure: (method: string, mode: "network" | "http500" | "malformed" | null) => void;
   getWebhookUrl: () => string;
   reset: () => void;
   handleFetch: (url: URL, init?: RequestInit) => Promise<Response> | null;
@@ -37,6 +38,7 @@ export function createTelegramApiMock(): TelegramMockController {
   let registeredWebhookUrl = "";
   const memberStatuses = new Map<string, string>();
   const methodDelays = new Map<string, number>();
+  const methodFailures = new Map<string, "network" | "http500" | "malformed">();
 
   function reset() {
     calls.length = 0;
@@ -48,6 +50,7 @@ export function createTelegramApiMock(): TelegramMockController {
     registeredWebhookUrl = "";
     memberStatuses.clear();
     methodDelays.clear();
+    methodFailures.clear();
   }
 
   reset();
@@ -84,6 +87,23 @@ export function createTelegramApiMock(): TelegramMockController {
 
     if (isDown) {
       throw new Error(`connect ECONNREFUSED https://api.telegram.org/bot${token}/${method}`);
+    }
+
+    const injectedFailure = methodFailures.get(method);
+    if (injectedFailure === "network") {
+      throw new Error(`socket hang up https://api.telegram.org/bot${token}/${method}`);
+    }
+    if (injectedFailure === "http500") {
+      return new Response(
+        JSON.stringify({ ok: false, error_code: 500, description: "Internal Server Error" }),
+        { status: 500, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (injectedFailure === "malformed") {
+      return new Response(JSON.stringify({ ok: true, result: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
     }
 
     if (expectedToken && token !== expectedToken) {
@@ -211,6 +231,13 @@ export function createTelegramApiMock(): TelegramMockController {
     },
     setMethodDelay: (method, delayMs) => {
       methodDelays.set(method, delayMs);
+    },
+    setMethodFailure: (method, mode) => {
+      if (mode === null) {
+        methodFailures.delete(method);
+      } else {
+        methodFailures.set(method, mode);
+      }
     },
     getWebhookUrl: () => registeredWebhookUrl,
     reset,

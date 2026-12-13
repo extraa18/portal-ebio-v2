@@ -67,7 +67,7 @@ async function telegramApiRequest<T>(
       };
     };
 
-    if (!response.ok || !data.ok || data.result === undefined) {
+    if (!response.ok || !data.ok || data.result === undefined || data.result === null) {
       const errorCode = data.error_code ?? response.status;
       const bodyRetryAfter = data.parameters?.retry_after;
       const headerRetryAfterRaw = response.headers.get("retry-after");

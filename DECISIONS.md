@@ -511,6 +511,17 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-026 — Verifikasi Keanggotaan Grup Telegram Secara Real-Time (`getChatMember`) Tanpa Cache & Fail-Closed
+
+- **Tanggal:** 2026-12-13
+- **Tahap:** Fase 2 Perbaikan — Penguatan R6 (`F-35`)
+- **Status:** Ditetapkan
+- **Keputusan:**
+  1. **Tanpa Cache (`getChatMember` langsung tiap permintaan):** Setiap perintah `/status` & `/id` di grup CP resmi maupun penekanan tombol `Ambil`/`Selesai` diverifikasi langsung ke Telegram Bot API (`getChatMember`) tanpa menyimpan cache lokal. Alasan: volume perintah/tombol grup CP sangat rendah (puluhan per hari) sehingga tidak membebani kuota Telegram, sementara ketiadaan cache memastikan anggota yang baru dikeluarkan (_kicked_/_left_) saat pergantian pengurus langsung kehilangan akses seketika tanpa jendela celah cache basi.
+  2. **Ketat _Fail-Closed_ (`verifyActiveGroupMember`):** Apabila panggilan `getChatMember` ke Telegram gagal karena gangguan jaringan, timeout (8 detik), HTTP `4xx`/`5xx`/`429`, respons `null`/malformed, atau mengembalikan status selain `creator`, `administrator`, atau `member` (termasuk `left`, `kicked`, `restricted`), sistem **selalu menolak** permintaan: perintah grup menerima balasan penolakan seragam yang sama persis dengan DM non-admin (tanpa membocorkan keberadaan tiket) dan callback tombol tidak mengubah status tiket.
+
+---
+
 ## Ringkasan Status Seluruh Tahap
 
 - **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**

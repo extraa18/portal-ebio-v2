@@ -129,6 +129,24 @@ function isAuthorizedChatForService(
   return Boolean(target?.enabled && target.chatId.trim() === String(chatId));
 }
 
+/**
+ * Real-time, non-cached group membership verification via Telegram `getChatMember` (DEC-026).
+ * Strictly fail-closed: any network error, timeout, HTTP 4xx/5xx, malformed result, or status
+ * outside `{"creator", "administrator", "member"}` returns `false`.
+ */
+async function verifyActiveGroupMember(chatId: number, userId: number): Promise<boolean> {
+  try {
+    const membership = await getTelegramChatMember({ chatId, userId });
+    return Boolean(
+      membership.ok &&
+      typeof membership.result?.status === "string" &&
+      ACTIVE_MEMBER_STATUSES.has(membership.result.status),
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function isAuthorizedCommandSender(message: TelegramMessage): Promise<boolean> {
   const from = message.from;
   if (!from || from.is_bot) return false;
@@ -148,11 +166,7 @@ async function isAuthorizedCommandSender(message: TelegramMessage): Promise<bool
     if (!isEnabledCpChat(routing, message.chat.id)) {
       return false;
     }
-    const membership = await getTelegramChatMember({
-      chatId: message.chat.id,
-      userId: from.id,
-    });
-    return Boolean(membership.ok && ACTIVE_MEMBER_STATUSES.has(membership.result.status));
+    return verifyActiveGroupMember(message.chat.id, from.id);
   }
 
   return false;
@@ -291,9 +305,9 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
     return;
   }
 
-  // 2. Verify the presser is an active member of that CP Telegram group
-  const membership = await getTelegramChatMember({ chatId, userId: callback.from.id });
-  if (!membership.ok || !ACTIVE_MEMBER_STATUSES.has(membership.result.status)) {
+  // 2. Verify the presser is an active member of that CP Telegram group (real-time, fail-closed — DEC-026)
+  const isActiveMember = await verifyActiveGroupMember(chatId, callback.from.id);
+  if (!isActiveMember) {
     await answerTelegramCallbackQuery({
       callbackQueryId: callback.id,
       text: "Hanya anggota aktif grup CP yang dapat memperbarui status tiket.",

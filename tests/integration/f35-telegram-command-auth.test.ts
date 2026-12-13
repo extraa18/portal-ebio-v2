@@ -219,4 +219,116 @@ describe("F-35 — Restrict Telegram /status & /id to Official CP Groups and Reg
     expect(replyCount).toBeLessThan(25);
     expect(replyCount).toBeGreaterThan(0);
   });
+
+  it("fails closed on /status and inline button callbacks whenever Telegram getChatMember fails (HTTP 500, network error, malformed response, or left/restricted)", async () => {
+    const db = getDb();
+    const [ticketRow] = await db
+      .select()
+      .from(tickets)
+      .where(eq(tickets.code, ticketCode))
+      .limit(1);
+    expect(ticketRow).toBeDefined();
+
+    // Capture baseline uniform denial message from stranger DM
+    testFetchMocks.telegram.calls.length = 0;
+    await sendUpdate(
+      {
+        message_id: 200,
+        from: { id: STRANGER_TG_ID, is_bot: false, first_name: "Stranger" },
+        chat: { id: STRANGER_TG_ID, type: "private" },
+        text: `/status ${ticketCode}-${ticketToken}`,
+      },
+      35300,
+    );
+    const baselineDenial = String(
+      testFetchMocks.telegram.calls.find((c) => c.method === "sendMessage")?.body.text ?? "",
+    );
+    expect(baselineDenial.length).toBeGreaterThan(10);
+
+    const failureModes: Array<"http500" | "network" | "malformed"> = [
+      "http500",
+      "network",
+      "malformed",
+    ];
+
+    for (let i = 0; i < failureModes.length; i++) {
+      const mode = failureModes[i]!;
+      testFetchMocks.telegram.setMethodFailure("getChatMember", mode);
+
+      // 1. /status command inside official CP group MUST fail closed with identical uniform denial
+      testFetchMocks.telegram.calls.length = 0;
+      const cmdRes = await sendUpdate(
+        {
+          message_id: 210 + i,
+          message_thread_id: 5,
+          from: { id: 777100 + i, is_bot: false, first_name: "CP Member" },
+          chat: { id: OFFICIAL_CP_CHAT_ID, type: "supergroup", title: "CP Resmi" },
+          text: `/status ${ticketCode}-${ticketToken}`,
+        },
+        35310 + i,
+      );
+      expect(cmdRes.status).toBe(200);
+      const replyCall = testFetchMocks.telegram.calls.find((c) => c.method === "sendMessage");
+      expect(
+        replyCall,
+        `mode=${mode} must still reply with uniform fail-closed denial`,
+      ).toBeDefined();
+      expect(String(replyCall?.body.text ?? "")).toBe(baselineDenial);
+      expect(String(replyCall?.body.text ?? "")).not.toContain("Agenda Rahasia F35");
+
+      // 2. Callback button `Ambil` inside official CP group MUST fail closed (status remains `baru`)
+      testFetchMocks.telegram.calls.length = 0;
+      const cbRes = await invokeRouteHandler(
+        postTelegramWebhook,
+        createNextRequest("/api/telegram/webhook", {
+          method: "POST",
+          headers: { "x-telegram-bot-api-secret-token": SECRET },
+          body: {
+            update_id: 35320 + i,
+            callback_query: {
+              id: `cb-fail-closed-${mode}`,
+              from: { id: 777100 + i, is_bot: false, first_name: "CP Member" },
+              data: `ticket:claim:${ticketRow!.id}`,
+              message: {
+                message_id: 999,
+                chat: { id: OFFICIAL_CP_CHAT_ID, type: "supergroup", title: "CP Resmi" },
+              },
+            },
+          },
+        }),
+      );
+      expect(cbRes.status).toBe(200);
+      const answerCall = testFetchMocks.telegram.calls.find(
+        (c) => c.method === "answerCallbackQuery",
+      );
+      expect(answerCall, `mode=${mode} callback must answer fail-closed alert`).toBeDefined();
+      expect(answerCall?.body.show_alert).toBe(true);
+
+      const [reloaded] = await db
+        .select()
+        .from(tickets)
+        .where(eq(tickets.id, ticketRow!.id))
+        .limit(1);
+      expect(reloaded?.status).toBe("baru");
+    }
+
+    // Also verify `restricted` / `left` member status fails closed
+    testFetchMocks.telegram.setMethodFailure("getChatMember", null);
+    for (const status of ["left", "kicked", "restricted"]) {
+      testFetchMocks.telegram.setMemberStatus(OFFICIAL_CP_CHAT_ID, 777555, status);
+      testFetchMocks.telegram.calls.length = 0;
+      await sendUpdate(
+        {
+          message_id: 250,
+          message_thread_id: 5,
+          from: { id: 777555, is_bot: false, first_name: "Ex Member" },
+          chat: { id: OFFICIAL_CP_CHAT_ID, type: "supergroup", title: "CP Resmi" },
+          text: `/status ${ticketCode}-${ticketToken}`,
+        },
+        35350,
+      );
+      const replyCall = testFetchMocks.telegram.calls.find((c) => c.method === "sendMessage");
+      expect(String(replyCall?.body.text ?? "")).toBe(baselineDenial);
+    }
+  });
 });

@@ -65,8 +65,8 @@ describe("F-13 (D1): remove Turnstile hook/env and enforce shortener honeypot", 
     expect(body.ok).toBe(true);
 
     const db = getDb();
-    const [{ total }] = await db.select({ total: count() }).from(tickets);
-    expect(total).toBe(1);
+    const [ticketRow] = await db.select({ total: count() }).from(tickets);
+    expect(ticketRow?.total).toBe(1);
   });
 
   it("rejects POST /api/shortener/create when honeypot (_hp) is filled without creating a link", async () => {
@@ -88,8 +88,8 @@ describe("F-13 (D1): remove Turnstile hook/env and enforce shortener honeypot", 
     expect(body.ok).toBe(false);
 
     const db = getDb();
-    const [{ total }] = await db.select({ total: count() }).from(links);
-    expect(total).toBe(0);
+    const [linkRow] = await db.select({ total: count() }).from(links);
+    expect(linkRow?.total).toBe(0);
   });
 
   it("removes Turnstile env keys and verification hook from source files and .env.example", () => {

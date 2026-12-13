@@ -99,8 +99,8 @@ describe("F-16: non-spoofable IP extraction, global hourly quotas, and Telegram 
     expect(body3.message.toLowerCase()).toContain("coba lagi nanti");
 
     const db = getDb();
-    const [{ total }] = await db.select({ total: count() }).from(tickets);
-    expect(total).toBe(2);
+    const [ticketRow] = await db.select({ total: count() }).from(tickets);
+    expect(ticketRow?.total).toBe(2);
   });
 
   it("enforces global hourly shortener creation quota across distinct IPs", async () => {
@@ -138,8 +138,8 @@ describe("F-16: non-spoofable IP extraction, global hourly quotas, and Telegram 
     expect(body3.message.toLowerCase()).toContain("coba lagi nanti");
 
     const db = getDb();
-    const [{ total }] = await db.select({ total: count() }).from(links);
-    expect(total).toBe(2);
+    const [linkRow] = await db.select({ total: count() }).from(links);
+    expect(linkRow?.total).toBe(2);
   });
 
   it("enforces global hourly upload quota on /api/inventory/returns across distinct IPs", async () => {

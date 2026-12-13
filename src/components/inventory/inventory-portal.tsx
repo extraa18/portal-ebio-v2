@@ -32,6 +32,14 @@ import { Input } from "@/components/ui/input";
 import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { compressImageInBrowser } from "@/lib/image-compress";
+import {
+  clearLastSubmission,
+  isValidInventoryLoanResult,
+  parseSubmissionCache,
+  readRawSubmissionCache,
+  saveLastSubmission,
+  subscribeSubmissionCache,
+} from "@/lib/submission-cache";
 import { cn } from "@/lib/utils";
 import type { FormOptionItem } from "@/modules/forms/types";
 import type { CreateInventoryLoanResult } from "@/modules/inventory/service";
@@ -147,6 +155,17 @@ export function InventoryPortal({
   const [loanSubmitting, setLoanSubmitting] = useState(false);
   const [loanError, setLoanError] = useState<string | null>(null);
   const [loanResult, setLoanResult] = useState<CreateInventoryLoanResult | null>(null);
+
+  const rawCachedLoanResult = useSyncExternalStore(
+    subscribeSubmissionCache,
+    () => readRawSubmissionCache("inventaris"),
+    () => "",
+  );
+  const cachedLoanResult = useMemo(
+    () => parseSubmissionCache(rawCachedLoanResult, isValidInventoryLoanResult),
+    [rawCachedLoanResult],
+  );
+  const activeLoanResult = loanResult ?? cachedLoanResult;
 
   // Return tab state
   const [returnTicketCode, setReturnTicketCode] = useState("");
@@ -345,6 +364,7 @@ export function InventoryPortal({
         pjName: activeBorrowerName.trim(),
         pjWhatsapp: activeBorrowerContact.trim(),
       });
+      saveLastSubmission("inventaris", data.result);
       setCart({});
       setPurpose("");
       setNote("");
@@ -525,7 +545,7 @@ export function InventoryPortal({
           TAB 1: KATALOG & AJUKAN PEMINJAMAN
          ===================================================================== */}
       {tab === "pinjam" ? (
-        loanResult ? (
+        activeLoanResult ? (
           <motion.section
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -541,7 +561,7 @@ export function InventoryPortal({
                     </span>
                     <div>
                       <p className="text-gold-400 font-mono text-xs font-semibold tracking-wider uppercase">
-                        {loanResult.ticket.loanStatus === "pending_approval"
+                        {activeLoanResult.ticket.loanStatus === "pending_approval"
                           ? "Menunggu Persetujuan PJ"
                           : "Peminjaman Aktif Tercatat"}
                       </p>
@@ -550,12 +570,12 @@ export function InventoryPortal({
                         tabIndex={-1}
                         className="font-heading text-xl font-extrabold text-white outline-none sm:text-2xl"
                       >
-                        Tiket {loanResult.ticket.code} berhasil dibuat
+                        Tiket {activeLoanResult.ticket.code} berhasil dibuat
                       </h2>
                     </div>
                   </div>
                   <CopyUrlButton
-                    value={loanResult.publicTrackingCode}
+                    value={activeLoanResult.publicTrackingCode}
                     label="Salin Kode Lacak"
                     copiedLabel="Tersalin"
                     variant="gold"
@@ -565,14 +585,14 @@ export function InventoryPortal({
                 <p className="text-navy-100/90 mt-3 text-sm leading-relaxed">
                   Stok barang sudah diamankan. Simpan kode lacak{" "}
                   <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
-                    {loanResult.publicTrackingCode}
+                    {activeLoanResult.publicTrackingCode}
                   </code>{" "}
                   (dan kode tiket{" "}
                   <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
-                    {loanResult.ticket.code}
+                    {activeLoanResult.ticket.code}
                   </code>{" "}
                   untuk pengembalian). Kirim ringkasan ke WhatsApp{" "}
-                  <strong className="text-white">{loanResult.cpName}</strong> untuk koordinasi
+                  <strong className="text-white">{activeLoanResult.cpName}</strong> untuk koordinasi
                   pengambilan barang.
                 </p>
               </div>
@@ -582,34 +602,38 @@ export function InventoryPortal({
                   <div>
                     <dt className="text-foreground-muted text-xs font-medium">Keperluan</dt>
                     <dd className="text-navy-900 mt-0.5 font-semibold break-words">
-                      {loanResult.ticket.purpose}
+                      {activeLoanResult.ticket.purpose}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-foreground-muted text-xs font-medium">Departemen</dt>
                     <dd className="text-navy-900 mt-0.5 font-semibold">
-                      {loanResult.ticket.department}
+                      {activeLoanResult.ticket.department}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-foreground-muted text-xs font-medium">Jadwal Pinjam</dt>
                     <dd className="text-navy-900 mt-0.5 font-semibold">
-                      {formatHumanDateId(loanResult.ticket.borrowDate)} –{" "}
-                      {formatHumanDateId(loanResult.ticket.dueDate)}
+                      {formatHumanDateId(activeLoanResult.ticket.borrowDate)} –{" "}
+                      {formatHumanDateId(activeLoanResult.ticket.dueDate)}
                     </dd>
                   </div>
                 </dl>
 
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                   <Button asChild variant="gold" size="lg" className="w-full sm:w-auto sm:flex-1">
-                    <a href={loanResult.whatsapp.waUrl} target="_blank" rel="noopener noreferrer">
+                    <a
+                      href={activeLoanResult.whatsapp.waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
                       <Send className="size-4" aria-hidden="true" />
-                      <span>Kirim ke WA {loanResult.cpName}</span>
+                      <span>Kirim ke WA {activeLoanResult.cpName}</span>
                       <ExternalLink className="size-3.5 opacity-80" aria-hidden="true" />
                     </a>
                   </Button>
                   <CopyUrlButton
-                    value={loanResult.whatsapp.fullMessage}
+                    value={activeLoanResult.whatsapp.fullMessage}
                     label="Salin Pesan"
                     copiedLabel="Pesan tersalin"
                     variant="default"
@@ -617,14 +641,14 @@ export function InventoryPortal({
                     className="w-full sm:w-auto"
                   />
                   <Button asChild variant="outline" size="lg" className="w-full sm:w-auto">
-                    <Link href={loanResult.trackingPath}>
+                    <Link href={activeLoanResult.trackingPath}>
                       <Search className="size-4" aria-hidden="true" />
                       <span>Lacak Status</span>
                     </Link>
                   </Button>
                 </div>
 
-                {!loanResult.whatsapp.hasCpNumber ? (
+                {!activeLoanResult.whatsapp.hasCpNumber ? (
                   <div className="border-gold-400/70 bg-gold-50 text-foreground flex items-start gap-2.5 rounded-xl border p-3.5 text-xs leading-relaxed">
                     <Info className="text-gold-800 mt-0.5 size-4 shrink-0" aria-hidden="true" />
                     <p>
@@ -640,7 +664,7 @@ export function InventoryPortal({
                     Pratinjau Pesan WhatsApp
                   </h3>
                   <pre className="border-border bg-background text-foreground max-h-72 overflow-y-auto rounded-xl border p-4 font-sans text-xs leading-relaxed break-words whitespace-pre-wrap sm:text-sm">
-                    {loanResult.whatsapp.fullMessage}
+                    {activeLoanResult.whatsapp.fullMessage}
                   </pre>
                 </div>
 
@@ -649,10 +673,13 @@ export function InventoryPortal({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => setLoanResult(null)}
+                    onClick={() => {
+                      clearLastSubmission("inventaris");
+                      setLoanResult(null);
+                    }}
                   >
                     <RotateCcw className="size-4" aria-hidden="true" />
-                    <span>Ajukan Peminjaman Lain</span>
+                    <span>Buat pengajuan baru</span>
                   </Button>
                   <button
                     type="button"

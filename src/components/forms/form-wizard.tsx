@@ -25,6 +25,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  clearLastSubmission,
+  isValidServiceTicketResult,
+  parseSubmissionCache,
+  readRawSubmissionCache,
+  saveLastSubmission,
+  subscribeSubmissionCache,
+} from "@/lib/submission-cache";
 import { cn } from "@/lib/utils";
 import type { DynamicOptionsMap, FormFieldConfig, ServiceFormConfig } from "@/modules/forms/types";
 import {
@@ -122,6 +130,11 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     () => safeReadLocalStorage(PROFILE_STORAGE_KEY),
     () => "",
   );
+  const rawCachedResult = useSyncExternalStore(
+    subscribeSubmissionCache,
+    () => readRawSubmissionCache(config.service),
+    () => "",
+  );
 
   const [sessionValues, setSessionValues] = useState<Record<string, unknown>>({});
   const [step, setStep] = useState(0);
@@ -131,6 +144,12 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   const [honeypot, setHoneypot] = useState("");
   const [submittedResult, setSubmittedResult] = useState<CreateServiceTicketResult | null>(null);
   const [urlDraftInput, setUrlDraftInput] = useState<Record<string, string>>({});
+
+  const cachedSubmittedResult = useMemo(
+    () => parseSubmissionCache(rawCachedResult, isValidServiceTicketResult),
+    [rawCachedResult],
+  );
+  const activeSubmittedResult = submittedResult ?? cachedSubmittedResult;
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -439,6 +458,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
 
       persistRememberedProfile(values);
       safeRemoveLocalStorage(draftStorageKey);
+      saveLastSubmission(config.service, payload.result);
       setSessionValues({});
       setFieldErrors({});
       setSubmittedResult(payload.result);
@@ -455,6 +475,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   }
 
   function handleStartAnother() {
+    clearLastSubmission(config.service);
     setSubmittedResult(null);
     setSessionValues({});
     setFieldErrors({});
@@ -466,8 +487,8 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   // =========================================================================
   // Success Confirmation View (PRD Bagian 4.2 & 4.3)
   // =========================================================================
-  if (submittedResult) {
-    const { ticket, publicTrackingCode, trackingPath, cpName, whatsapp } = submittedResult;
+  if (activeSubmittedResult) {
+    const { ticket, publicTrackingCode, trackingPath, cpName, whatsapp } = activeSubmittedResult;
     return (
       <motion.section
         initial={{ opacity: 0, y: 8 }}
@@ -606,7 +627,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
             <div className="border-border flex flex-wrap items-center justify-between gap-3 border-t pt-4">
               <Button type="button" variant="ghost" size="sm" onClick={handleStartAnother}>
                 <RotateCcw className="size-4" aria-hidden="true" />
-                <span>Ajukan {config.title} Lain</span>
+                <span>Buat pengajuan baru</span>
               </Button>
               <Link
                 href="/"

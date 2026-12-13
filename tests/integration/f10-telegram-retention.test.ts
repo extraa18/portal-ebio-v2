@@ -2,12 +2,17 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { telegramNotifications, tickets } from "@/db/schema";
-import { runDataRetentionCleanup } from "@/modules/admin/retention";
+import { setSettingValue } from "@/lib/settings";
+import { DEFAULT_RETENTION_POLICY, runDataRetentionCleanup } from "@/modules/admin/retention";
 import { resetAndSeedTestDb } from "../helpers/db";
 
 describe("F-10 — Telegram Notifications PII Anonymization & 180-Day Purge", () => {
   beforeEach(async () => {
     await resetAndSeedTestDb();
+    await setSettingValue({
+      key: "retention_policy",
+      value: { ...DEFAULT_RETENTION_POLICY, dryRunOnly: false },
+    });
   });
 
   it("anonymizes payload_html & reply_markup for anonymized tickets, purges sent/failed rows > 180d (including ticket_id NULL overdue_reminder), and respects dryRun + idempotency", async () => {

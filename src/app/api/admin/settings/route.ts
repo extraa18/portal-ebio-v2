@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { getLastRetentionReport, isEnvRetentionDryRunOnlyLocked } from "@/modules/admin/retention";
 import {
   editablePortalSettingsSchema,
   getAllEditableSettings,
@@ -28,8 +29,16 @@ export async function GET() {
     return authError(err);
   }
 
-  const settings = await getAllEditableSettings();
-  return NextResponse.json({ ok: true, settings });
+  const [settings, lastRetentionReport] = await Promise.all([
+    getAllEditableSettings(),
+    getLastRetentionReport(),
+  ]);
+  return NextResponse.json({
+    ok: true,
+    settings,
+    lastRetentionReport,
+    retentionDryRunEnvLocked: isEnvRetentionDryRunOnlyLocked(),
+  });
 }
 
 export async function PUT(request: NextRequest) {

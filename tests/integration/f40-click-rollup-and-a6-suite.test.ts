@@ -9,7 +9,8 @@ import {
   telegramNotifications,
   tickets,
 } from "@/db/schema";
-import { runDataRetentionCleanup } from "@/modules/admin/retention";
+import { setSettingValue } from "@/lib/settings";
+import { DEFAULT_RETENTION_POLICY, runDataRetentionCleanup } from "@/modules/admin/retention";
 import { getTodayWibDateString } from "@/modules/forms/validators";
 import { PROOFS_BUCKET } from "@/modules/inventory/storage";
 import { getLinkAnalytics } from "@/modules/shortener/service";
@@ -25,6 +26,10 @@ describe("F-40 — 12-Month Click Rollup (device/referrer breakdowns, midnight W
   beforeEach(async () => {
     await resetAndSeedTestDb();
     testFetchMocks.resetAll();
+    await setSettingValue({
+      key: "retention_policy",
+      value: { ...DEFAULT_RETENTION_POLICY, dryRunOnly: false },
+    });
   });
 
   it("populates device_breakdown & referrer_breakdown, avoids mid-day unique_visitors double-count, and keeps total clicks identical before and after rollup", async () => {

@@ -98,6 +98,15 @@ Portal E-BIO menyatukan layanan pemendek tautan dan seluruh layanan SOP E-BIO PE
 1. Buka **Admin Panel → Pengaturan** → tab **Shortener & Retensi**.
 2. Kamu bisa menambah **Slug Dicadangkan** (alias yang dilarang dipakai publik) dan **Domain Tujuan Diblokir** (mencegah tautan phishing/rantai redirect).
 3. Atur durasi retensi otomatis (bawaan: anonimkan kontak setelah **180 hari**, hapus foto bukti setelah **90 hari**, ringkas klik mentah setelah **365 hari**, hapus arsip tiket setelah **730 hari**), lalu klik **Simpan Pengaturan Retensi & Shortener**.
+4. **Saklar pengaman "Mode Laporan Saja (Dry-Run Only)" (bawaan AKTIF):**
+   - Secara bawaan, saklar **Mode Laporan Saja / Dry-Run Only** berada dalam posisi **aktif (tercentang)**. Selama aktif, cron retensi harian (pukul 09:00 WIB) dan rekonsiliasi foto Storage **hanya menghitung dan menyimpan laporan** tanpa mengubah atau menghapus data maupun foto apa pun.
+   - Hasil laporan dry-run terbaru (baik dari cron harian maupun tombol **Simulasi Dry-Run Retensi**) langsung tampil di kotak **Laporan Retensi Terakhir** pada tab **Shortener & Retensi**.
+   - **Cara mematikan Mode Laporan Saja (mengaktifkan penghapusan otomatis):**
+     1. Login sebagai **Admin Penuh**, buka **Admin Panel → Pengaturan → tab Shortener & Retensi**.
+     2. Klik **Simulasi Dry-Run Retensi** dan periksa terlebih dahulu jumlah tiket, kontak, foto bukti, dan objek Storage yatim yang akan diproses di kotak laporan. Pastikan tiket penting sudah ditandai **Tahan Data**.
+     3. Jika angka sudah sesuai, **hapus centang** pada kotak **Mode Laporan Saja / Dry-Run Only**, lalu klik **Simpan Pengaturan Retensi & Shortener**.
+     4. _(Khusus jika kotak centang terkunci)_: periksa dashboard **Vercel → Settings → Environment Variables** dan pastikan variabel `RETENTION_DRY_RUN_ONLY` tidak bernilai `true` (hapus variabel tersebut atau ubah ke `false`, lalu **Redeploy**).
+   - Untuk kembali mengamankan sistem sewaktu-waktu (misalnya menjelang audit atau serah terima kabinet), cukup centang kembali **Mode Laporan Saja / Dry-Run Only** lalu klik simpan.
 
 ---
 

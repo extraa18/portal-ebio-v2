@@ -23,7 +23,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/utils";
-import type { RetentionRunSummary } from "@/modules/admin/retention";
+import type { RetentionLastReport, RetentionRunSummary } from "@/modules/admin/retention";
 import type { AdminAccountView, EditablePortalSettings } from "@/modules/admin/service";
 import type { FormOptionItem } from "@/modules/forms/types";
 import type { AdminRole, ServiceType } from "@/types";
@@ -31,6 +31,8 @@ import type { AdminRole, ServiceType } from "@/types";
 interface SettingsManagerProps {
   initialSettings: EditablePortalSettings;
   initialAdmins: AdminAccountView[];
+  initialLastRetentionReport?: RetentionLastReport | null;
+  retentionDryRunEnvLocked?: boolean;
   currentAdminId: number;
   isSuperAdmin: boolean;
 }
@@ -64,6 +66,8 @@ const OPTION_GROUPS: ReadonlyArray<{
 export function SettingsManager({
   initialSettings,
   initialAdmins,
+  initialLastRetentionReport = null,
+  retentionDryRunEnvLocked = false,
   currentAdminId,
   isSuperAdmin,
 }: SettingsManagerProps) {
@@ -87,6 +91,10 @@ export function SettingsManager({
   const [newAdminRole, setNewAdminRole] = useState<AdminRole>("operator");
   const [confirmDeleteAdminId, setConfirmDeleteAdminId] = useState<number | null>(null);
   const [retentionPreview, setRetentionPreview] = useState<RetentionRunSummary | null>(null);
+  const [lastRetentionReport, setLastRetentionReport] = useState<RetentionLastReport | null>(
+    initialLastRetentionReport,
+  );
+  const effectiveDryRunOnly = settings.retention_policy.dryRunOnly || retentionDryRunEnvLocked;
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -255,6 +263,21 @@ export function SettingsManager({
         return;
       }
       setRetentionPreview(data.summary);
+      setLastRetentionReport({
+        ranAt: new Date().toISOString(),
+        source: "admin",
+        dryRun: data.summary.dryRun,
+        dryRunOnlyEnforced: data.summary.dryRunOnlyEnforced,
+        anonymizedTickets: data.summary.anonymizedTickets,
+        anonymizedTelegramNotifications: data.summary.anonymizedTelegramNotifications,
+        purgedTelegramNotifications: data.summary.purgedTelegramNotifications,
+        deletedReturnPhotos: data.summary.deletedReturnPhotos,
+        reconciledOrphanPhotos: data.summary.reconciledOrphanPhotos,
+        orphanStorageObjectsSample: data.summary.orphanStorageObjects.slice(0, 20),
+        rolledUpClicks: data.summary.rolledUpClicks,
+        purgedTickets: data.summary.purgedTickets,
+        purgedRateLimits: data.summary.purgedRateLimits,
+      });
     } finally {
       setBusyKey(null);
     }
@@ -269,10 +292,31 @@ export function SettingsManager({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dryRun: false }),
       });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        summary?: RetentionRunSummary;
+      };
       if (!res.ok || !data.ok) {
         setFeedback({ kind: "error", text: data.message ?? "Gagal menjalankan retensi data." });
         return;
+      }
+      if (data.summary) {
+        setLastRetentionReport({
+          ranAt: new Date().toISOString(),
+          source: "admin",
+          dryRun: data.summary.dryRun,
+          dryRunOnlyEnforced: data.summary.dryRunOnlyEnforced,
+          anonymizedTickets: data.summary.anonymizedTickets,
+          anonymizedTelegramNotifications: data.summary.anonymizedTelegramNotifications,
+          purgedTelegramNotifications: data.summary.purgedTelegramNotifications,
+          deletedReturnPhotos: data.summary.deletedReturnPhotos,
+          reconciledOrphanPhotos: data.summary.reconciledOrphanPhotos,
+          orphanStorageObjectsSample: data.summary.orphanStorageObjects.slice(0, 20),
+          rolledUpClicks: data.summary.rolledUpClicks,
+          purgedTickets: data.summary.purgedTickets,
+          purgedRateLimits: data.summary.purgedRateLimits,
+        });
       }
       setRetentionPreview(null);
       setFeedback({ kind: "ok", text: data.message ?? "Retensi data selesai dijalankan." });
@@ -1047,6 +1091,85 @@ export function SettingsManager({
                 </div>
               </div>
 
+              <label className="border-gold-400 bg-gold-50/60 flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-xs">
+                <input
+                  type="checkbox"
+                  disabled={!isSuperAdmin || retentionDryRunEnvLocked}
+                  checked={effectiveDryRunOnly}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      retention_policy: {
+                        ...p.retention_policy,
+                        dryRunOnly: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="accent-navy-700 mt-0.5 size-4 shrink-0"
+                />
+                <span>
+                  <strong className="text-navy-900 block">
+                    Mode Laporan Saja / Dry-Run Only (bawaan aktif)
+                  </strong>
+                  <span className="text-foreground-muted">
+                    Selama aktif, cron retensi harian dan rekonsiliasi Storage hanya mencatat
+                    laporan tanpa mengubah atau menghapus data apa pun.{" "}
+                    {retentionDryRunEnvLocked ? (
+                      <strong className="text-navy-900">
+                        (Dikunci aktif oleh env RETENTION_DRY_RUN_ONLY=true di server.)
+                      </strong>
+                    ) : (
+                      "Matikan lalu simpan hanya setelah angka pratinjau dry-run diverifikasi."
+                    )}
+                  </span>
+                </span>
+              </label>
+
+              {lastRetentionReport ? (
+                <div className="border-border bg-surface-subtle/60 space-y-2 rounded-xl border p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-navy-900 font-bold">
+                      Laporan Retensi Terakhir (
+                      {lastRetentionReport.dryRun ? "Dry-Run / Tanpa Ubah Data" : "Eksekusi Nyata"})
+                    </p>
+                    <span className="text-foreground-muted font-mono text-[11px]">
+                      {new Intl.DateTimeFormat("id-ID", {
+                        timeZone: "Asia/Jakarta",
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }).format(new Date(lastRetentionReport.ranAt))}{" "}
+                      WIB · Sumber:{" "}
+                      {lastRetentionReport.source === "cron" ? "Cron Harian" : "Admin"}
+                    </span>
+                  </div>
+                  <ul className="text-foreground grid gap-1 sm:grid-cols-2">
+                    <li>
+                      Kontak dianonimkan: <strong>{lastRetentionReport.anonymizedTickets}</strong>{" "}
+                      tiket
+                    </li>
+                    <li>
+                      Telegram dianonimkan / dihapus:{" "}
+                      <strong>{lastRetentionReport.anonymizedTelegramNotifications}</strong> /{" "}
+                      <strong>{lastRetentionReport.purgedTelegramNotifications}</strong> baris
+                    </li>
+                    <li>
+                      Foto bukti: <strong>{lastRetentionReport.deletedReturnPhotos}</strong> file
+                    </li>
+                    <li>
+                      Objek Storage yatim:{" "}
+                      <strong>{lastRetentionReport.reconciledOrphanPhotos}</strong> file
+                    </li>
+                    <li>
+                      Klik mentah diringkas: <strong>{lastRetentionReport.rolledUpClicks}</strong>{" "}
+                      klik
+                    </li>
+                    <li>
+                      Tiket kedaluwarsa: <strong>{lastRetentionReport.purgedTickets}</strong> tiket
+                    </li>
+                  </ul>
+                </div>
+              ) : null}
+
               <label className="border-border bg-surface-subtle/60 flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-xs">
                 <input
                   type="checkbox"
@@ -1111,13 +1234,17 @@ export function SettingsManager({
                         type="button"
                         variant="destructive"
                         size="sm"
-                        disabled={busyKey === "run-retention"}
+                        disabled={busyKey === "run-retention" || effectiveDryRunOnly}
                         onClick={handleRunRetentionNow}
                       >
                         {busyKey === "run-retention" ? (
                           <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
                         ) : null}
-                        <span>Eksekusi Retensi Sekarang</span>
+                        <span>
+                          {effectiveDryRunOnly
+                            ? "Nonaktifkan Dry-Run Only Dulu untuk Eksekusi"
+                            : "Eksekusi Retensi Sekarang"}
+                        </span>
                       </Button>
                       <Button
                         type="button"

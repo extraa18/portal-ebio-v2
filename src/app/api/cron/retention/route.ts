@@ -32,8 +32,8 @@ async function handleRetention(request: NextRequest) {
   }
 
   try {
-    const dryRun = await parseDryRunFlag(request);
-    const summary = await runDataRetentionCleanup({ dryRun });
+    const requestedDryRun = await parseDryRunFlag(request);
+    const summary = await runDataRetentionCleanup({ dryRun: requestedDryRun, source: "cron" });
 
     // Dual-channel keep-alive for Supabase Free Tier: alongside Postgres pooler queries above,
     // send a lightweight 1-row PostgREST ping daily so Supabase never auto-pauses during long breaks.
@@ -46,7 +46,13 @@ async function handleRetention(request: NextRequest) {
       console.error("[cron/retention] Supabase REST keep-alive ping failed:", pingErr);
     }
 
-    return NextResponse.json({ ok: true, dryRun, summary, supabaseApiKeepAlive });
+    return NextResponse.json({
+      ok: true,
+      dryRun: summary.dryRun,
+      dryRunOnlyActive: summary.dryRunOnlyEnforced,
+      summary,
+      supabaseApiKeepAlive,
+    });
   } catch (err) {
     console.error("[cron/retention] Failed:", err);
     return NextResponse.json(

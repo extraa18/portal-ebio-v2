@@ -28,6 +28,7 @@ export const retentionPolicySchema = z.object({
   contactAnonymizeAfterDays: z.number().int().min(7),
   returnPhotoRetentionDays: z.number().int().min(7),
   rawClickRetentionDays: z.number().int().min(30),
+  dryRunOnly: z.boolean().default(true),
 });
 
 export const inventoryPolicySchema = z.object({
@@ -163,12 +164,13 @@ export const DEFAULT_SETTINGS: readonly DefaultSettingEntry[] = [
   {
     key: "retention_policy",
     description:
-      "Aturan retensi data otomatis (dalam hari) sesuai PRD Bagian 13: tiket 2 tahun, anonimisasi kontak 6 bulan setelah selesai, foto inventaris 3 bulan, klik mentah 12 bulan.",
+      "Aturan retensi data otomatis (dalam hari) sesuai PRD Bagian 13: tiket 2 tahun, anonimisasi kontak 6 bulan setelah selesai, foto inventaris 3 bulan, klik mentah 12 bulan. Bawaan dryRunOnly=true agar cron hanya melapor sebelum diaktifkan eksplisit.",
     value: {
       ticketRetentionDays: 730,
       contactAnonymizeAfterDays: 180,
       returnPhotoRetentionDays: 90,
       rawClickRetentionDays: 365,
+      dryRunOnly: true,
     },
   },
   {

@@ -3,7 +3,8 @@ import { eq, sql } from "drizzle-orm";
 import { PUT as adminSettingsPut } from "@/app/api/admin/settings/route";
 import { getDb } from "@/db";
 import { loans, tickets } from "@/db/schema";
-import { runDataRetentionCleanup } from "@/modules/admin/retention";
+import { setSettingValue } from "@/lib/settings";
+import { DEFAULT_RETENTION_POLICY, runDataRetentionCleanup } from "@/modules/admin/retention";
 import { getAllEditableSettings } from "@/modules/admin/service";
 import { asAdmin } from "../helpers/auth";
 import { resetAndSeedTestDb } from "../helpers/db";
@@ -12,6 +13,10 @@ import { createNextRequest } from "../helpers/http";
 describe("F-06 / D6 — Safe Ticket Purge (completed_at anchor, active loan guard & policy validation)", () => {
   beforeEach(async () => {
     await resetAndSeedTestDb();
+    await setSettingValue({
+      key: "retention_policy",
+      value: { ...DEFAULT_RETENTION_POLICY, dryRunOnly: false },
+    });
   });
 
   it("anchors purge strictly on completed_at (not created_at), preserves retain_permanently=true, and NEVER purges tickets with borrowed/pending_approval loans", async () => {

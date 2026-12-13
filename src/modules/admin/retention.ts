@@ -9,7 +9,7 @@ import {
   telegramNotifications,
   tickets,
 } from "@/db/schema";
-import { getSettingValue } from "@/lib/settings";
+import { getSettingValue, setSettingValue } from "@/lib/settings";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import { getPiiFieldNames, getTodayWibDateString } from "@/modules/forms/validators";
@@ -22,6 +22,8 @@ export interface RetentionPolicy {
   contactAnonymizeAfterDays: number;
   returnPhotoRetentionDays: number;
   rawClickRetentionDays: number;
+  /** Safe-by-default switch: when true, cron retention & Storage reconciliation report only without modifying data. */
+  dryRunOnly: boolean;
 }
 
 export const DEFAULT_RETENTION_POLICY: RetentionPolicy = {
@@ -29,7 +31,17 @@ export const DEFAULT_RETENTION_POLICY: RetentionPolicy = {
   contactAnonymizeAfterDays: 180,
   returnPhotoRetentionDays: 90,
   rawClickRetentionDays: 365,
+  dryRunOnly: true,
 };
+
+/**
+ * Optional environment hard-lock (`RETENTION_DRY_RUN_ONLY=true`) that forces dry-run-only mode
+ * regardless of the Admin Panel setting toggle.
+ */
+export function isEnvRetentionDryRunOnlyLocked(): boolean {
+  const raw = process.env.RETENTION_DRY_RUN_ONLY?.trim().toLowerCase();
+  return raw === "true" || raw === "1";
+}
 
 const FALLBACK_PII_KEYS = [
   "namaPj",
@@ -77,12 +89,15 @@ export async function getRetentionPolicy(): Promise<RetentionPolicy> {
     typeof raw?.rawClickRetentionDays === "number" && raw.rawClickRetentionDays >= 30
       ? raw.rawClickRetentionDays
       : DEFAULT_RETENTION_POLICY.rawClickRetentionDays;
+  const dryRunOnly =
+    typeof raw?.dryRunOnly === "boolean" ? raw.dryRunOnly : DEFAULT_RETENTION_POLICY.dryRunOnly;
 
   return {
     ticketRetentionDays,
     contactAnonymizeAfterDays,
     returnPhotoRetentionDays,
     rawClickRetentionDays,
+    dryRunOnly,
   };
 }
 
@@ -118,6 +133,7 @@ const ANONYMIZED_TELEGRAM_HTML = "[ANONYMIZED]";
 
 export interface RetentionRunSummary {
   dryRun: boolean;
+  dryRunOnlyEnforced: boolean;
   policy: RetentionPolicy;
   anonymizedTickets: number;
   anonymizedTelegramNotifications: number;
@@ -128,6 +144,56 @@ export interface RetentionRunSummary {
   rolledUpClicks: number;
   purgedTickets: number;
   purgedRateLimits: number;
+}
+
+export interface RetentionLastReport {
+  ranAt: string;
+  source: "cron" | "admin" | "internal";
+  dryRun: boolean;
+  dryRunOnlyEnforced: boolean;
+  anonymizedTickets: number;
+  anonymizedTelegramNotifications: number;
+  purgedTelegramNotifications: number;
+  deletedReturnPhotos: number;
+  reconciledOrphanPhotos: number;
+  orphanStorageObjectsSample: string[];
+  rolledUpClicks: number;
+  purgedTickets: number;
+  purgedRateLimits: number;
+}
+
+export const RETENTION_LAST_REPORT_SETTING_KEY = "retention_last_report";
+
+export async function getLastRetentionReport(): Promise<RetentionLastReport | null> {
+  const raw = await getSettingValue<RetentionLastReport | null>(
+    RETENTION_LAST_REPORT_SETTING_KEY,
+    null,
+  );
+  if (!raw || typeof raw !== "object" || typeof raw.ranAt !== "string") {
+    return null;
+  }
+  return raw;
+}
+
+function buildRetentionLastReport(
+  summary: RetentionRunSummary,
+  source: "cron" | "admin" | "internal",
+): RetentionLastReport {
+  return {
+    ranAt: new Date().toISOString(),
+    source,
+    dryRun: summary.dryRun,
+    dryRunOnlyEnforced: summary.dryRunOnlyEnforced,
+    anonymizedTickets: summary.anonymizedTickets,
+    anonymizedTelegramNotifications: summary.anonymizedTelegramNotifications,
+    purgedTelegramNotifications: summary.purgedTelegramNotifications,
+    deletedReturnPhotos: summary.deletedReturnPhotos,
+    reconciledOrphanPhotos: summary.reconciledOrphanPhotos,
+    orphanStorageObjectsSample: summary.orphanStorageObjects.slice(0, 20),
+    rolledUpClicks: summary.rolledUpClicks,
+    purgedTickets: summary.purgedTickets,
+    purgedRateLimits: summary.purgedRateLimits,
+  };
 }
 
 export const ORPHAN_STORAGE_MIN_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours (F-12 safeguard a)
@@ -175,7 +241,9 @@ function isStorageEntryOlderThanCutoff(
 export async function reconcileOrphanStorageObjects(
   options?: StorageReconciliationOptions,
 ): Promise<StorageReconciliationResult> {
-  const dryRun = Boolean(options?.dryRun);
+  const policy = await getRetentionPolicy();
+  const dryRunOnlyEnforced = policy.dryRunOnly || isEnvRetentionDryRunOnlyLocked();
+  const dryRun = Boolean(options?.dryRun) || dryRunOnlyEnforced;
   const db = getDb();
   const ageCutoffMs = Date.now() - ORPHAN_STORAGE_MIN_AGE_MS;
 
@@ -323,6 +391,8 @@ export async function reconcileOrphanStorageObjects(
 
 export interface RetentionRunOptions {
   dryRun?: boolean;
+  source?: "cron" | "admin" | "internal";
+  persistReport?: boolean;
 }
 
 function computeMidnightWibCutoff(daysAgo: number): Date {
@@ -376,9 +446,10 @@ function mergeCountMaps(
 export async function runDataRetentionCleanup(
   options?: RetentionRunOptions,
 ): Promise<RetentionRunSummary> {
-  const dryRun = Boolean(options?.dryRun);
   const db = getDb();
   const policy = await getRetentionPolicy();
+  const dryRunOnlyEnforced = policy.dryRunOnly || isEnvRetentionDryRunOnlyLocked();
+  const dryRun = Boolean(options?.dryRun) || dryRunOnlyEnforced;
   const now = Date.now();
 
   const anonymizeCutoff = new Date(now - policy.contactAnonymizeAfterDays * 86_400_000);
@@ -787,8 +858,9 @@ export async function runDataRetentionCleanup(
     purgedRateLimits = purgedRateRows.length;
   }
 
-  return {
+  const summary: RetentionRunSummary = {
     dryRun,
+    dryRunOnlyEnforced,
     policy,
     anonymizedTickets,
     anonymizedTelegramNotifications,
@@ -800,4 +872,19 @@ export async function runDataRetentionCleanup(
     purgedTickets,
     purgedRateLimits,
   };
+
+  if (options?.persistReport !== false) {
+    try {
+      await setSettingValue({
+        key: RETENTION_LAST_REPORT_SETTING_KEY,
+        value: buildRetentionLastReport(summary, options?.source ?? "internal"),
+        description:
+          "Ringkasan non-PII hasil dry-run atau eksekusi retensi data terakhir untuk ditampilkan di Admin Panel.",
+      });
+    } catch (reportErr) {
+      console.error("[retention] Failed to persist last retention report:", reportErr);
+    }
+  }
+
+  return summary;
 }

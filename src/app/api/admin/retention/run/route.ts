@@ -28,14 +28,20 @@ export async function POST(request?: NextRequest) {
     );
   }
 
-  const dryRun = await parseDryRunFlag(request);
-  const summary = await runDataRetentionCleanup({ dryRun });
+  const requestedDryRun = await parseDryRunFlag(request);
+  const summary = await runDataRetentionCleanup({ dryRun: requestedDryRun, source: "admin" });
+  const dryRun = summary.dryRun;
+  const enforcedNote =
+    summary.dryRunOnlyEnforced && !requestedDryRun
+      ? "Mode Laporan Saja (Dry-Run Only) sedang AKTIF sehingga data tidak diubah. Matikan saklar tersebut di Pengaturan bila ingin eksekusi nyata. "
+      : "";
   return NextResponse.json({
     ok: true,
     dryRun,
+    dryRunOnlyActive: summary.dryRunOnlyEnforced,
     summary,
     message: dryRun
-      ? `Simulasi retensi (tanpa ubah data): ${summary.anonymizedTickets} kontak akan dianonimkan, ${summary.anonymizedTelegramNotifications} notifikasi Telegram akan dianonimkan, ${summary.purgedTelegramNotifications} log Telegram >180 hari akan dihapus, ${summary.deletedReturnPhotos} foto bukti akan dihapus, ${summary.reconciledOrphanPhotos} objek Storage yatim terdeteksi, ${summary.rolledUpClicks} klik akan diringkas, ${summary.purgedTickets} tiket akan dihapus.`
+      ? `${enforcedNote}Simulasi retensi (tanpa ubah data): ${summary.anonymizedTickets} kontak akan dianonimkan, ${summary.anonymizedTelegramNotifications} notifikasi Telegram akan dianonimkan, ${summary.purgedTelegramNotifications} log Telegram >180 hari akan dihapus, ${summary.deletedReturnPhotos} foto bukti akan dihapus, ${summary.reconciledOrphanPhotos} objek Storage yatim terdeteksi, ${summary.rolledUpClicks} klik akan diringkas, ${summary.purgedTickets} tiket akan dihapus.`
       : `Retensi selesai: ${summary.anonymizedTickets} kontak dianonimkan, ${summary.anonymizedTelegramNotifications} notifikasi Telegram dianonimkan, ${summary.purgedTelegramNotifications} log Telegram lama dihapus, ${summary.deletedReturnPhotos} foto bukti dihapus, ${summary.reconciledOrphanPhotos} objek Storage yatim dibersihkan, ${summary.rolledUpClicks} klik diringkas, ${summary.purgedTickets} tiket kedaluwarsa dihapus.`,
   });
 }

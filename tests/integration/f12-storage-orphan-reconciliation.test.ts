@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { inventoryItems, loans, tickets } from "@/db/schema";
-import { reconcileOrphanStorageObjects, runDataRetentionCleanup } from "@/modules/admin/retention";
+import { setSettingValue } from "@/lib/settings";
+import {
+  DEFAULT_RETENTION_POLICY,
+  reconcileOrphanStorageObjects,
+  runDataRetentionCleanup,
+} from "@/modules/admin/retention";
 import { CATALOG_BUCKET, PROOFS_BUCKET } from "@/modules/inventory/storage";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { testFetchMocks } from "../helpers/mocks/fetch-router";
@@ -14,6 +19,10 @@ describe("F-12 — Pre-Purge Storage Photo Cleanup & Orphan Storage Reconciliati
   beforeEach(async () => {
     await resetAndSeedTestDb();
     testFetchMocks.resetAll();
+    await setSettingValue({
+      key: "retention_policy",
+      value: { ...DEFAULT_RETENTION_POLICY, dryRunOnly: false },
+    });
   });
 
   it("deletes return_photo_path from Storage BEFORE purging an expired ticket even when returned_at is within photo retention window", async () => {

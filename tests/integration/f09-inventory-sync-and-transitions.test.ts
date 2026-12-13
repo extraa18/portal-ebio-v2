@@ -4,7 +4,8 @@ import { PATCH as adminTicketPatch } from "@/app/api/admin/tickets/[id]/route";
 import { POST as telegramWebhookPost } from "@/app/api/telegram/webhook/route";
 import { getDb } from "@/db";
 import { inventoryItems, loans, telegramNotifications, tickets } from "@/db/schema";
-import { runDataRetentionCleanup } from "@/modules/admin/retention";
+import { setSettingValue } from "@/lib/settings";
+import { DEFAULT_RETENTION_POLICY, runDataRetentionCleanup } from "@/modules/admin/retention";
 import { getTodayWibDateString } from "@/modules/forms/validators";
 import {
   adminUpdateLoanStatus,
@@ -29,6 +30,10 @@ describe("F-09 — INV <-> loans Sync (Option a), Status Transition Matrix, Tele
   beforeEach(async () => {
     await resetAndSeedTestDb();
     testFetchMocks.resetAll();
+    await setSettingValue({
+      key: "retention_policy",
+      value: { ...DEFAULT_RETENTION_POLICY, dryRunOnly: false },
+    });
 
     await saveTelegramRouting(
       {

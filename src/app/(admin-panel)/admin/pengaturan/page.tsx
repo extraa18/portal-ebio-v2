@@ -4,6 +4,7 @@ import { Palette } from "lucide-react";
 import { SettingsManager } from "@/components/admin/settings-manager";
 import { Button } from "@/components/ui/button";
 import { requireAdminPage } from "@/lib/auth/admin";
+import { getLastRetentionReport, isEnvRetentionDryRunOnlyLocked } from "@/modules/admin/retention";
 import { getAllEditableSettings, listAdminAccounts } from "@/modules/admin/service";
 
 export const dynamic = "force-dynamic";
@@ -16,10 +17,12 @@ export const metadata: Metadata = {
 
 export default async function AdminSettingsPage() {
   const { admin } = await requireAdminPage();
-  const [settings, adminAccounts] = await Promise.all([
+  const [settings, adminAccounts, lastRetentionReport] = await Promise.all([
     getAllEditableSettings(),
     listAdminAccounts(),
+    getLastRetentionReport(),
   ]);
+  const retentionDryRunEnvLocked = isEnvRetentionDryRunOnlyLocked();
 
   return (
     <div className="space-y-6">
@@ -47,6 +50,8 @@ export default async function AdminSettingsPage() {
       <SettingsManager
         initialSettings={settings}
         initialAdmins={adminAccounts}
+        initialLastRetentionReport={lastRetentionReport}
+        retentionDryRunEnvLocked={retentionDryRunEnvLocked}
         currentAdminId={admin.id}
         isSuperAdmin={admin.role === "admin"}
       />

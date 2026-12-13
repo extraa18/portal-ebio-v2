@@ -723,6 +723,7 @@ export const editablePortalSettingsSchema = z.object({
       contactAnonymizeAfterDays: z.number().int().min(7).max(1825),
       returnPhotoRetentionDays: z.number().int().min(7).max(1825),
       rawClickRetentionDays: z.number().int().min(30).max(1825),
+      dryRunOnly: z.boolean().default(true),
     })
     .refine(
       (val) => val.ticketRetentionDays >= val.contactAnonymizeAfterDays,

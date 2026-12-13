@@ -50,6 +50,16 @@ Baca [`PRD.md`](./PRD.md) dan [`RINGKASAN.md`](./RINGKASAN.md) terlebih dahulu s
   - Ritme layout, kontras, dan hierarki yang disengaja.
   - Mikro-interaksi fungsional (progress wizard, konfirmasi tiket, salin shortlink), bukan animasi dekoratif kosong.
 
+### Prinsip Minimalis Teks
+
+- Tampilkan hanya teks yang dibutuhkan untuk menyelesaikan tugas di layar itu. Jika sebuah teks dihapus dan pengguna tetap bisa menyelesaikan tugasnya tanpa salah, hapus teks itu.
+- Dilarang: kalimat pengantar di bawah judul, tagline, deskripsi layanan, blok 'catatan', 'tips', atau 'info', estimasi menit baca atau waktu pengerjaan, badge dekoratif, penjelasan fitur yang sudah jelas dari labelnya, dan kalimat penutup basa-basi.
+- Maksimal satu kalimat pendek (di bawah 12 kata) per judul atau seksi, hanya bila benar-benar perlu.
+- Teks fungsional TETAP ADA: label field, pesan error yang menunjukkan cara memperbaiki, peringatan yang mencegah kesalahan nyata (mis. deadline kurang dari 3 hari kerja), petunjuk format singkat (mis. `00.00`), kode tiket dan langkah berikutnya di halaman sukses, serta informasi privasi yang wajib.
+- Placeholder bukan pengganti label. Jangan menghapus label demi minimalis.
+- Jangan mengganti teks yang dihapus dengan ikon atau dekorasi.
+- Gaya: kalimat aktif, kata kerja di depan ('Kirim', 'Lacak'), tanpa kata sifat promosi.
+
 ---
 
 ## 4. Aturan Keamanan Supabase & Postgres
@@ -89,7 +99,8 @@ MCP desain/komponen (`shadcn`, `21st`, `magicui`, `figma_figma`) dan subagent `b
 
 1. **Patuh Anti AI-Slop & Palet Resmi:** Jangan pernah menelan mentah-mentah gaya template, gradien generik, glassmorphism, atau efek dekoratif berlebih dari hasil MCP. Seluruh komponen wajib disesuaikan ke token warna resmi E-BIO (`DEC-002` & `DEC-010`).
 2. **Jaga Stack Tetap Ringan:** Tetap gunakan Tailwind CSS v4 + shadcn/ui + Framer Motion tanpa menambah library UI berat di luar kebutuhan.
-3. **Verifikasi Visual Wajib:** Setiap selesai membangun atau memodifikasi halaman UI baru, uji tampilan secara nyata di lebar mobile **`360px`** dan desktop (`1280px`) melalui Chrome DevTools (subagent `browser`) sebelum melapor selesai.
+3. **Verifikasi Visual Wajib:** Setiap selesai membangun atau memodifikasi halaman UI baru, uji tampilan secara nyata di lebar mobile **`360px`** dan desktop (`1280px`) sebelum melapor selesai.
+4. **Isolasi Profil Chrome Pengujian:** Uji browser memakai profil Chrome khusus pengujian tanpa akun login (misalnya `--user-data-dir` sementara terisolasi). Jangan meminta pengguna mengizinkan remote debugging pada profil utamanya.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

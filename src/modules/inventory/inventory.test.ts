@@ -127,6 +127,36 @@ describe("inventory Zod validation schemas", () => {
         active: true,
       }).success,
     ).toBe(false);
+
+    // F-31: reject NUL/control chars and strip BiDi overrides on inventory schemas
+    expect(
+      createLoanSchema.safeParse({
+        department: "MEDFO",
+        purpose: "Acara\u0000NUL",
+        borrowDate: "2026-12-18",
+        dueDate: "2026-12-20",
+        borrowerName: "Rina",
+        borrowerContact: "081234567890",
+        items: [{ itemId: 1, qty: 1 }],
+      }).success,
+    ).toBe(false);
+
+    const loanWithBidi = createLoanSchema.safeParse({
+      department: "MEDFO",
+      purpose: "Dokumentasi \u202Egpj.exe\u202C",
+      borrowDate: "2026-12-18",
+      dueDate: "2026-12-20",
+      borrowerName: "Rina \u200FKartika",
+      borrowerContact: "081234567890",
+      note: "Catatan\nBaris dua \u2066aman\u2069",
+      items: [{ itemId: 1, qty: 1 }],
+    });
+    expect(loanWithBidi.success).toBe(true);
+    if (loanWithBidi.success) {
+      expect(loanWithBidi.data.purpose).toBe("Dokumentasi gpj.exe");
+      expect(loanWithBidi.data.borrowerName).toBe("Rina Kartika");
+      expect(loanWithBidi.data.note).toBe("Catatan\nBaris dua aman");
+    }
   });
 });
 

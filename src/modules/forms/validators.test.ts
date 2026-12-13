@@ -370,4 +370,45 @@ describe("validateFormSubmission on DESAIN_FORM_CONFIG & KONSUL_FORM_CONFIG", ()
     expect(JSON.stringify(summary)).not.toContain("Nadia Putri");
     expect(JSON.stringify(summary)).not.toContain("0857");
   });
+
+  it("rejects NUL bytes and ASCII control characters, and strips Unicode BiDi overrides (F-31)", () => {
+    const withNull = validateFormSubmission(
+      SURAT_FORM_CONFIG,
+      { ...VALID_SURAT_INPUT, namaKegiatan: "Seminar\u0000Jahat" },
+      MOCK_DYNAMIC_OPTIONS,
+      { now: FIXED_NOW },
+    );
+    expect(withNull.ok).toBe(false);
+    if (!withNull.ok) {
+      expect(withNull.fieldErrors.namaKegiatan).toBeDefined();
+    }
+
+    const withEsc = validateFormSubmission(
+      SURAT_FORM_CONFIG,
+      { ...VALID_SURAT_INPUT, keteranganTambahan: "Catatan\u001b[31mMerah" },
+      MOCK_DYNAMIC_OPTIONS,
+      { now: FIXED_NOW },
+    );
+    expect(withEsc.ok).toBe(false);
+    if (!withEsc.ok) {
+      expect(withEsc.fieldErrors.keteranganTambahan).toBeDefined();
+    }
+
+    // Legitimate multiline newlines in textarea remain allowed while BiDi overrides are stripped
+    const withBidiAndNewline = validateFormSubmission(
+      SURAT_FORM_CONFIG,
+      {
+        ...VALID_SURAT_INPUT,
+        namaKegiatan: "Seminar \u202Eterbalik\u202C E-BIO",
+        keteranganTambahan: "Baris 1\nBaris 2 \u2066isolasi\u2069",
+      },
+      MOCK_DYNAMIC_OPTIONS,
+      { now: FIXED_NOW },
+    );
+    expect(withBidiAndNewline.ok).toBe(true);
+    if (withBidiAndNewline.ok) {
+      expect(withBidiAndNewline.data.namaKegiatan).toBe("Seminar terbalik E-BIO");
+      expect(withBidiAndNewline.data.keteranganTambahan).toBe("Baris 1\nBaris 2 isolasi");
+    }
+  });
 });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidCalendarDate } from "@/lib/date-utils";
+import { safeZodText } from "@/lib/text-sanitize";
 import type { ItemCondition, LoanStatus } from "@/types";
 
 export type EffectiveLoanStatus = LoanStatus | "overdue";
@@ -25,10 +26,10 @@ export const inventoryPolicySchema = z.object({
 export const itemConditionSchema = z.enum(["baik", "rusak_ringan", "perbaikan", "tidak_layak"]);
 
 export const createInventoryItemSchema = z.object({
-  name: z.string().trim().min(2, "Nama barang minimal 2 karakter.").max(120),
-  category: z.string().trim().min(2, "Kategori wajib diisi.").max(60),
-  description: z.string().trim().max(400).optional().default(""),
-  storageLocation: z.string().trim().max(80).optional().default(""),
+  name: safeZodText(z.string().min(2, "Nama barang minimal 2 karakter.").max(120)),
+  category: safeZodText(z.string().min(2, "Kategori wajib diisi.").max(60)),
+  description: safeZodText(z.string().max(400), { multiline: true }).optional().default(""),
+  storageLocation: safeZodText(z.string().max(80)).optional().default(""),
   stockTotal: z.number().int().min(0, "Stok tidak boleh negatif.").max(999),
   condition: itemConditionSchema.default("baik"),
   active: z.boolean().default(true),
@@ -56,13 +57,13 @@ const calendarDateSchema = (label: string) =>
 
 export const createLoanSchema = z
   .object({
-    department: z.string().trim().min(1, "Departemen pengaju wajib dipilih.").max(60),
-    purpose: z.string().trim().min(3, "Keperluan proker wajib diisi.").max(200),
+    department: safeZodText(z.string().min(1, "Departemen pengaju wajib dipilih.").max(60)),
+    purpose: safeZodText(z.string().min(3, "Keperluan proker wajib diisi.").max(200)),
     borrowDate: calendarDateSchema("tanggal pinjam"),
     dueDate: calendarDateSchema("tanggal kembali"),
-    borrowerName: z.string().trim().min(2, "Nama PJ wajib diisi.").max(100),
-    borrowerContact: z.string().trim().min(8, "Nomor WhatsApp PJ wajib diisi.").max(20),
-    note: z.string().trim().max(400).optional().default(""),
+    borrowerName: safeZodText(z.string().min(2, "Nama PJ wajib diisi.").max(100)),
+    borrowerContact: safeZodText(z.string().min(8, "Nomor WhatsApp PJ wajib diisi.").max(20)),
+    note: safeZodText(z.string().max(400), { multiline: true }).optional().default(""),
     items: z
       .array(loanItemInputSchema)
       .min(1, "Pilih minimal satu barang dari katalog.")

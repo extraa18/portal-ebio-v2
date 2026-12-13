@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasForbiddenControlChars, stripBidiControls } from "@/lib/text-sanitize";
 import type { DynamicOptionsMap, FormFieldConfig, ServiceFormConfig } from "./types";
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -199,9 +200,12 @@ export function validateFormSubmission(
     }
 
     if (field.type === "multi-tiles" || field.type === "url-list") {
-      const rawArr = Array.isArray(rawValue)
-        ? rawValue.map((v) => String(v).trim()).filter(Boolean)
-        : [];
+      const rawItems = Array.isArray(rawValue) ? rawValue.map((v) => String(v)) : [];
+      if (rawItems.some((item) => hasForbiddenControlChars(item))) {
+        fieldErrors[field.name] = `${field.label} mengandung karakter kontrol yang tidak valid.`;
+        continue;
+      }
+      const rawArr = rawItems.map((v) => stripBidiControls(v).trim()).filter(Boolean);
       const arr = [...new Set(rawArr)];
 
       if (field.required && arr.length === 0) {
@@ -260,7 +264,14 @@ export function validateFormSubmission(
       }
     }
 
-    const strValue = typeof rawValue === "string" ? rawValue.trim() : "";
+    const rawStrValue = typeof rawValue === "string" ? rawValue : "";
+    const isMultiline = field.type === "textarea";
+    if (rawStrValue && hasForbiddenControlChars(rawStrValue, { multiline: isMultiline })) {
+      fieldErrors[field.name] = `${field.label} mengandung karakter kontrol yang tidak valid.`;
+      continue;
+    }
+
+    const strValue = stripBidiControls(rawStrValue).trim();
 
     if (!strValue) {
       if (field.required) {

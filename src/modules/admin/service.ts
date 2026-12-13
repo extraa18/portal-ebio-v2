@@ -6,6 +6,7 @@ import { SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
 import { admins, links, loans, ticketEvents, tickets, type AdminRow } from "@/db/schema";
 import { invalidateAdminWhitelistCache } from "@/lib/auth/admin";
 import { isValidCalendarDate } from "@/lib/date-utils";
+import { safeZodText, sanitizeUserText } from "@/lib/text-sanitize";
 import { getSettingValue, setSettingValuesBatch } from "@/lib/settings";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import { isTerminalTicketStatus, isTicketTransitionAllowed } from "@/modules/tickets/status";
@@ -375,6 +376,15 @@ export async function updateAdminTicket(params: {
 }): Promise<
   { ok: true; detail: AdminTicketDetail } | { ok: false; status: number; message: string }
 > {
+  let trimmedNote = "";
+  if (typeof params.note === "string" && params.note.length > 0) {
+    const sanitized = sanitizeUserText(params.note, { multiline: true });
+    if (!sanitized.ok) {
+      return { ok: false, status: 400, message: sanitized.message };
+    }
+    trimmedNote = sanitized.value;
+  }
+
   const db = getDb();
 
   const txOutcome = await db.transaction(async (tx) => {
@@ -437,8 +447,6 @@ export async function updateAdminTicket(params: {
         })
         .where(eq(tickets.id, ticketId));
     }
-
-    const trimmedNote = params.note?.trim() ?? "";
 
     if (statusChanged) {
       await tx.insert(ticketEvents).values({
@@ -665,25 +673,23 @@ export interface EditablePortalSettings {
 }
 
 const optionItemSchema = z.object({
-  value: z.string().trim().min(1).max(80),
-  label: z.string().trim().min(1).max(80),
+  value: safeZodText(z.string().min(1).max(80)),
+  label: safeZodText(z.string().min(1).max(80)),
   active: z.boolean().default(true),
 });
 
 const cpEntrySchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, "Nama tampilan CP tidak boleh kosong.")
-    .max(80, "Nama tampilan CP maksimal 80 karakter."),
-  whatsapp: z
-    .string()
-    .trim()
-    .refine(
-      (v) => v === "" || /^[0-9+\-\s()]{8,24}$/.test(v),
-      "Format nomor WhatsApp CP tidak valid (gunakan angka 08... atau 628..., minimal 8 digit).",
-    ),
-  label: z.string().trim().min(1).max(80),
+  name: safeZodText(
+    z
+      .string()
+      .min(1, "Nama tampilan CP tidak boleh kosong.")
+      .max(80, "Nama tampilan CP maksimal 80 karakter."),
+  ),
+  whatsapp: safeZodText(z.string()).refine(
+    (v) => v === "" || /^[0-9+\-\s()]{8,24}$/.test(v),
+    "Format nomor WhatsApp CP tidak valid (gunakan angka 08... atau 628..., minimal 8 digit).",
+  ),
+  label: safeZodText(z.string().min(1).max(80)),
 });
 
 export const editablePortalSettingsSchema = z.object({
@@ -875,8 +881,8 @@ export async function listAdminAccounts(): Promise<AdminAccountView[]> {
 }
 
 export const createAdminAccountSchema = z.object({
-  email: z.string().trim().email("Format email Google tidak valid.").max(160),
-  name: z.string().trim().min(2, "Nama pengurus minimal 2 karakter.").max(100),
+  email: safeZodText(z.string().email("Format email Google tidak valid.").max(160)),
+  name: safeZodText(z.string().min(2, "Nama pengurus minimal 2 karakter.").max(100)),
   role: z.enum(["admin", "operator"]).default("operator"),
 });
 

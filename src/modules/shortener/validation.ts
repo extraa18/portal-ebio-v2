@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { z } from "zod";
 import { SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
 import { isValidCalendarDate } from "@/lib/date-utils";
+import { safeZodText } from "@/lib/text-sanitize";
 
 export const SLUG_MIN_LENGTH = 2;
 export const SLUG_MAX_LENGTH = 64;
@@ -370,15 +371,21 @@ export function resolveRedirectDecision(
 
 // Zod schemas for server-side Route Handler / Server Action validation
 export const createShortlinkPayloadSchema = z.object({
-  targetUrl: z.string().trim().min(1, "URL tujuan wajib diisi.").max(2048, "URL terlalu panjang."),
-  customSlug: z.string().trim().max(SLUG_MAX_LENGTH).optional().or(z.literal("")),
-  title: z.string().trim().max(120, "Judul maksimal 120 karakter.").optional().or(z.literal("")),
-  expiresAt: z.string().trim().optional().nullable(),
+  targetUrl: safeZodText(
+    z.string().min(1, "URL tujuan wajib diisi.").max(2048, "URL terlalu panjang."),
+  ),
+  customSlug: safeZodText(z.string().max(SLUG_MAX_LENGTH)).optional().or(z.literal("")),
+  title: safeZodText(z.string().max(120, "Judul maksimal 120 karakter."))
+    .optional()
+    .or(z.literal("")),
+  expiresAt: safeZodText(z.string()).optional().nullable(),
 });
 
 export const updateShortlinkPayloadSchema = z.object({
-  targetUrl: z.string().trim().min(1, "URL tujuan wajib diisi.").max(2048, "URL terlalu panjang."),
-  title: z.string().trim().max(120, "Judul maksimal 120 karakter.").optional().nullable(),
-  expiresAt: z.string().trim().optional().nullable(),
+  targetUrl: safeZodText(
+    z.string().min(1, "URL tujuan wajib diisi.").max(2048, "URL terlalu panjang."),
+  ),
+  title: safeZodText(z.string().max(120, "Judul maksimal 120 karakter.")).optional().nullable(),
+  expiresAt: safeZodText(z.string()).optional().nullable(),
   active: z.boolean().optional(),
 });

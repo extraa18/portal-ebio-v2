@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { checkGlobalHourlyQuota, checkRateLimit, getRateLimitStatus } from "@/lib/rate-limit";
+import { sanitizeUserText } from "@/lib/text-sanitize";
 import {
   completeInventoryReturn,
   verifyInventoryReturnEligibility,
@@ -111,8 +112,14 @@ export async function POST(request: NextRequest) {
     }
 
     const rawNote = formData.get("returnConditionNote");
-    const returnConditionNote =
-      typeof rawNote === "string" ? rawNote.trim().slice(0, 400) : undefined;
+    let returnConditionNote: string | undefined;
+    if (typeof rawNote === "string" && rawNote.length > 0) {
+      const sanitizedNote = sanitizeUserText(rawNote, { multiline: true });
+      if (!sanitizedNote.ok) {
+        return NextResponse.json({ ok: false, message: sanitizedNote.message }, { status: 400 });
+      }
+      returnConditionNote = sanitizedNote.value.slice(0, 400);
+    }
 
     // 2. Enforce D2 5-failed-attempt temporary lockout per IP AND per ticket code before DB lookup
     const [ipLock, ticketLock] = await Promise.all([

@@ -41,23 +41,34 @@ export async function getRetentionPolicy(): Promise<RetentionPolicy> {
     "retention_policy",
     DEFAULT_RETENTION_POLICY,
   );
+  const contactAnonymizeAfterDays =
+    typeof raw?.contactAnonymizeAfterDays === "number" && raw.contactAnonymizeAfterDays >= 7
+      ? raw.contactAnonymizeAfterDays
+      : DEFAULT_RETENTION_POLICY.contactAnonymizeAfterDays;
+  const returnPhotoRetentionDays =
+    typeof raw?.returnPhotoRetentionDays === "number" && raw.returnPhotoRetentionDays >= 7
+      ? raw.returnPhotoRetentionDays
+      : DEFAULT_RETENTION_POLICY.returnPhotoRetentionDays;
+  const rawTicketDays =
+    typeof raw?.ticketRetentionDays === "number" && raw.ticketRetentionDays >= 30
+      ? raw.ticketRetentionDays
+      : DEFAULT_RETENTION_POLICY.ticketRetentionDays;
+  // D6 / F-06 defensive invariant: ticket retention may never be shorter than contact or photo retention
+  const ticketRetentionDays = Math.max(
+    rawTicketDays,
+    contactAnonymizeAfterDays,
+    returnPhotoRetentionDays,
+  );
+  const rawClickRetentionDays =
+    typeof raw?.rawClickRetentionDays === "number" && raw.rawClickRetentionDays >= 30
+      ? raw.rawClickRetentionDays
+      : DEFAULT_RETENTION_POLICY.rawClickRetentionDays;
+
   return {
-    ticketRetentionDays:
-      typeof raw?.ticketRetentionDays === "number" && raw.ticketRetentionDays >= 30
-        ? raw.ticketRetentionDays
-        : DEFAULT_RETENTION_POLICY.ticketRetentionDays,
-    contactAnonymizeAfterDays:
-      typeof raw?.contactAnonymizeAfterDays === "number" && raw.contactAnonymizeAfterDays >= 7
-        ? raw.contactAnonymizeAfterDays
-        : DEFAULT_RETENTION_POLICY.contactAnonymizeAfterDays,
-    returnPhotoRetentionDays:
-      typeof raw?.returnPhotoRetentionDays === "number" && raw.returnPhotoRetentionDays >= 7
-        ? raw.returnPhotoRetentionDays
-        : DEFAULT_RETENTION_POLICY.returnPhotoRetentionDays,
-    rawClickRetentionDays:
-      typeof raw?.rawClickRetentionDays === "number" && raw.rawClickRetentionDays >= 30
-        ? raw.rawClickRetentionDays
-        : DEFAULT_RETENTION_POLICY.rawClickRetentionDays,
+    ticketRetentionDays,
+    contactAnonymizeAfterDays,
+    returnPhotoRetentionDays,
+    rawClickRetentionDays,
   };
 }
 
@@ -284,11 +295,19 @@ export async function runDataRetentionCleanup(
     });
   }
 
-  // 4. Purge expired terminal tickets (> ticketRetentionDays, unless retainPermanently = true; DEC-021)
+  // 4. Purge expired terminal tickets (> ticketRetentionDays anchored on `completed_at`,
+  //    excluding `retain_permanently = true` and any ticket with `borrowed`/`pending_approval` loans; D6 / F-06)
   const purgeTicketWhere = and(
     inArray(tickets.status, [...TERMINAL_TICKET_STATUSES]),
     eq(tickets.retainPermanently, false),
-    lt(tickets.createdAt, ticketCutoff),
+    isNotNull(tickets.completedAt),
+    lt(tickets.completedAt, ticketCutoff),
+    sql`not exists (
+      select 1
+      from public.loans l
+      where l.ticket_id = ${tickets.id}
+        and l.status in ('borrowed', 'pending_approval')
+    )`,
   );
   let purgedTickets = 0;
   if (dryRun) {

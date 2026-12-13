@@ -707,12 +707,21 @@ export const editablePortalSettingsSchema = z.object({
   reserved_slugs: z.array(z.string().trim().min(1).max(60)),
   blocked_domains: z.array(z.string().trim().min(1).max(120)),
   inventory_policy: inventoryPolicySchema,
-  retention_policy: z.object({
-    ticketRetentionDays: z.number().int().min(30).max(3650),
-    contactAnonymizeAfterDays: z.number().int().min(7).max(1825),
-    returnPhotoRetentionDays: z.number().int().min(7).max(1825),
-    rawClickRetentionDays: z.number().int().min(30).max(1825),
-  }),
+  retention_policy: z
+    .object({
+      ticketRetentionDays: z.number().int().min(30).max(3650),
+      contactAnonymizeAfterDays: z.number().int().min(7).max(1825),
+      returnPhotoRetentionDays: z.number().int().min(7).max(1825),
+      rawClickRetentionDays: z.number().int().min(30).max(1825),
+    })
+    .refine(
+      (val) => val.ticketRetentionDays >= val.contactAnonymizeAfterDays,
+      "Masa simpan tiket tidak boleh lebih pendek dari masa anonimisasi kontak.",
+    )
+    .refine(
+      (val) => val.ticketRetentionDays >= val.returnPhotoRetentionDays,
+      "Masa simpan tiket tidak boleh lebih pendek dari masa hapus foto bukti.",
+    ),
 });
 
 export async function getAllEditableSettings(): Promise<EditablePortalSettings> {

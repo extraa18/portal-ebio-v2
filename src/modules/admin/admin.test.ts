@@ -18,6 +18,22 @@ describe("CSV generator & formula injection protection", () => {
     expect(csv.startsWith("\uFEFF")).toBe(true);
     expect(csv).toContain('Kode,Judul\r\nSRT-0001,"Seminar, PENS"\r\n');
   });
+
+  it("neutralizes leading whitespace, CR, LF, TAB, control chars, and zero-width chars before formula triggers (F-32)", () => {
+    expect(escapeCsvCell(" =CMD()")).toBe("' =CMD()");
+    expect(escapeCsvCell("   +1+1")).toBe("'   +1+1");
+    expect(escapeCsvCell("  -2+3")).toBe("'  -2+3");
+    expect(escapeCsvCell(" @SUM(A1)")).toBe("' @SUM(A1)");
+    expect(escapeCsvCell("\t=1+1")).toBe("'\t=1+1");
+    expect(escapeCsvCell("\r=1+1")).toBe(`"'\n=1+1"`);
+    expect(escapeCsvCell("\n=1+1")).toBe(`"'\n=1+1"`);
+    expect(escapeCsvCell("\rhello")).toBe(`"'\nhello"`);
+    expect(escapeCsvCell("\nhello")).toBe(`"'\nhello"`);
+    expect(escapeCsvCell("\u0001=1+1")).toBe("'\u0001=1+1");
+    expect(escapeCsvCell("\u200B=1+1")).toBe("'\u200B=1+1");
+    expect(escapeCsvCell("\uFEFF+1+1")).toBe("'\uFEFF+1+1");
+    expect(escapeCsvCell("\u200C@SUM(A1)")).toBe("'\u200C@SUM(A1)");
+  });
 });
 
 describe("stripPiiFromPayload (PRD Section 13 & DEC-009)", () => {

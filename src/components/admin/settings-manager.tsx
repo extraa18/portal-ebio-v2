@@ -1085,6 +1085,11 @@ export function SettingsManager({
                         <strong>{retentionPreview.anonymizedTickets}</strong> tiket
                       </li>
                       <li>
+                        Notifikasi Telegram dianonimkan / dihapus:{" "}
+                        <strong>{retentionPreview.anonymizedTelegramNotifications}</strong> /{" "}
+                        <strong>{retentionPreview.purgedTelegramNotifications}</strong> baris
+                      </li>
+                      <li>
                         Foto bukti akan dihapus:{" "}
                         <strong>{retentionPreview.deletedReturnPhotos}</strong> file
                       </li>

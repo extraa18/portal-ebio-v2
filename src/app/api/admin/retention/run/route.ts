@@ -35,7 +35,7 @@ export async function POST(request?: NextRequest) {
     dryRun,
     summary,
     message: dryRun
-      ? `Simulasi retensi (tanpa ubah data): ${summary.anonymizedTickets} kontak akan dianonimkan, ${summary.deletedReturnPhotos} foto bukti akan dihapus, ${summary.reconciledOrphanPhotos} objek Storage yatim terdeteksi, ${summary.rolledUpClicks} klik akan diringkas, ${summary.purgedTickets} tiket akan dihapus.`
-      : `Retensi selesai: ${summary.anonymizedTickets} kontak dianonimkan, ${summary.deletedReturnPhotos} foto bukti dihapus, ${summary.reconciledOrphanPhotos} objek Storage yatim dibersihkan, ${summary.rolledUpClicks} klik diringkas, ${summary.purgedTickets} tiket kedaluwarsa dihapus.`,
+      ? `Simulasi retensi (tanpa ubah data): ${summary.anonymizedTickets} kontak akan dianonimkan, ${summary.anonymizedTelegramNotifications} notifikasi Telegram akan dianonimkan, ${summary.purgedTelegramNotifications} log Telegram >180 hari akan dihapus, ${summary.deletedReturnPhotos} foto bukti akan dihapus, ${summary.reconciledOrphanPhotos} objek Storage yatim terdeteksi, ${summary.rolledUpClicks} klik akan diringkas, ${summary.purgedTickets} tiket akan dihapus.`
+      : `Retensi selesai: ${summary.anonymizedTickets} kontak dianonimkan, ${summary.anonymizedTelegramNotifications} notifikasi Telegram dianonimkan, ${summary.purgedTelegramNotifications} log Telegram lama dihapus, ${summary.deletedReturnPhotos} foto bukti dihapus, ${summary.reconciledOrphanPhotos} objek Storage yatim dibersihkan, ${summary.rolledUpClicks} klik diringkas, ${summary.purgedTickets} tiket kedaluwarsa dihapus.`,
   });
 }

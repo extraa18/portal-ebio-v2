@@ -6,6 +6,7 @@ import {
   linkDailyStats,
   loans,
   rateLimits,
+  telegramNotifications,
   tickets,
 } from "@/db/schema";
 import { getSettingValue } from "@/lib/settings";
@@ -107,10 +108,14 @@ export function stripPiiFromPayload(
   return sanitized;
 }
 
+const ANONYMIZED_TELEGRAM_HTML = "[ANONYMIZED]";
+
 export interface RetentionRunSummary {
   dryRun: boolean;
   policy: RetentionPolicy;
   anonymizedTickets: number;
+  anonymizedTelegramNotifications: number;
+  purgedTelegramNotifications: number;
   deletedReturnPhotos: number;
   reconciledOrphanPhotos: number;
   orphanStorageObjects: string[];
@@ -254,6 +259,9 @@ export async function runDataRetentionCleanup(
   const now = Date.now();
 
   const anonymizeCutoff = new Date(now - policy.contactAnonymizeAfterDays * 86_400_000);
+  const telegramPurgeCutoff = new Date(
+    now - Math.min(policy.contactAnonymizeAfterDays, 180) * 86_400_000,
+  );
   const photoCutoff = new Date(now - policy.returnPhotoRetentionDays * 86_400_000);
   const clickCutoff = new Date(now - policy.rawClickRetentionDays * 86_400_000);
   const ticketCutoff = new Date(now - policy.ticketRetentionDays * 86_400_000);
@@ -278,6 +286,7 @@ export async function runDataRetentionCleanup(
     .limit(200);
 
   let anonymizedTickets = 0;
+  const newlyAnonymizedIds = ticketsToAnonymize.map((r) => r.id);
   if (dryRun) {
     anonymizedTickets = ticketsToAnonymize.length;
   } else {
@@ -306,6 +315,73 @@ export async function runDataRetentionCleanup(
       });
       anonymizedTickets += 1;
     }
+  }
+
+  // 1b. F-10: Anonymize `payload_html` and clear `reply_markup` on `telegram_notifications`
+  //     linked to any ticket whose contact info has been (or is being) anonymized.
+  const telegramAnonCondition = and(
+    sql`(${telegramNotifications.payloadHtml} <> ${ANONYMIZED_TELEGRAM_HTML} or ${telegramNotifications.replyMarkup} is not null)`,
+    dryRun && newlyAnonymizedIds.length > 0
+      ? sql`(
+          exists (
+            select 1 from public.tickets t
+            where t.id = ${telegramNotifications.ticketId}
+              and t.contact_anonymized_at is not null
+          )
+          or ${inArray(telegramNotifications.ticketId, newlyAnonymizedIds)}
+        )`
+      : sql`exists (
+          select 1 from public.tickets t
+          where t.id = ${telegramNotifications.ticketId}
+            and t.contact_anonymized_at is not null
+        )`,
+  );
+
+  let anonymizedTelegramNotifications = 0;
+  if (dryRun) {
+    const [tgAnonCount] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(telegramNotifications)
+      .where(telegramAnonCondition);
+    anonymizedTelegramNotifications = Number(tgAnonCount?.total ?? 0);
+  } else {
+    const updatedNotifs = await db
+      .update(telegramNotifications)
+      .set({
+        payloadHtml: ANONYMIZED_TELEGRAM_HTML,
+        replyMarkup: null,
+        updatedAt: sql`now()`,
+      })
+      .where(telegramAnonCondition)
+      .returning({ id: telegramNotifications.id });
+    anonymizedTelegramNotifications = updatedNotifs.length;
+  }
+
+  // 1c. F-10: Purge `sent`/`failed` rows in `telegram_notifications` (including `overdue_reminder`
+  //     with `ticket_id IS NULL`) older than 180 days (or `contactAnonymizeAfterDays` if shorter).
+  const telegramPurgeWhere = and(
+    inArray(telegramNotifications.status, ["sent", "failed"]),
+    sql`coalesce(${telegramNotifications.sentAt}, ${telegramNotifications.createdAt}) < ${telegramPurgeCutoff.toISOString()}::timestamptz`,
+    sql`(${telegramNotifications.ticketId} is null or exists (
+      select 1 from public.tickets t
+      where t.id = ${telegramNotifications.ticketId}
+        and t.retain_permanently = false
+    ))`,
+  );
+
+  let purgedTelegramNotifications = 0;
+  if (dryRun) {
+    const [tgPurgeCount] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(telegramNotifications)
+      .where(telegramPurgeWhere);
+    purgedTelegramNotifications = Number(tgPurgeCount?.total ?? 0);
+  } else {
+    const deletedNotifs = await db
+      .delete(telegramNotifications)
+      .where(telegramPurgeWhere)
+      .returning({ id: telegramNotifications.id });
+    purgedTelegramNotifications = deletedNotifs.length;
   }
 
   // 2. Delete private return proof photos older than retention policy strictly on terminal tickets (DEC-021)
@@ -516,6 +592,8 @@ export async function runDataRetentionCleanup(
     dryRun,
     policy,
     anonymizedTickets,
+    anonymizedTelegramNotifications,
+    purgedTelegramNotifications,
     deletedReturnPhotos,
     reconciledOrphanPhotos: reconciliation.reconciledOrphanPhotos,
     orphanStorageObjects: reconciliation.orphanStorageObjects,

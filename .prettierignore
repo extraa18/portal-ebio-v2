@@ -2,6 +2,8 @@
 node_modules
 package-lock.json
 public/assets
+public/google*.html
 src/db/migrations
+audit/
 PRD.md
 RINGKASAN.md

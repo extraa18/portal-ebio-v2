@@ -147,20 +147,35 @@ interface ClaimedNotificationRow {
 export async function processTelegramRetryQueue(options?: {
   limit?: number;
   onlyId?: number;
+  maxDurationMs?: number;
 }): Promise<{
   processed: number;
   sent: number;
   failed: number;
   deferred: number;
+  released: number;
+  timedOut: boolean;
   skippedConfig: boolean;
 }> {
   if (!isTelegramConfigured()) {
-    return { processed: 0, sent: 0, failed: 0, deferred: 0, skippedConfig: true };
+    return {
+      processed: 0,
+      sent: 0,
+      failed: 0,
+      deferred: 0,
+      released: 0,
+      timedOut: false,
+      skippedConfig: true,
+    };
   }
 
   const db = getDb();
   const limit = Math.min(Math.max(options?.limit ?? 15, 1), 50);
   const groupPaceLimit = getTelegramGroupPaceLimit();
+  const deadlineMs =
+    typeof options?.maxDurationMs === "number" && options.maxDurationMs > 0
+      ? Date.now() + options.maxDurationMs
+      : null;
 
   // 1a. Mark stale `processing` rows that already reached `max_attempts` directly as `failed` (F-36 / DEC-009)
   await db.execute(sql`
@@ -217,8 +232,33 @@ export async function processTelegramRetryQueue(options?: {
   let sent = 0;
   let failed = 0;
   let deferred = 0;
+  let released = 0;
+  let timedOut = false;
 
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    if (deadlineMs !== null && Date.now() >= deadlineMs) {
+      const remainingIds = rows.slice(i).map((r) => Number(r.id));
+      if (remainingIds.length > 0) {
+        await db
+          .update(telegramNotifications)
+          .set({
+            status: "pending",
+            nextRetryAt: sql`now()`,
+            updatedAt: sql`now()`,
+          })
+          .where(
+            and(
+              inArray(telegramNotifications.id, remainingIds),
+              eq(telegramNotifications.status, "processing"),
+            ),
+          );
+        released = remainingIds.length;
+      }
+      timedOut = true;
+      break;
+    }
+
+    const row = rows[i]!;
     // Enforce atomic per-group per-minute pacing strictly below Telegram's 20 msg/min group limit
     const pace = await checkRateLimit({
       namespace: "telegram:group:pace",
@@ -286,29 +326,54 @@ export async function processTelegramRetryQueue(options?: {
     }
   }
 
-  return { processed: rows.length, sent, failed, deferred, skippedConfig: false };
+  return {
+    processed: sent + failed + deferred,
+    sent,
+    failed,
+    deferred,
+    released,
+    timedOut,
+    skippedConfig: false,
+  };
 }
 
-const OPPORTUNISTIC_DRAIN_LIMIT = 5;
-const OPPORTUNISTIC_LEASE_SECONDS = 10;
+export const OPPORTUNISTIC_DRAIN_LIMIT = 5;
+export const OPPORTUNISTIC_TIME_BUDGET_MS = 5_000;
+export const OPPORTUNISTIC_LEASE_SECONDS = 15;
 
 /**
  * Non-blocking post-submit Telegram dispatcher intended strictly for Next.js `after()` (F-37 / DEC-025):
  * 1. Immediately delivers the newly created notification (`primaryNotificationId`) if present.
- * 2. Acquires a short atomic PostgreSQL lease (`rate_limits`, 10s) so concurrent submits do not run
- *    redundant parallel backlog sweeps, then opportunistically drains up to 5 due `pending` rows
- *    protected by `FOR UPDATE SKIP LOCKED` (100% safe on Supavisor Transaction Pooler).
+ * 2. Acquires an atomic PostgreSQL lease (`rate_limits`, 15s > 5s budget) so concurrent submits do not run
+ *    redundant parallel backlog sweeps, then opportunistically drains at most 5 due `pending` rows within
+ *    a strict 5-second wall-clock budget, protected by `FOR UPDATE SKIP LOCKED` (100% safe on Supavisor
+ *    Transaction Pooler). Any claimed rows left over when the budget expires are released immediately back
+ *    to `pending` so they never sit stuck in `processing`.
  */
 export async function processTelegramOpportunisticAfterSubmit(
   primaryNotificationId?: number,
+  options?: {
+    limit?: number;
+    maxDurationMs?: number;
+    leaseSeconds?: number;
+  },
 ): Promise<{
   primarySent: number;
   backlogProcessed: number;
   backlogSent: number;
+  backlogReleased: number;
+  backlogTimedOut: boolean;
   skippedLease: boolean;
 }> {
   if (!isTelegramConfigured()) {
-    return { primarySent: 0, backlogProcessed: 0, backlogSent: 0, skippedLease: true };
+    return {
+      primarySent: 0,
+      backlogProcessed: 0,
+      backlogSent: 0,
+      backlogReleased: 0,
+      backlogTimedOut: false,
+      skippedLease: true,
+    };
   }
 
   let primarySent = 0;
@@ -317,22 +382,43 @@ export async function processTelegramOpportunisticAfterSubmit(
     primarySent = primary.sent;
   }
 
+  const limit = Math.min(Math.max(options?.limit ?? OPPORTUNISTIC_DRAIN_LIMIT, 1), 10);
+  const maxDurationMs = Math.min(
+    Math.max(options?.maxDurationMs ?? OPPORTUNISTIC_TIME_BUDGET_MS, 50),
+    10_000,
+  );
+  // Guarantee lease duration always strictly exceeds the drain wall-clock budget
+  const requestedLeaseSeconds = options?.leaseSeconds ?? OPPORTUNISTIC_LEASE_SECONDS;
+  const effectiveLeaseSeconds = Math.max(
+    requestedLeaseSeconds,
+    Math.ceil(maxDurationMs / 1000) + 5,
+  );
+
   const lease = await checkRateLimit({
     namespace: "telegram:opportunistic:drain",
     identifier: "global",
     limit: 1,
-    windowSeconds: OPPORTUNISTIC_LEASE_SECONDS,
+    windowSeconds: effectiveLeaseSeconds,
   });
 
   if (!lease.allowed) {
-    return { primarySent, backlogProcessed: 0, backlogSent: 0, skippedLease: true };
+    return {
+      primarySent,
+      backlogProcessed: 0,
+      backlogSent: 0,
+      backlogReleased: 0,
+      backlogTimedOut: false,
+      skippedLease: true,
+    };
   }
 
-  const backlog = await processTelegramRetryQueue({ limit: OPPORTUNISTIC_DRAIN_LIMIT });
+  const backlog = await processTelegramRetryQueue({ limit, maxDurationMs });
   return {
     primarySent,
     backlogProcessed: backlog.processed,
     backlogSent: backlog.sent,
+    backlogReleased: backlog.released,
+    backlogTimedOut: backlog.timedOut,
     skippedLease: false,
   };
 }

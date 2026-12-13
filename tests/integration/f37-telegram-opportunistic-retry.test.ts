@@ -5,6 +5,9 @@ import { getDb } from "@/db";
 import { telegramNotifications, tickets } from "@/db/schema";
 import { getTodayWibDateString } from "@/modules/forms/validators";
 import {
+  OPPORTUNISTIC_DRAIN_LIMIT,
+  OPPORTUNISTIC_LEASE_SECONDS,
+  OPPORTUNISTIC_TIME_BUDGET_MS,
   processTelegramOpportunisticAfterSubmit,
   saveTelegramRouting,
 } from "@/modules/telegram/queue";
@@ -164,5 +167,102 @@ describe("F-37 — Opportunistic Telegram Retry in after() Without Adding User L
       .from(telegramNotifications)
       .where(eq(telegramNotifications.status, "sent"));
     expect(sentRows).toHaveLength(4);
+  });
+
+  it("caps each opportunistic pass to 5 rows and keeps lease strictly longer than the 5s time budget", async () => {
+    expect(OPPORTUNISTIC_DRAIN_LIMIT).toBe(5);
+    expect(OPPORTUNISTIC_TIME_BUDGET_MS).toBeLessThanOrEqual(5_000);
+    expect(OPPORTUNISTIC_LEASE_SECONDS * 1000).toBeGreaterThan(OPPORTUNISTIC_TIME_BUDGET_MS);
+
+    const db = getDb();
+    for (let i = 1; i <= 8; i++) {
+      const [t] = await db
+        .insert(tickets)
+        .values({
+          code: `SRT-372${i}`,
+          publicToken: generatePublicTrackingToken(),
+          service: "surat",
+          status: "baru",
+          title: `Cap Row ${i}`,
+          payload: {},
+        })
+        .returning();
+
+      await db.insert(telegramNotifications).values({
+        ticketId: t!.id,
+        notificationType: "new_ticket",
+        chatId: "-1003700001",
+        threadId: 9,
+        payloadHtml: `<b>[SRT-372${i}] Cap Row ${i}</b>`,
+        status: "pending",
+        attempts: 1,
+        maxAttempts: 5,
+        nextRetryAt: sql`now() - interval '2 minutes'`,
+      });
+    }
+
+    const res = await processTelegramOpportunisticAfterSubmit(undefined);
+    expect(res.skippedLease).toBe(false);
+    expect(res.backlogProcessed).toBe(5);
+    expect(res.backlogSent).toBe(5);
+    expect(res.backlogTimedOut).toBe(false);
+
+    const remainingPending = await db
+      .select()
+      .from(telegramNotifications)
+      .where(eq(telegramNotifications.status, "pending"));
+    expect(remainingPending).toHaveLength(3);
+  });
+
+  it("stops early when time budget is exhausted and releases remaining claimed rows back to pending (never stuck in processing)", async () => {
+    const db = getDb();
+    for (let i = 1; i <= 5; i++) {
+      const [t] = await db
+        .insert(tickets)
+        .values({
+          code: `SRT-373${i}`,
+          publicToken: generatePublicTrackingToken(),
+          service: "surat",
+          status: "baru",
+          title: `Slow Drain Row ${i}`,
+          payload: {},
+        })
+        .returning();
+
+      await db.insert(telegramNotifications).values({
+        ticketId: t!.id,
+        notificationType: "new_ticket",
+        chatId: "-1003700001",
+        threadId: 9,
+        payloadHtml: `<b>[SRT-373${i}] Slow Drain Row ${i}</b>`,
+        status: "pending",
+        attempts: 1,
+        maxAttempts: 5,
+        nextRetryAt: sql`now() - interval '2 minutes'`,
+      });
+    }
+
+    // 120ms per Telegram sendMessage with a tight 180ms budget -> should send 1-2 rows and cut off early
+    testFetchMocks.telegram.setMethodDelay("sendMessage", 120);
+
+    const res = await processTelegramOpportunisticAfterSubmit(undefined, {
+      maxDurationMs: 180,
+    });
+
+    expect(res.skippedLease).toBe(false);
+    expect(res.backlogTimedOut).toBe(true);
+    expect(res.backlogSent).toBeGreaterThanOrEqual(1);
+    expect(res.backlogSent).toBeLessThan(5);
+    expect(res.backlogReleased).toBe(5 - res.backlogSent);
+
+    // Zero rows left stranded in `processing`; all unsent rows must immediately be `pending`
+    const allRows = await db.select().from(telegramNotifications);
+    const processingRows = allRows.filter((r) => r.status === "processing");
+    const pendingRows = allRows.filter((r) => r.status === "pending");
+    const sentRows = allRows.filter((r) => r.status === "sent");
+
+    expect(processingRows).toHaveLength(0);
+    expect(sentRows).toHaveLength(res.backlogSent);
+    expect(pendingRows).toHaveLength(5 - res.backlogSent);
   });
 });

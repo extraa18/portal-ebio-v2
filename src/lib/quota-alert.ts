@@ -5,7 +5,8 @@ import {
   type GlobalHourlyQuotaResult,
 } from "@/lib/rate-limit";
 import { isTelegramConfigured, sendTelegramMessage } from "@/modules/telegram/client";
-import { getTelegramRouting, type TelegramRoutingConfig } from "@/modules/telegram/queue";
+import { getTelegramRouting } from "@/modules/telegram/queue";
+import type { TelegramRoutingMap } from "@/modules/telegram/types";
 
 const QUOTA_LABELS: Record<GlobalHourlyQuotaKind, string> = {
   tickets: "Pengajuan Tiket SOP & Inventaris",
@@ -21,7 +22,7 @@ const QUOTA_LABELS: Record<GlobalHourlyQuotaKind, string> = {
 export const QUOTA_ALERT_SERVICE_ORDER = ["surat", "desain", "konsul", "inventaris"] as const;
 
 export function selectQuotaAlertTarget(
-  routing: TelegramRoutingConfig,
+  routing: TelegramRoutingMap,
 ): { chatId: string; threadId: number | null } | null {
   for (const key of QUOTA_ALERT_SERVICE_ORDER) {
     const ch = routing[key];

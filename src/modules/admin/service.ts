@@ -866,6 +866,14 @@ export async function createAdminAccount(params: {
   };
 }
 
+interface LockedAdminRow {
+  id: number | string;
+  role: AdminRole;
+  active: boolean;
+}
+
+const LAST_ACTIVE_ADMIN_ERROR = "Minimal harus tersisa 1 Admin aktif agar panel tidak terkunci.";
+
 export async function updateAdminAccount(params: {
   targetId: number;
   actingAdminId: number;
@@ -893,34 +901,70 @@ export async function updateAdminAccount(params: {
   }
 
   const db = getDb();
-  const [updated] = await db
-    .update(admins)
-    .set({
-      ...(params.name !== undefined ? { name: params.name.trim() } : {}),
-      ...(params.role !== undefined ? { role: params.role } : {}),
-      ...(params.active !== undefined ? { active: params.active } : {}),
-      updatedAt: sql`now()`,
-    })
-    .where(eq(admins.id, params.targetId))
-    .returning();
+  const outcome = await db.transaction(async (tx) => {
+    // Lock all active super-admins plus target row in deterministic ascending ID order (`FOR UPDATE`)
+    // so concurrent deactivate/demote/delete requests cannot race to leave 0 active super-admins.
+    const lockedRows = (await tx.execute(sql`
+      select id, role, active
+      from public.admins
+      where (active = true and role = 'admin') or id = ${params.targetId}
+      order by id asc
+      for update
+    `)) as unknown as LockedAdminRow[];
 
-  if (!updated) {
-    return { ok: false, status: 404, message: "Akun pengurus tidak ditemukan." };
+    const target = lockedRows.find((row) => Number(row.id) === params.targetId);
+    if (!target) {
+      return { ok: false as const, status: 404, message: "Akun pengurus tidak ditemukan." };
+    }
+
+    const activeSuperAdminCount = lockedRows.filter(
+      (row) => row.active && row.role === "admin",
+    ).length;
+
+    const targetIsActiveSuperAdmin = target.active && target.role === "admin";
+    const nextActive = params.active ?? target.active;
+    const nextRole = params.role ?? target.role;
+    const removesActiveSuperAdmin =
+      targetIsActiveSuperAdmin && (!nextActive || nextRole !== "admin");
+
+    if (removesActiveSuperAdmin && activeSuperAdminCount <= 1) {
+      return { ok: false as const, status: 400, message: LAST_ACTIVE_ADMIN_ERROR };
+    }
+
+    const [updated] = await tx
+      .update(admins)
+      .set({
+        ...(params.name !== undefined ? { name: params.name.trim() } : {}),
+        ...(params.role !== undefined ? { role: params.role } : {}),
+        ...(params.active !== undefined ? { active: params.active } : {}),
+        updatedAt: sql`now()`,
+      })
+      .where(eq(admins.id, params.targetId))
+      .returning();
+
+    if (!updated) {
+      return { ok: false as const, status: 404, message: "Akun pengurus tidak ditemukan." };
+    }
+
+    return {
+      ok: true as const,
+      admin: {
+        id: updated.id,
+        email: updated.email,
+        name: updated.name,
+        role: updated.role,
+        active: updated.active,
+        createdAt: updated.createdAt.toISOString(),
+      },
+    };
+  });
+
+  if (!outcome.ok) {
+    return outcome;
   }
 
   invalidateAdminWhitelistCache();
-
-  return {
-    ok: true,
-    admin: {
-      id: updated.id,
-      email: updated.email,
-      name: updated.name,
-      role: updated.role,
-      active: updated.active,
-      createdAt: updated.createdAt.toISOString(),
-    },
-  };
+  return outcome;
 }
 
 export async function deleteAdminAccount(params: {
@@ -936,13 +980,42 @@ export async function deleteAdminAccount(params: {
   }
 
   const db = getDb();
-  const [deleted] = await db
-    .delete(admins)
-    .where(eq(admins.id, params.targetId))
-    .returning({ id: admins.id });
+  const outcome = await db.transaction(async (tx) => {
+    const lockedRows = (await tx.execute(sql`
+      select id, role, active
+      from public.admins
+      where (active = true and role = 'admin') or id = ${params.targetId}
+      order by id asc
+      for update
+    `)) as unknown as LockedAdminRow[];
 
-  if (!deleted) {
-    return { ok: false, status: 404, message: "Akun pengurus tidak ditemukan." };
+    const target = lockedRows.find((row) => Number(row.id) === params.targetId);
+    if (!target) {
+      return { ok: false as const, status: 404, message: "Akun pengurus tidak ditemukan." };
+    }
+
+    const activeSuperAdminCount = lockedRows.filter(
+      (row) => row.active && row.role === "admin",
+    ).length;
+
+    if (target.active && target.role === "admin" && activeSuperAdminCount <= 1) {
+      return { ok: false as const, status: 400, message: LAST_ACTIVE_ADMIN_ERROR };
+    }
+
+    const [deleted] = await tx
+      .delete(admins)
+      .where(eq(admins.id, params.targetId))
+      .returning({ id: admins.id });
+
+    if (!deleted) {
+      return { ok: false as const, status: 404, message: "Akun pengurus tidak ditemukan." };
+    }
+
+    return { ok: true as const };
+  });
+
+  if (!outcome.ok) {
+    return outcome;
   }
 
   invalidateAdminWhitelistCache();

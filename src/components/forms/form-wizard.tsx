@@ -19,7 +19,11 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  buildWizardHistoryState,
+  resolveWizardStepFromHistoryState,
+} from "@/components/forms/wizard-history";
 import { CopyUrlButton } from "@/components/shortener/copy-url-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -329,6 +333,30 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     setUrlDraftInput((prev) => ({ ...prev, [fieldName]: "" }));
   }
 
+  useEffect(() => {
+    const maxStep = Math.max(0, config.steps.length - 1);
+    const handlePopState = (event: PopStateEvent) => {
+      const targetStep = resolveWizardStepFromHistoryState(event.state, config.service, maxStep);
+      setFormError(null);
+      setStep(targetStep);
+      focusStepHeading();
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [config.service, config.steps.length, focusStepHeading]);
+
+  function pushStepHistory(nextStep: number) {
+    if (typeof window === "undefined") return;
+    try {
+      const nextState = buildWizardHistoryState(window.history.state, config.service, nextStep);
+      window.history.pushState(nextState, "");
+    } catch {
+      // Ignore history restrictions in sandboxed frames
+    }
+  }
+
   function handleNextStep() {
     setFormError(null);
     const mergedValues = flushPendingUrls();
@@ -339,13 +367,28 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
       return;
     }
 
+    const nextStep = Math.min(step + 1, config.steps.length - 1);
     setFieldErrors({});
-    setStep((prev) => Math.min(prev + 1, config.steps.length - 1));
+    setStep(nextStep);
+    if (nextStep !== step) {
+      pushStepHistory(nextStep);
+    }
     focusStepHeading();
   }
 
   function handlePrevStep() {
     setFormError(null);
+    if (step > 0 && typeof window !== "undefined") {
+      const currentHistoryStep = resolveWizardStepFromHistoryState(
+        window.history.state,
+        config.service,
+        config.steps.length - 1,
+      );
+      if (currentHistoryStep === step) {
+        window.history.back();
+        return;
+      }
+    }
     setStep((prev) => Math.max(prev - 1, 0));
     focusStepHeading();
   }
@@ -355,6 +398,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     if (targetIndex < step) {
       setFormError(null);
       setStep(targetIndex);
+      pushStepHistory(targetIndex);
       focusStepHeading();
       return;
     }
@@ -370,6 +414,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     }
     setFieldErrors({});
     setStep(targetIndex);
+    pushStepHistory(targetIndex);
     focusStepHeading();
   }
 

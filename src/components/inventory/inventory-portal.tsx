@@ -24,7 +24,7 @@ import {
   ShoppingBag,
   Trash2,
 } from "lucide-react";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CopyUrlButton } from "@/components/shortener/copy-url-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
@@ -43,6 +43,12 @@ import {
 import { cn } from "@/lib/utils";
 import type { FormOptionItem } from "@/modules/forms/types";
 import type { CreateInventoryLoanResult } from "@/modules/inventory/service";
+import {
+  createDebouncedDateRangeRunner,
+  isCompleteValidLoanDate,
+  isValidLoanDateRange,
+  type DebouncedDateRangeRunner,
+} from "@/modules/inventory/date-range";
 import {
   ITEM_CONDITION_LABELS,
   type CatalogItemView,
@@ -188,6 +194,13 @@ export function InventoryPortal({
   const [historyQuery, setHistoryQuery] = useState("");
 
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
+  const availabilityRunnerRef = useRef<DebouncedDateRangeRunner | null>(null);
+
+  useEffect(() => {
+    return () => {
+      availabilityRunnerRef.current?.cancel();
+    };
+  }, []);
 
   const activeDepartment =
     departmentInput !== null
@@ -242,12 +255,18 @@ export function InventoryPortal({
     });
   }, [loans, historyStatus, historyQuery]);
 
-  async function refreshAvailability(nextBorrow: string, nextDue: string) {
+  async function refreshAvailability(nextBorrow: string, nextDue: string, signal?: AbortSignal) {
+    if (!isValidLoanDateRange(nextBorrow, nextDue)) return;
     setLoadingAvailability(true);
     try {
       const qs = new URLSearchParams({ borrowDate: nextBorrow, dueDate: nextDue });
-      const res = await fetch(`/api/inventory/catalog?${qs.toString()}`, { cache: "no-store" });
+      const res = await fetch(`/api/inventory/catalog?${qs.toString()}`, {
+        cache: "no-store",
+        signal,
+      });
+      if (signal?.aborted) return;
       const data = (await res.json()) as { ok?: boolean; items?: CatalogItemView[] };
+      if (signal?.aborted) return;
       if (res.ok && data.ok && data.items) {
         setCatalog(data.items);
         // Clamp cart quantities to updated availability
@@ -263,9 +282,11 @@ export function InventoryPortal({
         });
       }
     } catch {
-      // Keep last known catalog state
+      // Keep last known catalog state (including aborted stale fetches)
     } finally {
-      setLoadingAvailability(false);
+      if (!signal?.aborted) {
+        setLoadingAvailability(false);
+      }
     }
   }
 
@@ -284,16 +305,25 @@ export function InventoryPortal({
   function handleDateChange(kind: "borrow" | "due", nextVal: string) {
     let nextBorrow = kind === "borrow" ? nextVal : borrowDate;
     let nextDue = kind === "due" ? nextVal : dueDate;
-    if (nextBorrow && nextDue && nextDue < nextBorrow) {
+    if (
+      isCompleteValidLoanDate(nextBorrow) &&
+      isCompleteValidLoanDate(nextDue) &&
+      nextDue < nextBorrow
+    ) {
       if (kind === "borrow") nextDue = nextBorrow;
       else nextBorrow = nextDue;
     }
     setBorrowDate(nextBorrow);
     setDueDate(nextDue);
     setLoanError(null);
-    if (nextBorrow && nextDue) {
-      void refreshAvailability(nextBorrow, nextDue);
+
+    if (!availabilityRunnerRef.current) {
+      availabilityRunnerRef.current = createDebouncedDateRangeRunner(
+        (bDate, dDate, signal) => refreshAvailability(bDate, dDate, signal),
+        350,
+      );
     }
+    availabilityRunnerRef.current.schedule(nextBorrow, nextDue);
   }
 
   function setCartQty(item: CatalogItemView, nextQty: number) {
@@ -311,6 +341,12 @@ export function InventoryPortal({
     e.preventDefault();
     setLoanError(null);
 
+    if (!isValidLoanDateRange(borrowDate, dueDate)) {
+      setLoanError(
+        "Isi tanggal pinjam dan tanggal kembali dengan format tahun 4 digit yang valid.",
+      );
+      return;
+    }
     if (cartItems.length === 0) {
       setLoanError("Pilih minimal satu barang dari katalog terlebih dahulu.");
       return;
@@ -730,6 +766,7 @@ export function InventoryPortal({
                     id="inv-borrow-date"
                     type="date"
                     min={todayWib}
+                    max="2099-12-31"
                     value={borrowDate}
                     onChange={(e) => handleDateChange("borrow", e.target.value)}
                   />
@@ -744,7 +781,8 @@ export function InventoryPortal({
                   <Input
                     id="inv-due-date"
                     type="date"
-                    min={borrowDate || todayWib}
+                    min={isCompleteValidLoanDate(borrowDate) ? borrowDate : todayWib}
+                    max="2099-12-31"
                     value={dueDate}
                     onChange={(e) => handleDateChange("due", e.target.value)}
                   />

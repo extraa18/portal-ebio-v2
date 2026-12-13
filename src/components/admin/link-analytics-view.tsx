@@ -127,7 +127,7 @@ export function LinkAnalyticsView({ dailySeries, devices, topReferrers }: LinkAn
                       onMouseEnter={() => setSelectedIndex(idx)}
                       onFocus={() => setSelectedIndex(idx)}
                       onClick={() => setSelectedIndex(idx)}
-                      className="cursor-pointer outline-none"
+                      className="focus-visible:outline-navy-700 cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
                     >
                       <rect x={x - 2} y={14} width={20} height={126} fill="transparent" />
                       <rect x={x} y={y} width={15} height={barHeight} rx={4} fill={fill} />

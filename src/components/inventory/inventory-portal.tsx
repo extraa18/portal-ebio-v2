@@ -1015,7 +1015,7 @@ export function InventoryPortal({
                           <label
                             key={dept.value}
                             className={cn(
-                              "flex min-h-11 min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border px-2.5 py-2 text-[13px] font-medium transition-all select-none sm:px-3 sm:text-sm",
+                              "has-[:focus-visible]:outline-navy-700 has-[:focus-visible]:ring-navy-700 flex min-h-11 min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border px-2.5 py-2 text-[13px] font-medium transition-all select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 sm:px-3 sm:text-sm",
                               checked
                                 ? "border-navy-700 bg-navy-50 text-navy-900 font-semibold"
                                 : "border-border-strong/70 bg-surface text-foreground hover:border-navy-400",
@@ -1264,7 +1264,7 @@ export function InventoryPortal({
                   </label>
                   <label
                     htmlFor="return-photo-input"
-                    className="border-border-strong bg-surface hover:border-navy-700 flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-center transition-colors"
+                    className="border-border-strong bg-surface hover:border-navy-700 has-[:focus-visible]:border-navy-700 has-[:focus-visible]:outline-navy-700 has-[:focus-visible]:ring-navy-700 flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-center transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2"
                   >
                     <input
                       id="return-photo-input"

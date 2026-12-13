@@ -947,7 +947,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                       <div key={field.name} className={cn("min-w-0", colClass)}>
                         <label
                           htmlFor={inputId}
-                          className="border-border bg-surface-subtle/50 hover:bg-surface-subtle flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 text-sm transition-colors"
+                          className="border-border bg-surface-subtle/50 hover:bg-surface-subtle has-[:focus-visible]:outline-navy-700 has-[:focus-visible]:ring-navy-700 flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2"
                         >
                           <input
                             id={inputId}

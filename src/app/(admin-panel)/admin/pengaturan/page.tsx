@@ -27,18 +27,9 @@ export default async function AdminSettingsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1">
-          <p className="text-navy-700 font-mono text-xs font-semibold tracking-wider uppercase">
-            Konfigurasi Dinamis Tanpa Coding
-          </p>
-          <h1 className="font-heading text-navy-900 text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Pengaturan Portal E-BIO
-          </h1>
-          <p className="text-foreground-muted max-w-2xl text-sm">
-            Semua pilihan form, kontak CP tiap layanan, whitelist pengurus, dan kebijakan retensi
-            data dapat diperbarui langsung dari sini tanpa perlu deploy ulang.
-          </p>
-        </div>
+        <h1 className="font-heading text-navy-900 text-2xl font-extrabold tracking-tight sm:text-3xl">
+          Pengaturan Portal E-BIO
+        </h1>
         <Button asChild variant="outline" size="sm" className="w-fit shrink-0">
           <Link href="/dev/styleguide">
             <Palette className="size-3.5" aria-hidden="true" />

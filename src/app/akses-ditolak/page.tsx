@@ -31,14 +31,9 @@ export default function AccessDeniedPage() {
           </CardHeader>
 
           <CardContent className="space-y-5">
-            <div className="border-border bg-surface-subtle/70 text-foreground-muted rounded-xl border p-4 text-sm leading-relaxed">
-              <p className="text-foreground font-semibold">Perlu akses Admin Panel?</p>
-              <p className="mt-1">
-                Hubungi <strong>Kadep MEDFO</strong> atau admin aktif E-BIO untuk menambahkan email
-                Google Anda melalui menu Pengaturan Admin. Jika Anda menggunakan beberapa akun
-                Google, pastikan memilih akun yang sudah didaftarkan.
-              </p>
-            </div>
+            <p className="border-border bg-surface-subtle/70 text-foreground-muted rounded-xl border p-3.5 text-sm">
+              Hubungi admin E-BIO untuk mendaftarkan email Google Anda.
+            </p>
 
             <div className="flex flex-col gap-2.5 sm:flex-row">
               <Button asChild variant="default" size="lg" className="flex-1">

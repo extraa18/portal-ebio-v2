@@ -29,12 +29,7 @@ export default async function KonsulDesainPage() {
           <span>Kembali ke Beranda</span>
         </Link>
 
-        <MedfoStudioHeader
-          active="konsul"
-          prefix="KSL"
-          title={KONSUL_FORM_CONFIG.title}
-          subtitle={KONSUL_FORM_CONFIG.subtitle}
-        />
+        <MedfoStudioHeader active="konsul" prefix="KSL" title={KONSUL_FORM_CONFIG.title} />
 
         <FormWizard
           config={KONSUL_FORM_CONFIG}

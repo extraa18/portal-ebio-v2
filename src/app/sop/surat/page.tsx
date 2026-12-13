@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, FileText, ShieldCheck } from "lucide-react";
+import { ArrowLeft, FileText } from "lucide-react";
 import { FormWizard } from "@/components/forms/form-wizard";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { SURAT_FORM_CONFIG } from "@/modules/forms/configs/surat";
@@ -48,18 +48,6 @@ export default async function PermintaanSuratPage() {
               {SURAT_FORM_CONFIG.prefix}
             </span>
           </div>
-
-          <p className="text-foreground-muted mt-3 text-sm leading-relaxed">
-            {SURAT_FORM_CONFIG.subtitle}
-          </p>
-
-          <p className="text-foreground-muted mt-3 inline-flex items-center gap-1.5 text-xs font-medium">
-            <ShieldCheck className="text-navy-700 size-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              Nomor WhatsApp &amp; NRP hanya terlihat oleh pengurus berwenang — tidak pernah tampil
-              di pelacakan publik.
-            </span>
-          </p>
         </header>
 
         {/* Multi-Step Config-Driven Form Wizard */}

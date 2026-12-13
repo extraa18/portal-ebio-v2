@@ -52,18 +52,9 @@ export default async function AdminInventarisPage({ searchParams }: AdminInventa
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <p className="text-navy-700 font-mono text-xs font-semibold tracking-wider uppercase">
-          Manajemen Perlengkapan Organisasi
-        </p>
-        <h1 className="font-heading text-navy-900 text-2xl font-extrabold tracking-tight sm:text-3xl">
-          Inventaris E-BIO
-        </h1>
-        <p className="text-foreground-muted max-w-2xl text-sm leading-relaxed">
-          Perbarui katalog barang, pantau pinjaman aktif &amp; terlambat, cek foto bukti
-          pengembalian privat, dan atur saklar persetujuan peminjaman.
-        </p>
-      </div>
+      <h1 className="font-heading text-navy-900 text-2xl font-extrabold tracking-tight sm:text-3xl">
+        Inventaris E-BIO
+      </h1>
 
       <InventoryManager
         initialItems={items}

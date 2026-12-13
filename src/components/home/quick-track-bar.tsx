@@ -36,11 +36,8 @@ export function QuickTrackBar() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-2">
-      <Label
-        htmlFor="quick-track-code"
-        className="text-foreground-muted text-xs tracking-wide uppercase"
-      >
-        Sudah punya kode lacak? Pantau progresnya langsung
+      <Label htmlFor="quick-track-code" className="text-foreground text-sm font-semibold">
+        Lacak tiket
       </Label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">

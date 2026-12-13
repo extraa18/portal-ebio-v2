@@ -160,6 +160,18 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     () => config.fields.filter((f) => f.step === step),
     [config.fields, step],
   );
+  const stepRequestsContactOrNrp = useMemo(
+    () =>
+      currentStepFields.some(
+        (f) =>
+          f.isPii &&
+          (f.type === "tel" ||
+            f.rememberKey === "pjNrp" ||
+            f.rememberKey === "pjWhatsapp" ||
+            /nrp|kontak|whatsapp/i.test(f.name)),
+      ),
+    [currentStepFields],
+  );
   const isLastStep = step === config.steps.length - 1;
 
   const focusStepHeading = useCallback(() => {
@@ -506,9 +518,6 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                   <CheckCircle2 className="size-5" aria-hidden="true" />
                 </span>
                 <div className="space-y-1">
-                  <p className="text-gold-400 font-mono text-xs font-semibold tracking-wider uppercase">
-                    Pengajuan Tercatat
-                  </p>
                   <h2
                     ref={successHeadingRef}
                     tabIndex={-1}
@@ -528,13 +537,11 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
             </div>
 
             <p className="text-navy-100/90 mt-3 text-sm leading-relaxed">
-              Simpan kode lacak lengkap{" "}
+              Simpan kode lacak{" "}
               <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
                 {publicTrackingCode}
               </code>{" "}
-              untuk mengecek progres pengajuan kapan saja tanpa login. Lanjutkan kirim ringkasan
-              pesan ke WhatsApp <strong className="text-white">{cpName}</strong> agar segera
-              ditindaklanjuti.
+              untuk cek status, lalu kirim ke WA <strong className="text-white">{cpName}</strong>.
             </p>
           </div>
 
@@ -612,14 +619,9 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
 
             {/* Formatted Message Preview */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-heading text-navy-900 text-sm font-bold">
-                  Pratinjau Pesan WhatsApp
-                </h3>
-                <span className="text-foreground-muted font-mono text-[11px]">
-                  Format rapi otomatis
-                </span>
-              </div>
+              <h3 className="font-heading text-navy-900 text-sm font-bold">
+                Pratinjau Pesan WhatsApp
+              </h3>
               <pre className="border-border bg-background text-foreground max-h-80 overflow-y-auto rounded-xl border p-4 font-sans text-xs leading-relaxed break-words whitespace-pre-wrap sm:text-sm">
                 {whatsapp.fullMessage}
               </pre>
@@ -747,7 +749,6 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
             >
               {currentStepConfig.title}
             </h2>
-            <p className="text-foreground-muted text-sm">{currentStepConfig.description}</p>
           </div>
         </CardHeader>
 
@@ -1227,6 +1228,15 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                 })}
               </motion.div>
             </AnimatePresence>
+
+            {stepRequestsContactOrNrp ? (
+              <p className="text-foreground-muted text-xs">
+                Kontak dan NRP hanya dilihat pengurus.{" "}
+                <Link href="/privasi" className="text-navy-700 font-semibold hover:underline">
+                  Kebijakan Privasi
+                </Link>
+              </p>
+            ) : null}
 
             {/* Footer Controls */}
             <div className="border-border flex flex-col-reverse gap-2.5 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">

@@ -28,14 +28,11 @@ export default async function AdminHomePage() {
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1">
           <p className="text-navy-700 font-mono text-xs font-semibold tracking-wider uppercase">
-            Meja Pengurus · {admin.role === "admin" ? "Admin Penuh" : "Operator / CP"}
+            {admin.role === "admin" ? "Admin Penuh" : "Operator / CP"}
           </p>
           <h1 className="font-heading text-navy-900 text-2xl font-extrabold tracking-tight sm:text-3xl">
             Halo, {admin.name}
           </h1>
-          <p className="text-foreground-muted text-sm">
-            Pantau antrean pengajuan, barang yang lewat jatuh tempo, dan tautan terpopuler hari ini.
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="default" size="sm">

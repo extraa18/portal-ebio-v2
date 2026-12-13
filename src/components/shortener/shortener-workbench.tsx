@@ -11,7 +11,6 @@ import {
   Loader2,
   Plus,
   QrCode,
-  Sparkles,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -559,47 +558,12 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
                 key="guide"
                 initial={{ opacity: 0.95 }}
                 animate={{ opacity: 1 }}
-                className="border-border bg-surface space-y-4 rounded-2xl border p-5 shadow-[var(--shadow-card)]"
+                className="border-border bg-surface flex min-h-40 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-6 text-center"
               >
-                <div className="flex items-center gap-2.5">
-                  <span className="border-navy-200 bg-navy-50 text-navy-700 flex size-9 items-center justify-center rounded-[10px] border">
-                    <Sparkles className="size-4" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <h2 className="font-heading text-navy-900 text-base font-bold">
-                      Siap Cetak untuk Poster &amp; Broadcast
-                    </h2>
-                    <p className="text-foreground-muted text-xs">
-                      Otomatis dilengkapi QR Code hitam-putih beresolusi tinggi
-                    </p>
-                  </div>
-                </div>
-
-                <ul className="border-border text-foreground-muted space-y-2.5 border-t pt-4 text-sm">
-                  <li className="flex items-start gap-2">
-                    <span className="bg-navy-700 mt-1.5 size-1.5 shrink-0 rounded-full" />
-                    <span>
-                      QR Code memakai warna{" "}
-                      <strong className="text-foreground">hitam standar</strong> di atas putih
-                      dengan koreksi kesalahan level Q agar mudah dipindai di segala desain poster.
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="bg-gold-600 mt-1.5 size-1.5 shrink-0 rounded-full" />
-                    <span>
-                      Alias otomatis tidak memakai karakter ambigu (
-                      <code className="font-mono text-xs">0/O</code>,{" "}
-                      <code className="font-mono text-xs">1/l/I</code>) supaya mudah diketik ulang
-                      dari spanduk.
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="bg-navy-700 mt-1.5 size-1.5 shrink-0 rounded-full" />
-                    <span>
-                      Tautan tetap aktif permanen kecuali Anda menetapkan tanggal kedaluwarsa.
-                    </span>
-                  </li>
-                </ul>
+                <QrCode className="text-navy-700 size-6" aria-hidden="true" />
+                <p className="text-foreground-muted text-sm">
+                  Tautan pendek dan QR Code muncul di sini setelah dibuat.
+                </p>
               </motion.div>
             )}
           </AnimatePresence>

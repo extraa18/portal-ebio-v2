@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Box, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Box } from "lucide-react";
 import { InventoryPortal } from "@/components/inventory/inventory-portal";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { getSettingValue } from "@/lib/settings";
@@ -63,20 +63,6 @@ export default async function InventarisPage() {
               INV
             </span>
           </div>
-
-          <p className="text-foreground-muted mt-3 text-sm leading-relaxed">
-            Cek ketersediaan perlengkapan organisasi berdasarkan tanggal kegiatan, pinjam beberapa
-            barang sekaligus tanpa risiko bentrok jadwal, lalu konfirmasi pengembalian dengan foto
-            bukti langsung dari HP.
-          </p>
-
-          <p className="text-foreground-muted mt-3 inline-flex items-center gap-1.5 text-xs font-medium">
-            <ShieldCheck className="text-navy-700 size-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              Foto bukti pengembalian &amp; nomor WhatsApp PJ disimpan privat — hanya dapat dilihat
-              oleh pengurus.
-            </span>
-          </p>
         </header>
 
         <InventoryPortal

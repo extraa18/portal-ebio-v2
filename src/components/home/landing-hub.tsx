@@ -2,16 +2,7 @@
 
 import { motion } from "framer-motion";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Box,
-  FileText,
-  Link2,
-  MessageSquare,
-  Palette,
-  QrCode,
-  ShieldCheck,
-} from "lucide-react";
+import { ArrowRight, Box, FileText, Link2, MessageSquare, Palette, QrCode } from "lucide-react";
 import { QuickTrackBar } from "@/components/home/quick-track-bar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,8 +12,7 @@ interface ServiceCardData {
   unit: string;
   title: string;
   description: string;
-  prepare: string;
-  metaLabel: string;
+  warning?: string;
   href: string;
   ctaLabel: string;
   spanClass: string;
@@ -36,10 +26,7 @@ const SERVICES: readonly ServiceCardData[] = [
     prefix: "SRT",
     unit: "Sekretaris E-BIO",
     title: "Permintaan Surat",
-    description:
-      "Ajukan surat undangan, peminjaman tempat, sertifikat, pemberitahuan, izin kegiatan, atau pengantar proposal tanpa perlu menyalin format chat manual.",
-    prepare: "Siapkan tujuan surat, jadwal acara, NRP PJ/Ketupel, dan batas tanggal surat.",
-    metaLabel: "~2 menit · Tanpa login",
+    description: "Pengajuan surat resmi ke Sekretaris.",
     href: "/sop/surat",
     ctaLabel: "Ajukan Surat",
     spanClass: "md:col-span-7",
@@ -51,10 +38,8 @@ const SERVICES: readonly ServiceCardData[] = [
     prefix: "DSN",
     unit: "Departemen MEDFO",
     title: "Request Desain",
-    description:
-      "Kirim brief desain feed, story, poster, atau sertifikat lengkap dengan target tanggal tayang, tautan referensi, dan caption.",
-    prepare: "Ajukan minimal 3 hari kerja sebelum tanggal publikasi.",
-    metaLabel: "Min. H-3 publikasi",
+    description: "Pengajuan desain publikasi ke MEDFO.",
+    warning: "Minimal 3 hari kerja sebelum tayang.",
     href: "/sop/desain",
     ctaLabel: "Request Desain",
     spanClass: "md:col-span-5",
@@ -66,10 +51,7 @@ const SERVICES: readonly ServiceCardData[] = [
     prefix: "KSL",
     unit: "Departemen MEDFO",
     title: "Konsul Desain",
-    description:
-      "Butuh masukan konsep visual, warna, atau review draft sebelum naik tayang? Isi ringkasan singkat dan lampirkan tautan Drive bila sudah ada.",
-    prepare: "Cukup 2 langkah ringkas — kurang dari 1 menit.",
-    metaLabel: "2 langkah · < 1 menit",
+    description: "Diskusi konsep visual bersama MEDFO.",
     href: "/sop/konsul",
     ctaLabel: "Mulai Konsul",
     spanClass: "md:col-span-5",
@@ -81,10 +63,7 @@ const SERVICES: readonly ServiceCardData[] = [
     prefix: "INV",
     unit: "PJ Inventaris E-BIO",
     title: "Inventaris E-BIO",
-    description:
-      "Cek ketersediaan perlengkapan organisasi di katalog, ajukan peminjaman beberapa barang sekaligus sesuai tanggal proker, lalu konfirmasi pengembalian dengan foto bukti.",
-    prepare: "Stok dicek otomatis per rentang tanggal agar tidak bentrok antar panitia.",
-    metaLabel: "Stok real-time per tanggal",
+    description: "Peminjaman dan pengembalian perlengkapan E-BIO.",
     href: "/sop/inventaris",
     ctaLabel: "Buka Inventaris",
     spanClass: "md:col-span-7",
@@ -94,27 +73,6 @@ const SERVICES: readonly ServiceCardData[] = [
     icon: "inventaris",
   },
 ];
-
-const WORKFLOW_STEPS = [
-  {
-    number: "01",
-    title: "Isi form sekali dari HP",
-    detail:
-      "Form bertahap otomatis menyimpan draft di browser serta mengingat departemen dan identitas PJ terakhir agar pengajuan berikutnya selesai di bawah 2 menit.",
-  },
-  {
-    number: "02",
-    title: "Tercatat & langsung masuk ke CP",
-    detail:
-      "Begitu dikirim, sistem menerbitkan kode tiket, mengirim ringkasan terformat ke topik Telegram CP terkait, serta menyiapkan tombol WhatsApp jika perlu koordinasi cepat.",
-  },
-  {
-    number: "03",
-    title: "Pantau status tanpa tanya berulang",
-    detail:
-      "Buka tautan pelacakan dengan kode tiket kapan saja untuk memastikan apakah pengajuan masih baru, sedang diproses oleh pengurus, atau sudah selesai.",
-  },
-] as const;
 
 function ServiceIcon({ type }: { type: ServiceCardData["icon"] }) {
   switch (type) {
@@ -131,96 +89,51 @@ function ServiceIcon({ type }: { type: ServiceCardData["icon"] }) {
 
 export function LandingHub({ hostLabel }: { hostLabel: string }) {
   return (
-    <div className="space-y-16 pb-16 sm:space-y-20 sm:pb-24">
-      {/* =====================================================================
-          Band 1: Editorial Utility Hero (12-col Asymmetric — Arah A DEC-011)
-         ===================================================================== */}
+    <div className="space-y-10 pb-12 sm:space-y-14 sm:pb-16">
+      {/* Band 1: Utility Hero */}
       <section className="border-border bg-surface border-b">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-12 lg:items-start lg:gap-10 lg:py-16">
-          {/* Left 7 cols: Specific headline + direct ticket tracker */}
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-12 lg:items-start lg:gap-8">
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, ease: "easeOut" }}
-            className="space-y-6 lg:col-span-7"
+            transition={{ duration: 0.24, ease: "easeOut" }}
+            className="space-y-5 lg:col-span-7"
           >
-            <div className="space-y-3.5">
-              <h1 className="font-heading text-navy-900 text-3xl leading-[1.1] font-extrabold tracking-tight sm:text-5xl">
-                Urus surat, desain, inventaris, dan shortlink dari satu meja.
-              </h1>
-              <p className="text-foreground-muted max-w-xl text-base leading-relaxed">
-                Pengurus departemen dan panitia kegiatan cukup mengisi form sekali dari HP. Setiap
-                pengajuan tersimpan sebagai tiket bernomor, terkirim rapi ke grup CP, dan statusnya
-                bisa dicek kapan saja.
-              </p>
-            </div>
+            <h1 className="font-heading text-navy-900 text-3xl leading-[1.12] font-extrabold tracking-tight sm:text-4xl lg:text-[2.65rem]">
+              Layanan operasional dan pemendek tautan E-BIO PENS.
+            </h1>
 
-            {/* Direct Utility: Track Ticket Right Inside Hero */}
             <div
               id="lacak"
               className="border-border bg-background scroll-mt-24 rounded-2xl border p-4 sm:p-5"
             >
               <QuickTrackBar />
             </div>
-
-            <div className="text-foreground-muted flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium">
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="text-navy-700 size-4" aria-hidden="true" />
-                Tanpa perlu membuat akun untuk peminta
-              </span>
-              <span aria-hidden="true" className="text-border hidden sm:inline">
-                |
-              </span>
-              <span>Kontak pribadi tidak pernah tampil di pelacakan publik</span>
-            </div>
           </motion.div>
 
-          {/* Right 5 cols: Deep Navy + Gold Anchor Utility Card (Shortener) */}
+          {/* Shortener Anchor Card */}
           <motion.aside
             id="shortener"
             aria-label="Pemendek Tautan E-BIO"
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.32, delay: 0.06, ease: "easeOut" }}
+            transition={{ duration: 0.28, delay: 0.04, ease: "easeOut" }}
             className="border-navy-900 bg-navy-900 scroll-mt-24 overflow-hidden rounded-2xl border text-white shadow-[var(--shadow-lift)] lg:col-span-5"
           >
             <div className="bg-gold-400 h-1.5 w-full" aria-hidden="true" />
-            <div className="space-y-5 p-5 sm:p-6">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-gold-400 flex size-10 items-center justify-center rounded-[10px] bg-white/10">
-                    <Link2 className="size-5" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <p className="text-gold-400 font-mono text-[11px] font-semibold tracking-wider uppercase">
-                      Pemendek Tautan
-                    </p>
-                    <h2 className="font-heading text-xl font-bold text-white">Pendekkan Tautan</h2>
-                  </div>
-                </div>
-                <span className="text-navy-100 shrink-0 rounded-md border border-white/20 bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap">
-                  PNG &amp; SVG
+            <div className="space-y-4 p-5 sm:p-6">
+              <div className="flex items-center gap-2.5">
+                <span className="text-gold-400 flex size-10 items-center justify-center rounded-[10px] bg-white/10">
+                  <Link2 className="size-5" aria-hidden="true" />
                 </span>
+                <h2 className="font-heading text-xl font-bold text-white">Pendekkan Tautan</h2>
               </div>
 
-              <p className="text-navy-100/90 text-sm leading-relaxed">
-                Ubah tautan pendaftaran atau dokumen panjang menjadi alamat ringkas langsung di akar
-                domain portal, lengkap dengan QR code hitam-putih siap cetak untuk poster.
-              </p>
-
-              {/* Concrete Example Preview (Not dummy John Doe) */}
-              <div className="space-y-2.5 rounded-xl border border-white/15 bg-white/[0.06] p-3.5">
-                <div className="text-navy-200 flex items-center justify-between gap-2 text-xs">
-                  <span>Contoh hasil tautan</span>
-                  <QrCode className="text-gold-400 size-4" aria-hidden="true" />
-                </div>
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5">
                 <p className="text-gold-400 truncate font-mono text-sm font-semibold">
                   {hostLabel}/webinar-beasiswa
                 </p>
-                <p className="text-navy-100/80 text-xs">
-                  Cek ketersediaan alias real-time · Statistik klik harian · Tautan tetap aktif
-                  permanen untuk publikasi cetak.
-                </p>
+                <QrCode className="text-gold-400 size-4 shrink-0" aria-hidden="true" />
               </div>
 
               <div className="flex flex-col gap-2.5 sm:flex-row">
@@ -244,24 +157,11 @@ export function LandingHub({ hostLabel }: { hostLabel: string }) {
         </div>
       </section>
 
-      {/* =====================================================================
-          Band 2: Layanan SOP — Asymmetric 2-Row Bento (7+5, 5+7)
-         ===================================================================== */}
-      <section id="layanan" className="mx-auto max-w-6xl scroll-mt-24 space-y-6 px-4 sm:px-6">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1.5">
-            <p className="text-navy-700 font-mono text-xs font-semibold tracking-wider uppercase">
-              Layanan Operasional SOP
-            </p>
-            <h2 className="font-heading text-navy-900 text-2xl font-extrabold sm:text-3xl">
-              Pilih layanan yang dibutuhkan panitia
-            </h2>
-          </div>
-          <p className="text-foreground-muted max-w-sm text-sm">
-            Setiap pengajuan langsung tercatat dengan nomor tiket unik dan diteruskan ke CP layanan
-            terkait tanpa perlu menyalin template manual.
-          </p>
-        </div>
+      {/* Band 2: Layanan SOP */}
+      <section id="layanan" className="mx-auto max-w-6xl scroll-mt-24 space-y-5 px-4 sm:px-6">
+        <h2 className="font-heading text-navy-900 text-2xl font-extrabold sm:text-3xl">
+          Layanan SOP
+        </h2>
 
         <div className="grid gap-4 md:grid-cols-12">
           {SERVICES.map((service, idx) => (
@@ -269,14 +169,14 @@ export function LandingHub({ hostLabel }: { hostLabel: string }) {
               key={service.prefix}
               initial={{ opacity: 0.92, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: 0.04 + idx * 0.04, ease: "easeOut" }}
+              transition={{ duration: 0.2, delay: 0.03 + idx * 0.03, ease: "easeOut" }}
               className={cn(
-                "group border-border bg-surface flex flex-col justify-between rounded-2xl border border-l-4 p-5 shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-lift)] sm:p-6",
+                "group border-border bg-surface flex flex-col justify-between gap-4 rounded-2xl border border-l-4 p-5 shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-lift)] sm:p-6",
                 service.spanClass,
                 service.accentBarClass,
               )}
             >
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <span
@@ -299,66 +199,22 @@ export function LandingHub({ hostLabel }: { hostLabel: string }) {
                   </span>
                 </div>
 
-                <p className="text-foreground-muted text-sm leading-relaxed">
-                  {service.description}
-                </p>
+                <p className="text-foreground-muted text-sm">{service.description}</p>
+                {service.warning ? (
+                  <p className="text-gold-800 text-xs font-semibold">{service.warning}</p>
+                ) : null}
               </div>
 
-              <div className="border-border mt-5 space-y-3 border-t pt-4">
-                <p className="text-foreground text-xs leading-relaxed">
-                  <span className="text-navy-900 font-semibold">Catatan: </span>
-                  {service.prepare}
-                </p>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-foreground-muted font-mono text-[11px] font-semibold">
-                    {service.metaLabel}
-                  </span>
-                  <Button asChild variant="default" size="sm">
-                    <Link href={service.href}>
-                      <span>{service.ctaLabel}</span>
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </Link>
-                  </Button>
-                </div>
+              <div className="flex justify-end">
+                <Button asChild variant="default" size="sm">
+                  <Link href={service.href}>
+                    <span>{service.ctaLabel}</span>
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </Button>
               </div>
             </motion.article>
           ))}
-        </div>
-      </section>
-
-      {/* =====================================================================
-          Band 3: Editorial 3-Step Index (Numbered Rules — Not 3 Identical Icon Cards)
-         ===================================================================== */}
-      <section className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="border-border bg-surface rounded-2xl border p-6 sm:p-8">
-          <div className="border-border mb-6 flex flex-col gap-2 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-navy-700 font-mono text-xs font-semibold tracking-wider uppercase">
-                Cara Kerja Portal
-              </p>
-              <h2 className="font-heading text-navy-900 mt-1 text-2xl font-extrabold">
-                Satu kali kirim, tidak hilang di tumpukan chat
-              </h2>
-            </div>
-            <p className="text-foreground-muted text-xs font-medium">
-              Departemen, jenis surat, CP, dan katalog dikelola pengurus lewat Admin Panel.
-            </p>
-          </div>
-
-          <ol className="divide-border grid gap-6 divide-y md:grid-cols-3 md:divide-x md:divide-y-0">
-            {WORKFLOW_STEPS.map((step, index) => (
-              <li
-                key={step.number}
-                className={cn("space-y-2.5", index > 0 ? "pt-6 md:pt-0 md:pl-6" : "")}
-              >
-                <span className="text-navy-700 block font-mono text-2xl font-semibold">
-                  {step.number}
-                </span>
-                <h3 className="font-heading text-navy-900 text-base font-bold">{step.title}</h3>
-                <p className="text-foreground-muted text-sm leading-relaxed">{step.detail}</p>
-              </li>
-            ))}
-          </ol>
         </div>
       </section>
     </div>

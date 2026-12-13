@@ -27,10 +27,6 @@ export function SiteFooter() {
                 <p className="text-navy-200 text-xs">EEPIS Bidikmisi Organization</p>
               </div>
             </div>
-            <p className="text-navy-100/90 max-w-sm text-sm leading-relaxed">
-              Satu pintu untuk mengajukan surat, meminta dan mengonsultasikan desain MEDFO, meminjam
-              inventaris organisasi, serta memendekkan tautan kegiatan.
-            </p>
             {/* Partner Marks */}
             <div className="flex items-center gap-4 pt-1">
               <Image

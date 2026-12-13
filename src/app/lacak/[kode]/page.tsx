@@ -204,14 +204,10 @@ export default async function TrackTicketPage({ params }: TrackTicketPageProps) 
               )}
             </section>
 
-            {/* Privacy Assurance Notice */}
-            <div className="border-border bg-surface-subtle/50 text-foreground-muted flex items-start gap-2.5 rounded-xl border p-3.5 text-xs leading-relaxed">
-              <ShieldCheck className="text-navy-700 mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <p>
-                Tautan pelacakan ini menggunakan token acak pribadi dan tidak diindeks mesin
-                pencari. Nama peminta, NRP, nomor WhatsApp, dan catatan internal pengurus tidak
-                ditampilkan di halaman ini.
-              </p>
+            {/* Concise Privacy Line */}
+            <div className="border-border bg-surface-subtle/50 text-foreground-muted flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs">
+              <ShieldCheck className="text-navy-700 size-4 shrink-0" aria-hidden="true" />
+              <p>Data pribadi dan catatan internal tidak ditampilkan di sini.</p>
             </div>
           </CardContent>
         </Card>

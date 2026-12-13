@@ -65,9 +65,8 @@ export default async function AdminLoginPage({ searchParams }: AdminLoginPagePro
               <h1 className="font-heading text-navy-900 text-2xl font-bold tracking-tight">
                 Masuk Admin Panel
               </h1>
-              <CardDescription className="mt-1.5">
-                Khusus pengurus E-BIO PENS (Sekretaris, MEDFO, PJ Inventaris, dan Admin) yang
-                email-nya terdaftar di sistem.
+              <CardDescription className="mt-1">
+                Khusus pengurus E-BIO yang terdaftar.
               </CardDescription>
             </div>
           </CardHeader>
@@ -103,10 +102,7 @@ export default async function AdminLoginPage({ searchParams }: AdminLoginPagePro
 
             <GoogleSignInButton disabled={!isConfigured} nextPath={params.next ?? "/admin"} />
 
-            <p className="text-foreground-muted pt-2 text-xs leading-relaxed">
-              Peminta layanan tidak perlu login. Jika hanya ingin mengajukan surat, desain, pinjam
-              barang, atau melacak tiket, langsung gunakan menu di beranda portal.
-            </p>
+            <p className="text-foreground-muted pt-1 text-xs">Peminta layanan tidak perlu masuk.</p>
           </CardContent>
         </Card>
       </div>

@@ -29,12 +29,7 @@ export default async function RequestDesainPage() {
           <span>Kembali ke Beranda</span>
         </Link>
 
-        <MedfoStudioHeader
-          active="desain"
-          prefix="DSN"
-          title={DESAIN_FORM_CONFIG.title}
-          subtitle={DESAIN_FORM_CONFIG.subtitle}
-        />
+        <MedfoStudioHeader active="desain" prefix="DSN" title={DESAIN_FORM_CONFIG.title} />
 
         <FormWizard
           config={DESAIN_FORM_CONFIG}

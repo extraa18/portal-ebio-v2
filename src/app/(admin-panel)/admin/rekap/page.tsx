@@ -17,18 +17,9 @@ export default async function AdminRecapPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <p className="text-navy-700 font-mono text-xs font-semibold tracking-wider uppercase">
-          Laporan &amp; Arsip LPJ
-        </p>
-        <h1 className="font-heading text-navy-900 text-2xl font-extrabold tracking-tight sm:text-3xl">
-          Rekap Bulanan &amp; Ekspor CSV
-        </h1>
-        <p className="text-foreground-muted max-w-2xl text-sm">
-          Ringkasan kinerja layanan tiap bulan yang siap diunduh ke Excel atau Google Sheets untuk
-          kebutuhan evaluasi dan LPJ kabinet.
-        </p>
-      </div>
+      <h1 className="font-heading text-navy-900 text-2xl font-extrabold tracking-tight sm:text-3xl">
+        Rekap Bulanan &amp; Ekspor CSV
+      </h1>
 
       <AnalyticsRecapView recap={recap} isSuperAdmin={admin.role === "admin"} />
     </div>

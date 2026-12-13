@@ -1,21 +1,18 @@
 import Image from "next/image";
 import Link from "next/link";
-import { MessageSquare, Palette, ShieldCheck } from "lucide-react";
+import { MessageSquare, Palette } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface MedfoStudioHeaderProps {
   active: "desain" | "konsul";
   prefix: "DSN" | "KSL";
   title: string;
-  subtitle: string;
 }
 
 /**
- * Expressive "Studio Kreatif MEDFO" banner for Request Desain & Konsul Desain (PRD Prompt 5 / DEC-011).
- * Uses Deep Navy (#092A47), subtle artboard dot grid, E-BIO Gold (#F2CA13) signature stripe,
- * official MEDFO emblem, and a 1-click mode switcher — while staying firmly within E-BIO's design system.
+ * Expressive MEDFO header for Request Desain & Konsul Desain (DEC-011 & D7).
  */
-export function MedfoStudioHeader({ active, prefix, title, subtitle }: MedfoStudioHeaderProps) {
+export function MedfoStudioHeader({ active, prefix, title }: MedfoStudioHeaderProps) {
   return (
     <header className="border-navy-900 bg-navy-900 overflow-hidden rounded-2xl border text-white shadow-[var(--shadow-lift)]">
       {/* E-BIO Gold Studio Accent Ribbon */}
@@ -42,7 +39,7 @@ export function MedfoStudioHeader({ active, prefix, title, subtitle }: MedfoStud
             </span>
             <div>
               <p className="text-gold-400 font-mono text-xs font-semibold tracking-wider uppercase">
-                Studio Kreatif · Departemen MEDFO
+                Departemen MEDFO
               </p>
               <h1 className="font-heading text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
                 {title}
@@ -54,8 +51,6 @@ export function MedfoStudioHeader({ active, prefix, title, subtitle }: MedfoStud
             {prefix}
           </span>
         </div>
-
-        <p className="text-navy-100/90 max-w-2xl text-sm leading-relaxed">{subtitle}</p>
 
         {/* Quick Mode Switcher: Request Desain vs Konsul Desain */}
         <nav
@@ -114,14 +109,6 @@ export function MedfoStudioHeader({ active, prefix, title, subtitle }: MedfoStud
             </span>
           </Link>
         </nav>
-
-        <p className="text-navy-200 inline-flex items-center gap-1.5 text-xs font-medium">
-          <ShieldCheck className="text-gold-400 size-3.5 shrink-0" aria-hidden="true" />
-          <span>
-            Kontak WA &amp; NRP hanya terlihat oleh tim MEDFO — tidak pernah tampil di pelacakan
-            publik.
-          </span>
-        </p>
       </div>
     </header>
   );

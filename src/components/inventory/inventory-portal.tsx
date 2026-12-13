@@ -609,17 +609,16 @@ export function InventoryPortal({
                   />
                 </div>
                 <p className="text-navy-100/90 mt-3 text-sm leading-relaxed">
-                  Stok barang sudah diamankan. Simpan kode lacak{" "}
+                  Simpan kode INV (
+                  <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
+                    {activeLoanResult.ticket.code}
+                  </code>
+                  ) dan 4 digit terakhir WA untuk pengembalian. Simpan kode lacak{" "}
                   <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
                     {activeLoanResult.publicTrackingCode}
                   </code>{" "}
-                  (dan kode tiket{" "}
-                  <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">
-                    {activeLoanResult.ticket.code}
-                  </code>{" "}
-                  untuk pengembalian). Kirim ringkasan ke WhatsApp{" "}
-                  <strong className="text-white">{activeLoanResult.cpName}</strong> untuk koordinasi
-                  pengambilan barang.
+                  untuk cek status, lalu kirim ke WA{" "}
+                  <strong className="text-white">{activeLoanResult.cpName}</strong>.
                 </p>
               </div>
 
@@ -1175,6 +1174,13 @@ export function InventoryPortal({
                     </div>
                   </div>
 
+                  <p className="text-foreground-muted text-xs">
+                    Kontak dan foto bukti hanya dilihat pengurus.{" "}
+                    <Link href="/privasi" className="text-navy-700 font-semibold hover:underline">
+                      Kebijakan Privasi
+                    </Link>
+                  </p>
+
                   <div className="border-border flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex flex-wrap items-center gap-3 text-xs">
                       <button
@@ -1402,6 +1408,13 @@ export function InventoryPortal({
                     className="min-h-20"
                   />
                 </div>
+
+                <p className="text-foreground-muted text-xs">
+                  Kontak dan foto bukti hanya dilihat pengurus.{" "}
+                  <Link href="/privasi" className="text-navy-700 font-semibold hover:underline">
+                    Kebijakan Privasi
+                  </Link>
+                </p>
 
                 <Button
                   type="submit"

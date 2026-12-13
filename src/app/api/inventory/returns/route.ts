@@ -16,8 +16,9 @@ import {
 
 const TICKET_CODE_REGEX = /^INV-\d{4,}$/;
 const PHONE_LAST4_REGEX = /^\d{4}$/;
-const FAILED_VERIFY_LIMIT = 5;
-const FAILED_VERIFY_WINDOW_SECONDS = 900; // 15-minute lockout after 5 failed attempts per ticket or per IP (D2)
+const FAILED_VERIFY_TICKET_LIMIT = 5;
+const FAILED_VERIFY_IP_LIMIT = 30; // Relaxed per-IP cap for campus Wi-Fi / carrier CGNAT (DEC-023)
+const FAILED_VERIFY_WINDOW_SECONDS = 900; // 15-minute lockout window (D2)
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest) {
     const rate = await checkRateLimit({
       namespace: "sop:return",
       identifier: ipHash,
-      limit: 15,
+      limit: 45,
       windowSeconds: 600,
     });
 
@@ -114,18 +115,18 @@ export async function POST(request: NextRequest) {
       returnConditionNote = sanitizedNote.value.slice(0, 400);
     }
 
-    // 2. Enforce D2 5-failed-attempt temporary lockout per IP AND per ticket code before DB lookup
+    // 2. Enforce D2 temporary lockout: strict 5 fails/15m per ticket, 30 fails/15m per IP (CGNAT/campus Wi-Fi, DEC-023)
     const [ipLock, ticketLock] = await Promise.all([
       getRateLimitStatus({
         namespace: "sop:return:fail:ip",
         identifier: ipHash,
-        limit: FAILED_VERIFY_LIMIT,
+        limit: FAILED_VERIFY_IP_LIMIT,
         windowSeconds: FAILED_VERIFY_WINDOW_SECONDS,
       }),
       getRateLimitStatus({
         namespace: "sop:return:fail:ticket",
         identifier: ticketCode,
-        limit: FAILED_VERIFY_LIMIT,
+        limit: FAILED_VERIFY_TICKET_LIMIT,
         windowSeconds: FAILED_VERIFY_WINDOW_SECONDS,
       }),
     ]);
@@ -136,7 +137,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           ok: false,
-          message: `Pengembalian mandiri dikunci sementara selama 15 menit setelah 5 kali verifikasi gagal (coba lagi dalam ±${waitMinutes} menit). Periksa kembali kode tiket INV dan 4 digit terakhir nomor WA peminjam, atau hubungi PJ Inventaris agar pengembalian dapat ditandai manual di Admin Panel.`,
+          message: `Pengembalian mandiri dikunci sementara selama 15 menit setelah beberapa kali verifikasi gagal (coba lagi dalam ±${waitMinutes} menit). Periksa kembali kode tiket INV dan 4 digit terakhir nomor WA peminjam, atau hubungi PJ Inventaris agar pengembalian dapat ditandai manual di Admin Panel.`,
         },
         { status: 429, headers: { "Retry-After": String(retryAfter) } },
       );
@@ -153,13 +154,13 @@ export async function POST(request: NextRequest) {
         checkRateLimit({
           namespace: "sop:return:fail:ip",
           identifier: ipHash,
-          limit: FAILED_VERIFY_LIMIT,
+          limit: FAILED_VERIFY_IP_LIMIT,
           windowSeconds: FAILED_VERIFY_WINDOW_SECONDS,
         }),
         checkRateLimit({
           namespace: "sop:return:fail:ticket",
           identifier: ticketCode,
-          limit: FAILED_VERIFY_LIMIT,
+          limit: FAILED_VERIFY_TICKET_LIMIT,
           windowSeconds: FAILED_VERIFY_WINDOW_SECONDS,
         }),
       ]);

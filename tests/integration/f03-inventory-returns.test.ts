@@ -248,17 +248,45 @@ describe("F-03 — Return Owner Verification (D2), No-Leak Errors, Zero Orphans 
     expect(loanAManual?.status).toBe("returned");
     expect(ticketAManual?.status).toBe("selesai");
 
-    // 3. Per-IP lockout across 5 DIFFERENT ticket codes
-    const attackerIp = "198.51.102.77";
+    // 3. Per-IP lockout is 30 failed attempts / 15 min (CGNAT / campus Wi-Fi friendly, DEC-024),
+    // while per-ticket lockout remains strictly 5 / 15 min.
+    const campusNatIp = "198.51.102.77";
     for (let i = 1; i <= 5; i++) {
       const res = await publicReturnPost(
         makeReturnRequest({
           ticketCode: `INV-880${i}`,
           phoneLast4: "9999",
-          ip: attackerIp,
+          ip: campusNatIp,
         }),
       );
       expect(res.status).toBe(400);
+    }
+
+    // After 5 failures on OTHER tickets, a legitimate student sharing the same campus NAT IP must NOT be locked
+    const seededCampusPeer = await seedBorrowedLoan({
+      code: "INV-0313",
+      contact: "6281234564321",
+    });
+    const peerRes = await publicReturnPost(
+      makeReturnRequest({
+        ticketCode: "INV-0313",
+        phoneLast4: "4321",
+        ip: campusNatIp,
+      }),
+    );
+    expect(peerRes.status).toBe(200);
+    expect(seededCampusPeer.loanId).toBeGreaterThan(0);
+
+    // Exhaust remaining 25 failed attempts from campusNatIp (total 30 failures) -> 31st attempt MUST be 429
+    for (let i = 6; i <= 30; i++) {
+      const res = await publicReturnPost(
+        makeReturnRequest({
+          ticketCode: `INV-${String(8800 + i)}`,
+          phoneLast4: "9999",
+          ip: campusNatIp,
+        }),
+      );
+      expect(res.status, `failure #${i} should be 400`).toBe(400);
     }
 
     const seededB = await seedBorrowedLoan({
@@ -269,11 +297,12 @@ describe("F-03 — Return Owner Verification (D2), No-Leak Errors, Zero Orphans 
       makeReturnRequest({
         ticketCode: "INV-0312",
         phoneLast4: "5678",
-        ip: attackerIp,
+        ip: campusNatIp,
       }),
     );
     expect(lockedIpRes.status).toBe(429);
-    expect(testFetchMocks.storage.uploadCalls).toHaveLength(0);
+    // Only the 1 legitimate peer return above uploaded a photo; none of the 30 failed/locked attempts uploaded
+    expect(testFetchMocks.storage.uploadCalls).toHaveLength(1);
 
     // 4. Legitimate borrower from a clean IP can return INV-0312 using ONLY ticketCode + phoneLast4 (no loanId!)
     const legitRes = await publicReturnPost(

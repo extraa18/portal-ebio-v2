@@ -462,6 +462,23 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-023 — Kalibrasi Rate Limit & Lockout Per-IP untuk CGNAT Seluler & Wi-Fi Kampus PENS
+
+- **Tanggal:** 2026-12-13
+- **Tahap:** Fase 2 Perbaikan — Tahap R5b (`F-03` & `F-15`)
+- **Status:** Ditetapkan
+- **Akar Masalah:**
+  - Mayoritas mahasiswa PENS mengakses Portal E-BIO melalui jaringan **Wi-Fi kampus** (satu atau beberapa alamat IP NAT publik bersama) atau paket data seluler Indonesia di belakang **Carrier-Grade NAT (CGNAT)** sehingga puluhan mahasiswa berbagi `ip_hash` yang sama.
+  - Lockout per-IP yang terlalu ketat (5 gagal / 15 menit pada pengembalian inventaris, atau satu counter tunggal ketat pada `/lacak/*`) berisiko membuat salah ketik satu pengguna memblokir seluruh panitia lain di gedung yang sama.
+- **Keputusan:**
+  1. **Pengembalian Inventaris (`POST /api/inventory/returns`, `F-03`):**
+     - Lockout **per-tiket** tetap ketat **5 gagal / 15 menit** (`sop:return:fail:ticket`) agar brute-force 4 digit terakhir WA pada satu tiket tidak mungkin dilakukan.
+     - Lockout **per-IP** dilonggarkan menjadi **30 gagal / 15 menit** (`sop:return:fail:ip`) dan batas umum `sop:return` menjadi `45 / 10 menit`, sehingga kesalahan ketik beberapa pengguna di Wi-Fi kampus / CGNAT tidak saling mengunci, sementara pemindaian massal lintas-tiket dari satu IP tetap terhenti.
+  2. **Pelacakan Publik (`/lacak/*`, `F-15`):**
+     - Counter dipisah menjadi dua bucket pada `src/proxy.ts` + server `/lacak`: **`public:track:not_found`** ketat (**10 gagal / 5 menit / IP**) untuk menghentikan enumerasi/tebakan token, dan **`public:track:ok`** longgar (**60 berhasil / 5 menit / IP**) agar panitia di Wi-Fi kampus/CGNAT tetap leluasa membuka dan menyegarkan status tiket sah mereka.
+
+---
+
 ## Ringkasan Status Seluruh Tahap
 
 - **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**

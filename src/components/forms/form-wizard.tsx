@@ -30,6 +30,18 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  clearAllSavedFormData,
+  DRAFT_TTL_MS,
+  getDraftStorageKey,
+  parseExpiringRecord,
+  PROFILE_STORAGE_KEY,
+  PROFILE_TTL_MS,
+  readRawExpiringStorage,
+  removeExpiringRecord,
+  subscribeRequesterStorage,
+  writeExpiringRecord,
+} from "@/lib/requester-storage";
+import {
   clearLastSubmission,
   isValidServiceTicketResult,
   parseSubmissionCache,
@@ -47,73 +59,6 @@ import {
 import { formatHumanDateId } from "@/modules/tickets/message-template";
 import type { CreateServiceTicketResult } from "@/modules/tickets/service";
 
-const PROFILE_STORAGE_KEY = "ebio_requester_profile_v1";
-
-// Tiny browser storage event bus so `useSyncExternalStore` updates cleanly without `setState` in `useEffect`
-const storageListeners = new Set<() => void>();
-
-function subscribeStorage(callback: () => void) {
-  storageListeners.add(callback);
-  const onStorage = () => callback();
-  if (typeof window !== "undefined") {
-    window.addEventListener("storage", onStorage);
-  }
-  return () => {
-    storageListeners.delete(callback);
-    if (typeof window !== "undefined") {
-      window.removeEventListener("storage", onStorage);
-    }
-  };
-}
-
-function notifyStorageChange() {
-  for (const listener of storageListeners) {
-    listener();
-  }
-}
-
-function safeReadLocalStorage(key: string): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(key) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function safeWriteLocalStorage(key: string, value: string) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, value);
-    notifyStorageChange();
-  } catch {
-    // Ignore storage quota or private-mode errors
-  }
-}
-
-function safeRemoveLocalStorage(key: string) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(key);
-    notifyStorageChange();
-  } catch {
-    // Ignore
-  }
-}
-
-function parseJsonRecord(raw: string): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Ignore corrupted storage
-  }
-  return {};
-}
-
 interface FormWizardProps {
   config: ServiceFormConfig;
   dynamicOptions: DynamicOptionsMap;
@@ -121,17 +66,17 @@ interface FormWizardProps {
 }
 
 export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizardProps) {
-  const draftStorageKey = `ebio_draft_${config.service}_v1`;
+  const draftStorageKey = getDraftStorageKey(config.service);
 
-  // Subscribe to browser draft & remembered profile safely (React 19 hydration-safe)
+  // Subscribe to expiring browser draft (24h TTL) & remembered profile (30d TTL) safely (F-41)
   const rawDraftJson = useSyncExternalStore(
-    subscribeStorage,
-    () => safeReadLocalStorage(draftStorageKey),
+    subscribeRequesterStorage,
+    () => readRawExpiringStorage(draftStorageKey, DRAFT_TTL_MS),
     () => "",
   );
   const rawProfileJson = useSyncExternalStore(
-    subscribeStorage,
-    () => safeReadLocalStorage(PROFILE_STORAGE_KEY),
+    subscribeRequesterStorage,
+    () => readRawExpiringStorage(PROFILE_STORAGE_KEY, PROFILE_TTL_MS),
     () => "",
   );
   const rawCachedResult = useSyncExternalStore(
@@ -144,6 +89,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   const [step, setStep] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [clearNotice, setClearNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [honeypot, setHoneypot] = useState("");
   const [submittedResult, setSubmittedResult] = useState<CreateServiceTicketResult | null>(null);
@@ -158,8 +104,14 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  const storedDraft = useMemo(() => parseJsonRecord(rawDraftJson), [rawDraftJson]);
-  const storedProfile = useMemo(() => parseJsonRecord(rawProfileJson), [rawProfileJson]);
+  const storedDraft = useMemo(
+    () => parseExpiringRecord(rawDraftJson, DRAFT_TTL_MS),
+    [rawDraftJson],
+  );
+  const storedProfile = useMemo(
+    () => parseExpiringRecord(rawProfileJson, PROFILE_TTL_MS),
+    [rawProfileJson],
+  );
 
   const hasSavedDraft = useMemo(() => Object.keys(storedDraft).length > 0, [storedDraft]);
 
@@ -231,7 +183,8 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   function updateField(name: string, nextVal: unknown) {
     const merged = { ...values, [name]: nextVal };
     setSessionValues(merged);
-    safeWriteLocalStorage(draftStorageKey, JSON.stringify(merged));
+    writeExpiringRecord(draftStorageKey, merged);
+    if (clearNotice) setClearNotice(null);
 
     if (fieldErrors[name]) {
       setFieldErrors((prev) => {
@@ -297,7 +250,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
 
     if (changed || Object.keys(clearedDrafts).length > 0) {
       setSessionValues(nextValues);
-      safeWriteLocalStorage(draftStorageKey, JSON.stringify(nextValues));
+      writeExpiringRecord(draftStorageKey, nextValues);
       setUrlDraftInput((prev) => ({ ...prev, ...clearedDrafts }));
     }
 
@@ -418,8 +371,8 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     focusStepHeading();
   }
 
-  function handleClearDraft() {
-    safeRemoveLocalStorage(draftStorageKey);
+  function handleClearAllSavedData() {
+    clearAllSavedFormData();
     const resetValues: Record<string, unknown> = {};
     for (const field of config.fields) {
       if (field.type === "checkbox") resetValues[field.name] = false;
@@ -427,9 +380,12 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
         resetValues[field.name] = [];
       else resetValues[field.name] = "";
     }
+    setSubmittedResult(null);
     setSessionValues(resetValues);
+    setUrlDraftInput({});
     setFieldErrors({});
     setFormError(null);
+    setClearNotice("Data tersimpan di browser telah dihapus.");
     setStep(0);
     focusStepHeading();
   }
@@ -443,7 +399,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
         nextProfile[field.rememberKey] = val.trim();
       }
     }
-    safeWriteLocalStorage(PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+    writeExpiringRecord(PROFILE_STORAGE_KEY, nextProfile);
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -502,7 +458,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
       }
 
       persistRememberedProfile(values);
-      safeRemoveLocalStorage(draftStorageKey);
+      removeExpiringRecord(draftStorageKey);
       saveLastSubmission(config.service, payload.result);
       setSessionValues({});
       setFieldErrors({});
@@ -752,23 +708,29 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
           })}
         </ol>
 
-        {/* Auto-save Draft Indicator */}
-        {hasSavedDraft ? (
-          <div className="border-border mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs">
-            <span className="text-foreground-muted inline-flex items-center gap-1.5 font-medium">
-              <Save className="text-navy-700 size-3.5" aria-hidden="true" />
-              Draft otomatis tersimpan di browser ini
-            </span>
-            <button
-              type="button"
-              onClick={handleClearDraft}
-              className="text-foreground-muted hover:text-destructive inline-flex items-center gap-1 font-semibold transition-colors"
-            >
-              <Trash2 className="size-3.5" aria-hidden="true" />
-              <span>Hapus draft</span>
-            </button>
-          </div>
-        ) : null}
+        {/* Saved Browser Data Bar (F-41: clears profile 30d + drafts 24h + session confirmation 2h) */}
+        <div className="border-border mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs">
+          <span className="text-foreground-muted inline-flex items-center gap-1.5 font-medium">
+            <Save className="text-navy-700 size-3.5" aria-hidden="true" />
+            {clearNotice ? (
+              <span role="status" className="font-semibold text-[var(--status-success-fg)]">
+                {clearNotice}
+              </span>
+            ) : hasSavedDraft ? (
+              "Draft tersimpan (24 jam) · Profil (30 hari)"
+            ) : (
+              "Draft tersimpan otomatis di browser ini"
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={handleClearAllSavedData}
+            className="text-foreground-muted hover:text-destructive inline-flex items-center gap-1 font-semibold transition-colors"
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+            <span>Hapus data tersimpan</span>
+          </button>
+        </div>
       </nav>
 
       {/* Active Step Card */}
@@ -1024,7 +986,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                               const nextChecked = e.target.checked;
                               const nextMerged = { ...values, [field.name]: nextChecked };
                               setSessionValues(nextMerged);
-                              safeWriteLocalStorage(draftStorageKey, JSON.stringify(nextMerged));
+                              writeExpiringRecord(draftStorageKey, nextMerged);
                               // Clear errors on any fields disabled by this toggle
                               if (nextChecked) {
                                 setFieldErrors((prev) => {

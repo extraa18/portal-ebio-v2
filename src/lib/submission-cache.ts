@@ -1,7 +1,11 @@
 import type { CreateInventoryLoanResult } from "@/modules/inventory/service";
 import type { CreateServiceTicketResult } from "@/modules/tickets/service";
 
-export type SubmissionCacheService = "surat" | "desain" | "konsul" | "inventaris";
+export const SUBMISSION_CACHE_SERVICES = ["surat", "desain", "konsul", "inventaris"] as const;
+export type SubmissionCacheService = (typeof SUBMISSION_CACHE_SERVICES)[number];
+
+/** 2 hours TTL for sessionStorage confirmation summary (F-24 & F-41). */
+export const SUBMISSION_CACHE_TTL_MS = 2 * 60 * 60 * 1000;
 
 const CACHE_VERSION = 1;
 
@@ -40,15 +44,41 @@ function resolveSessionStorage(override?: Storage): Storage | null {
   }
 }
 
+function isEnvelopeExpired(savedAt: unknown, now: number): boolean {
+  if (typeof savedAt !== "number" || !Number.isFinite(savedAt)) return true;
+  if (now - savedAt > SUBMISSION_CACHE_TTL_MS) return true;
+  if (savedAt - now > 60_000) return true;
+  return false;
+}
+
 export function readRawSubmissionCache(
   service: SubmissionCacheService,
   storageOverride?: Storage,
+  now: number = Date.now(),
 ): string {
   const storage = resolveSessionStorage(storageOverride);
   if (!storage) return "";
+  const key = getSubmissionCacheKey(service);
   try {
-    return storage.getItem(getSubmissionCacheKey(service)) ?? "";
+    const raw = storage.getItem(key) ?? "";
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as Partial<StoredSubmissionEnvelope<unknown>>;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      parsed.version !== CACHE_VERSION ||
+      isEnvelopeExpired(parsed.savedAt, now)
+    ) {
+      storage.removeItem(key);
+      return "";
+    }
+    return raw;
   } catch {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Ignore cleanup errors
+    }
     return "";
   }
 }
@@ -57,13 +87,14 @@ export function saveLastSubmission<T>(
   service: SubmissionCacheService,
   data: T,
   storageOverride?: Storage,
+  now: number = Date.now(),
 ): void {
   const storage = resolveSessionStorage(storageOverride);
   if (!storage) return;
   try {
     const envelope: StoredSubmissionEnvelope<T> = {
       version: CACHE_VERSION,
-      savedAt: Date.now(),
+      savedAt: now,
       data,
     };
     storage.setItem(getSubmissionCacheKey(service), JSON.stringify(envelope));
@@ -87,9 +118,23 @@ export function clearLastSubmission(
   }
 }
 
+export function clearAllLastSubmissions(storageOverride?: Storage): void {
+  const storage = resolveSessionStorage(storageOverride);
+  if (!storage) return;
+  try {
+    for (const service of SUBMISSION_CACHE_SERVICES) {
+      storage.removeItem(getSubmissionCacheKey(service));
+    }
+    notifySubmissionCacheChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function parseSubmissionCache<T>(
   raw: string,
   validator: (value: unknown) => value is T,
+  now: number = Date.now(),
 ): T | null {
   if (!raw) return null;
   try {
@@ -99,6 +144,7 @@ export function parseSubmissionCache<T>(
     }
     const envelope = parsed as Partial<StoredSubmissionEnvelope<unknown>>;
     if (envelope.version !== CACHE_VERSION) return null;
+    if (isEnvelopeExpired(envelope.savedAt, now)) return null;
     if (!validator(envelope.data)) return null;
     return envelope.data;
   } catch {

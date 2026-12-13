@@ -33,6 +33,16 @@ import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { compressImageInBrowser } from "@/lib/image-compress";
 import {
+  clearAllSavedFormData,
+  parseExpiringRecord,
+  PROFILE_STORAGE_KEY,
+  PROFILE_TTL_MS,
+  readExpiringRecord,
+  readRawExpiringStorage,
+  subscribeRequesterStorage,
+  writeExpiringRecord,
+} from "@/lib/requester-storage";
+import {
   clearLastSubmission,
   isValidInventoryLoanResult,
   parseSubmissionCache,
@@ -58,34 +68,13 @@ import {
 } from "@/modules/inventory/types";
 import { formatHumanDateId } from "@/modules/tickets/message-template";
 
-const PROFILE_STORAGE_KEY = "ebio_requester_profile_v1";
-
-function subscribeNoop() {
-  return () => {};
-}
-
-function readProfileJson(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(PROFILE_STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
 function saveRequesterProfile(patch: {
   department?: string;
   pjName?: string;
   pjWhatsapp?: string;
 }) {
-  if (typeof window === "undefined") return;
-  try {
-    const existingRaw = window.localStorage.getItem(PROFILE_STORAGE_KEY) ?? "{}";
-    const existing = JSON.parse(existingRaw) as Record<string, unknown>;
-    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({ ...existing, ...patch }));
-  } catch {
-    // Ignore storage quota / private mode errors
-  }
+  const existing = readExpiringRecord(PROFILE_STORAGE_KEY, PROFILE_TTL_MS);
+  writeExpiringRecord(PROFILE_STORAGE_KEY, { ...existing, ...patch });
 }
 
 function mapLoanStatusToBadge(status: EffectiveLoanStatus): BadgeStatusKey {
@@ -125,19 +114,20 @@ export function InventoryPortal({
   policy,
   todayWib,
 }: InventoryPortalProps) {
-  const rawProfile = useSyncExternalStore(subscribeNoop, readProfileJson, () => "");
+  const rawProfile = useSyncExternalStore(
+    subscribeRequesterStorage,
+    () => readRawExpiringStorage(PROFILE_STORAGE_KEY, PROFILE_TTL_MS),
+    () => "",
+  );
   const rememberedProfile = useMemo(() => {
-    try {
-      const parsed = JSON.parse(rawProfile || "{}") as Record<string, unknown>;
-      return {
-        department: typeof parsed.department === "string" ? parsed.department : "",
-        pjName: typeof parsed.pjName === "string" ? parsed.pjName : "",
-        pjWhatsapp: typeof parsed.pjWhatsapp === "string" ? parsed.pjWhatsapp : "",
-      };
-    } catch {
-      return { department: "", pjName: "", pjWhatsapp: "" };
-    }
+    const parsed = parseExpiringRecord(rawProfile, PROFILE_TTL_MS);
+    return {
+      department: typeof parsed.department === "string" ? parsed.department : "",
+      pjName: typeof parsed.pjName === "string" ? parsed.pjName : "",
+      pjWhatsapp: typeof parsed.pjWhatsapp === "string" ? parsed.pjWhatsapp : "",
+    };
   }, [rawProfile]);
+  const [savedDataClearedMsg, setSavedDataClearedMsg] = useState<string | null>(null);
 
   const [tab, setTab] = useState<ActiveTab>("pinjam");
 
@@ -1186,9 +1176,33 @@ export function InventoryPortal({
                   </div>
 
                   <div className="border-border flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-foreground-muted text-xs">
-                      Nomor WA PJ tidak pernah tampil di riwayat maupun pelacakan publik.
-                    </p>
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearAllSavedFormData();
+                          setDepartmentInput("");
+                          setBorrowerNameInput("");
+                          setBorrowerContactInput("");
+                          setPurpose("");
+                          setNote("");
+                          setLoanResult(null);
+                          setSavedDataClearedMsg("Data tersimpan di browser telah dihapus.");
+                        }}
+                        className="text-foreground-muted hover:text-destructive inline-flex items-center gap-1 font-semibold transition-colors"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                        <span>Hapus data tersimpan</span>
+                      </button>
+                      {savedDataClearedMsg ? (
+                        <span
+                          role="status"
+                          className="font-semibold text-[var(--status-success-fg)]"
+                        >
+                          {savedDataClearedMsg}
+                        </span>
+                      ) : null}
+                    </div>
                     <Button
                       type="submit"
                       variant="gold"

@@ -12,7 +12,7 @@ import {
 import { getSettingValue } from "@/lib/settings";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getServiceFormConfig } from "@/modules/forms/registry";
-import { getPiiFieldNames } from "@/modules/forms/validators";
+import { getPiiFieldNames, getTodayWibDateString } from "@/modules/forms/validators";
 import { CATALOG_BUCKET, PROOFS_BUCKET } from "@/modules/inventory/storage";
 import { TERMINAL_TICKET_STATUSES } from "@/modules/tickets/status";
 import type { ServiceType } from "@/types";
@@ -247,6 +247,45 @@ export interface RetentionRunOptions {
   dryRun?: boolean;
 }
 
+function computeMidnightWibCutoff(daysAgo: number): Date {
+  const todayWib = getTodayWibDateString();
+  const cutoffDateWib = new Date(Date.parse(`${todayWib}T00:00:00Z`) - daysAgo * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  return new Date(`${cutoffDateWib}T00:00:00+07:00`);
+}
+
+function parseCountMap(raw: unknown): Record<string, number> {
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return {};
+  const result: Record<string, number> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n > 0) {
+      result[k] = Math.trunc(n);
+    }
+  }
+  return result;
+}
+
+function mergeCountMaps(
+  base: Record<string, number> | null | undefined,
+  incoming: Record<string, number>,
+): Record<string, number> {
+  const merged: Record<string, number> = { ...(base ?? {}) };
+  for (const [k, v] of Object.entries(incoming)) {
+    merged[k] = (merged[k] ?? 0) + v;
+  }
+  return merged;
+}
+
 /**
  * Executes (or simulates via `dryRun: true`) the daily automated data-retention pipeline
  * per PRD Section 13, DEC-009, and DEC-021:
@@ -269,7 +308,9 @@ export async function runDataRetentionCleanup(
     now - Math.min(policy.contactAnonymizeAfterDays, 180) * 86_400_000,
   );
   const photoCutoff = new Date(now - policy.returnPhotoRetentionDays * 86_400_000);
-  const clickCutoff = new Date(now - policy.rawClickRetentionDays * 86_400_000);
+  // F-40: Align click rollup strictly to midnight WIB (00:00:00+07:00) so a WIB calendar day
+  // is never split mid-day across two runs (preventing `unique_visitors` double-counting).
+  const clickCutoff = computeMidnightWibCutoff(policy.rawClickRetentionDays);
   const ticketCutoff = new Date(now - policy.ticketRetentionDays * 86_400_000);
 
   // 1. Anonymize PII strictly on terminal completed tickets + linked loans (DEC-021: skips reopened `diproses`)
@@ -445,7 +486,8 @@ export async function runDataRetentionCleanup(
     }
   }
 
-  // 3. Roll up raw shortlink clicks older than `rawClickRetentionDays` into `link_daily_stats`
+  // 3. F-40: Roll up whole WIB days of raw shortlink clicks (< midnight WIB cutoff) into
+  //    `link_daily_stats` including `device_breakdown` and `referrer_breakdown`.
   let rolledUpClicks = 0;
   if (dryRun) {
     const [clickCountRow] = await db
@@ -455,42 +497,113 @@ export async function runDataRetentionCleanup(
     rolledUpClicks = Number(clickCountRow?.total ?? 0);
   } else {
     rolledUpClicks = await db.transaction(async (tx) => {
+      const clickCutoffIso = clickCutoff.toISOString();
       const grouped = await tx.execute(sql`
+        with eligible as (
+          select
+            link_id,
+            to_char((clicked_at at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD') as stat_date,
+            coalesce(nullif(trim(device), ''), 'unknown') as device_key,
+            coalesce(nullif(trim(referrer), ''), 'direct') as referrer_key,
+            ip_hash
+          from public.link_clicks
+          where clicked_at < ${clickCutoffIso}::timestamptz
+        ),
+        totals as (
+          select
+            link_id,
+            stat_date,
+            count(*)::int as total_clicks,
+            count(distinct ip_hash)::int as unique_visitors
+          from eligible
+          group by link_id, stat_date
+        ),
+        devices as (
+          select
+            link_id,
+            stat_date,
+            jsonb_object_agg(device_key, cnt) as device_breakdown
+          from (
+            select link_id, stat_date, device_key, count(*)::int as cnt
+            from eligible
+            group by link_id, stat_date, device_key
+          ) d
+          group by link_id, stat_date
+        ),
+        referrers as (
+          select
+            link_id,
+            stat_date,
+            jsonb_object_agg(referrer_key, cnt) as referrer_breakdown
+          from (
+            select link_id, stat_date, referrer_key, count(*)::int as cnt
+            from eligible
+            group by link_id, stat_date, referrer_key
+          ) r
+          group by link_id, stat_date
+        )
         select
-          link_id,
-          to_char((clicked_at at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD') as stat_date,
-          count(*)::int as total_clicks,
-          count(distinct ip_hash)::int as unique_visitors
-        from public.link_clicks
-        where clicked_at < ${clickCutoff.toISOString()}::timestamptz
-        group by link_id, (clicked_at at time zone 'Asia/Jakarta')::date
+          t.link_id,
+          t.stat_date,
+          t.total_clicks,
+          t.unique_visitors,
+          coalesce(d.device_breakdown, '{}'::jsonb) as device_breakdown,
+          coalesce(r.referrer_breakdown, '{}'::jsonb) as referrer_breakdown
+        from totals t
+        left join devices d on d.link_id = t.link_id and d.stat_date = t.stat_date
+        left join referrers r on r.link_id = t.link_id and r.stat_date = t.stat_date
       `);
 
       const statRows = grouped as unknown as Array<{
-        link_id: number;
+        link_id: number | string;
         stat_date: string;
-        total_clicks: number;
-        unique_visitors: number;
+        total_clicks: number | string;
+        unique_visitors: number | string;
+        device_breakdown: unknown;
+        referrer_breakdown: unknown;
       }>;
 
       let totalRolled = 0;
       for (const s of statRows) {
-        totalRolled += Number(s.total_clicks);
-        await tx
-          .insert(linkDailyStats)
-          .values({
-            linkId: Number(s.link_id),
-            statDate: String(s.stat_date).slice(0, 10),
-            totalClicks: Number(s.total_clicks),
-            uniqueVisitors: Number(s.unique_visitors),
-          })
-          .onConflictDoUpdate({
-            target: [linkDailyStats.linkId, linkDailyStats.statDate],
-            set: {
-              totalClicks: sql`${linkDailyStats.totalClicks} + ${Number(s.total_clicks)}`,
-              uniqueVisitors: sql`${linkDailyStats.uniqueVisitors} + ${Number(s.unique_visitors)}`,
-            },
+        const linkId = Number(s.link_id);
+        const statDate = String(s.stat_date).slice(0, 10);
+        const incomingClicks = Number(s.total_clicks);
+        const incomingUnique = Number(s.unique_visitors);
+        const incomingDevices = parseCountMap(s.device_breakdown);
+        const incomingReferrers = parseCountMap(s.referrer_breakdown);
+        totalRolled += incomingClicks;
+
+        const [existingStat] = await tx
+          .select()
+          .from(linkDailyStats)
+          .where(and(eq(linkDailyStats.linkId, linkId), eq(linkDailyStats.statDate, statDate)))
+          .limit(1);
+
+        if (!existingStat) {
+          await tx.insert(linkDailyStats).values({
+            linkId,
+            statDate,
+            totalClicks: incomingClicks,
+            uniqueVisitors: incomingUnique,
+            deviceBreakdown: incomingDevices,
+            referrerBreakdown: incomingReferrers,
           });
+        } else {
+          const nextTotal = existingStat.totalClicks + incomingClicks;
+          const nextUnique = Math.min(
+            nextTotal,
+            Math.max(existingStat.uniqueVisitors, incomingUnique),
+          );
+          await tx
+            .update(linkDailyStats)
+            .set({
+              totalClicks: nextTotal,
+              uniqueVisitors: nextUnique,
+              deviceBreakdown: mergeCountMaps(existingStat.deviceBreakdown, incomingDevices),
+              referrerBreakdown: mergeCountMaps(existingStat.referrerBreakdown, incomingReferrers),
+            })
+            .where(eq(linkDailyStats.id, existingStat.id));
+        }
       }
 
       if (totalRolled > 0) {

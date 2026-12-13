@@ -64,6 +64,7 @@ export function invalidateSettingsCache(): void {
   try {
     revalidateTag(SETTINGS_CACHE_TAG, { expire: 0 });
     revalidatePath("/sop", "layout");
+    revalidatePath("/privasi");
     revalidatePath("/admin/pengaturan");
   } catch {
     // Safe no-op when invoked outside Next.js request context (e.g., CLI seed scripts)

@@ -3,6 +3,10 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { Card, CardContent } from "@/components/ui/card";
+import { getRetentionPolicy } from "@/modules/admin/retention";
+import { formatRetentionDays } from "./retention-format";
+
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Kebijakan Privasi",
@@ -10,7 +14,10 @@ export const metadata: Metadata = {
     "Kebijakan privasi, lokasi penyimpanan data, autentikasi Google khusus pengurus, Telegram, penyimpanan browser, dan retensi otomatis Portal E-BIO PENS.",
 };
 
-export default function PrivacyPolicyPage() {
+export default async function PrivacyPolicyPage() {
+  const retention = await getRetentionPolicy();
+  const telegramPurgeDays = Math.min(retention.contactAnonymizeAfterDays, 180);
+
   return (
     <PortalShell>
       <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6 sm:py-12">
@@ -147,28 +154,36 @@ export default function PrivacyPolicyPage() {
               <h2 className="font-heading text-navy-900 text-lg font-bold">
                 5. Ringkasan Masa Simpan &amp; Retensi Otomatis
               </h2>
+              <p className="text-foreground-muted text-xs">
+                Angka di bawah dibaca langsung dari pengaturan retensi portal aktif.
+              </p>
               <ul className="list-disc space-y-1.5 pl-5">
                 <li>
                   <strong>Kontak &amp; identitas pribadi pada tiket selesai:</strong> Dianonimkan
-                  otomatis setelah <strong>180 hari (6 bulan)</strong> sejak tiket selesai.
+                  otomatis setelah{" "}
+                  <strong>{formatRetentionDays(retention.contactAnonymizeAfterDays)}</strong> sejak
+                  tiket selesai.
                 </li>
                 <li>
                   <strong>Foto bukti pengembalian inventaris:</strong> Dihapus permanen dari
-                  penyimpanan privat setelah <strong>90 hari (3 bulan)</strong> sejak barang
-                  dikembalikan.
+                  penyimpanan privat setelah{" "}
+                  <strong>{formatRetentionDays(retention.returnPhotoRetentionDays)}</strong> sejak
+                  barang dikembalikan.
                 </li>
                 <li>
                   <strong>Antrean notifikasi Telegram di database:</strong> Dianonimkan saat tiket
-                  dianonimkan dan dihapus setelah <strong>180 hari</strong>.
+                  dianonimkan dan dihapus setelah{" "}
+                  <strong>{formatRetentionDays(telegramPurgeDays)}</strong>.
                 </li>
                 <li>
                   <strong>Catatan klik mentah pemendek tautan:</strong> Diringkas menjadi statistik
-                  harian agregat dan dihapus setelah <strong>365 hari (12 bulan)</strong>.
+                  harian agregat dan dihapus setelah{" "}
+                  <strong>{formatRetentionDays(retention.rawClickRetentionDays)}</strong>.
                 </li>
                 <li>
                   <strong>Arsip tiket lama:</strong> Dihapus otomatis setelah{" "}
-                  <strong>730 hari (2 tahun)</strong> sejak selesai, kecuali ditandai khusus sebagai
-                  arsip permanen organisasi oleh pengurus.
+                  <strong>{formatRetentionDays(retention.ticketRetentionDays)}</strong> sejak
+                  selesai, kecuali ditandai khusus sebagai arsip permanen organisasi oleh pengurus.
                 </li>
               </ul>
             </section>

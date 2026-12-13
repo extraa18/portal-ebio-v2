@@ -24,7 +24,7 @@ Portal layanan operasional dan pemendek tautan resmi **Organisasi E-BIO PENS** (
 
 ## Menjalankan di Lokal
 
-1. Salin `.env.example` menjadi `.env.local` lalu lengkapi kredensial Supabase, database, dan secret lokal (`IP_HASH_SALT`, `CRON_SECRET`).
+1. Salin `.env.example` menjadi `.env.local` lalu lengkapi kredensial Supabase **proyek development** (bukan produksi), database, dan secret lokal (`IP_HASH_SALT`, `CRON_SECRET`).
 2. Instal dependensi dan siapkan database:
    ```bash
    npm install
@@ -39,12 +39,38 @@ Portal layanan operasional dan pemendek tautan resmi **Organisasi E-BIO PENS** (
    ```
 4. Verifikasi penuh sebelum commit/push:
    ```bash
-   npm run format
+   npm run format:check
    npm run typecheck
    npm run lint
    npm run test
+   npm run test:integration
    npm run build
    ```
+
+## Memisahkan Database Development dari Produksi
+
+Jangan pernah mengarahkan `.env.local` ke proyek Supabase produksi agar uji lokal, migrasi, atau skrip seed tidak mengubah data nyata.
+
+1. **Buat proyek Supabase kedua** khusus development/staging (misalnya `ebio-portal-dev`, region `ap-south-1` Mumbai). Di paket gratis Supabase, satu akun dapat memiliki hingga 2 proyek aktif.
+2. **Buat dua bucket Storage** di proyek development:
+   - `inventory-catalog` (Public, batas 2 MB)
+   - `inventory-return-proofs` (Private, batas 3 MB)
+3. **Isi `.env.local` hanya dengan kredensial proyek development** (dari _Project Settings → Database_ dan _API_):
+   - `NEXT_PUBLIC_APP_URL=http://localhost:3000`
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` milik proyek dev
+   - `DATABASE_URL` (Transaction Pooler port `6543`) dan `DIRECT_URL` (Direct/Session port `5432`) milik proyek dev
+   - `IP_HASH_SALT` dan `CRON_SECRET` acak berbeda dari produksi (misalnya lewat `openssl rand -hex 32`)
+   - Kosongkan `TELEGRAM_BOT_TOKEN` atau gunakan bot & grup uji terpisah agar notifikasi dev tidak masuk ke grup CP asli
+4. **Inisialisasi skema, RLS, dan data awal di proyek development:**
+   ```bash
+   npm run db:migrate
+   npm run db:rls
+   npm run db:seed
+   npm run db:verify
+   ```
+   Seluruh skrip ini idempoten dan aman dijalankan ulang tanpa menimpa pengaturan yang sudah diubah di admin dev.
+5. **Konfigurasi Google OAuth lokal (opsional jika menguji login admin):** tambahkan `http://localhost:3000/auth/callback` pada _Authentication → URL Configuration → Redirect URLs_ di proyek Supabase dev.
+6. **Catatan tes otomatis:** `npm run test:integration` selalu membuat database PostgreSQL sementara lokal/CI (`TEST_DATABASE_URL`) dan tidak pernah membaca atau mengubah database di `.env.local`.
 
 ## Daftar Skrip `package.json`
 

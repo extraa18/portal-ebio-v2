@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { TRACK_NOT_FOUND_DOCUMENT_HTML } from "@/components/lacak/track-not-found-html";
 import { safeDecodeURIComponent } from "@/lib/date-utils";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { checkRateLimit, getRateLimitStatuses } from "@/lib/rate-limit";
@@ -24,6 +25,15 @@ const TRACK_PRIVACY_HEADERS: Record<string, string> = {
   "X-Robots-Tag": "noindex, nofollow",
 };
 
+const TRACK_DIRECT_SECURITY_HEADERS: Record<string, string> = {
+  "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
+
 function applyTrackPrivacyHeaders(response: NextResponse): NextResponse {
   for (const [key, value] of Object.entries(TRACK_PRIVACY_HEADERS)) {
     response.headers.set(key, value);
@@ -33,9 +43,9 @@ function applyTrackPrivacyHeaders(response: NextResponse): NextResponse {
 
 /**
  * Handles `/lacak/*` without touching Supabase Auth (no auth round-trip):
- * - Enforces split per-IP rate limits (`public:track:not_found` 10/5m vs `public:track:ok` 60/5m)
- * - Rewrites all invalid/missing slugs to a static 404 target (`/lacak/tidak-ditemukan`) so every
- *   not-found response has an identical true HTTP 404 status and byte-identical HTML body (F-15)
+ * - Enforces split per-IP rate limits (`public:track:not_found` 30/5m vs `public:track:ok` 60/5m)
+ * - Returns a frozen static HTML 404 body directly (without internal URL rewrite) for all
+ *   invalid/missing slugs so the response body never depends on the requested path (F-15)
  * - Always applies `Cache-Control: no-store, private`, `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex, nofollow`.
  */
 async function handlePublicTrackProxy(request: NextRequest): Promise<NextResponse> {
@@ -56,7 +66,10 @@ async function handlePublicTrackProxy(request: NextRequest): Promise<NextRespons
     return applyTrackPrivacyHeaders(
       new NextResponse(message, {
         status: 503,
-        headers: { "Content-Type": "text/plain; charset=utf-8" },
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          ...TRACK_DIRECT_SECURITY_HEADERS,
+        },
       }),
     );
   }
@@ -91,6 +104,7 @@ async function handlePublicTrackProxy(request: NextRequest): Promise<NextRespons
           headers: {
             "Content-Type": "text/plain; charset=utf-8",
             "Retry-After": String(retryAfter),
+            ...TRACK_DIRECT_SECURITY_HEADERS,
           },
         },
       ),
@@ -110,8 +124,15 @@ async function handlePublicTrackProxy(request: NextRequest): Promise<NextRespons
       windowSeconds: TRACK_WINDOW_SECONDS,
     });
 
-    const rewriteUrl = new URL("/lacak-tidak-ditemukan", request.url);
-    return applyTrackPrivacyHeaders(NextResponse.rewrite(rewriteUrl));
+    return applyTrackPrivacyHeaders(
+      new NextResponse(TRACK_NOT_FOUND_DOCUMENT_HTML, {
+        status: 404,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          ...TRACK_DIRECT_SECURITY_HEADERS,
+        },
+      }),
+    );
   }
 
   await checkRateLimit({

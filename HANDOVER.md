@@ -423,10 +423,10 @@ Deployment Vercel Preview secara bawaan dilindungi oleh **Vercel Deployment Prot
 
 #### Langkah Uji Header, 404, dan Rate Limit di Preview
 
-Ganti `<PREVIEW_URL>` dengan URL deploy Preview (mis. `https://portal-ebio-v2-git-fix-audit-fase2-....vercel.app`) dan setel `PREVIEW_BYPASS` dari langkah di atas:
+Ganti `<PREVIEW_URL>` dengan URL deploy Preview Anda (dari dasbor Vercel branch `fix/audit-fase2`; **jangan pernah** menuliskan URL Preview maupun skrip uji lokal seperti `preview-test-7-1.mjs` ke repo Git) dan setel `PREVIEW_BYPASS` dari langkah **Protection Bypass for Automation** di atas sehingga **Deployment Protection tidak perlu dimatikan**:
 
 1. **Siapkan 1 tiket uji di Preview:** Ajukan 1 Permintaan Surat di `<PREVIEW_URL>/sop/surat`, lalu catat kode pendek (mis. `SRT-0001`) dan kode lacak lengkap bertoken (mis. `SRT-0001-k7m2x9q4`).
-2. **Verifikasi header & halaman lacak sah (`200`):**
+2. **Verifikasi header halaman lacak sah (`200`) & ketiadaan `x-powered-by`:**
    ```bash
    export PREVIEW_BYPASS="<SECRET_BYPASS_VERCEL>"
    curl -i -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" "<PREVIEW_URL>/lacak/SRT-0001-<TOKEN_ASLI>" | head -n 30
@@ -434,18 +434,20 @@ Ganti `<PREVIEW_URL>` dengan URL deploy Preview (mis. `https://portal-ebio-v2-gi
    Pastikan:
    - Status **`HTTP/2 200`**.
    - Header mengandung **`cache-control: no-store, private`**, **`referrer-policy: no-referrer`**, dan **`x-robots-tag: noindex, nofollow`**.
+   - **Tidak ada header `x-powered-by`** (cek juga pada beranda & `/api/health`: `curl -sI -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" "<PREVIEW_URL>/api/health" | grep -i x-powered-by` harus kosong).
    - Di HTML, `<title>` generik (`Lacak Status Tiket | Portal E-BIO PENS`) dan tidak memuat nama/NRP/nomor WA peminta.
-3. **Verifikasi `404` murni & keseragaman body (kode pendek vs tidak ada vs token salah):**
+3. **Verifikasi `404` HTML statis murni & keseragaman body (termasuk `<script>`, unicode, path panjang, & panjang string sama):**
    ```bash
-   curl -i -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" "<PREVIEW_URL>/lacak/SRT-0001" | head -n 20
-   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r1.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001"
-   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r2.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-9999"
-   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r3.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh"
-   sha256sum /tmp/r1.html /tmp/r2.html /tmp/r3.html
+   curl -i -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" "<PREVIEW_URL>/lacak/SRT-0001" | head -n 25
+   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r1.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh"
+   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r2.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-9999-abcdefgh"
+   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r3.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/%3Cscript%3Ealert(1)%3C%2Fscript%3E"
+   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r4.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/$(python3 -c 'print("a"*2000)')"
+   sha256sum /tmp/r1.html /tmp/r2.html /tmp/r3.html /tmp/r4.html
    ```
-   Pastikan ketiganya mengembalikan **`status=404`** (bukan `200`), memiliki header `no-store` / `no-referrer` / `noindex`, dan **nilai `sha256sum` ketiganya 100% identik**.
-4. **Verifikasi rate limit tidak bisa di-bypass dengan memalsukan `X-Forwarded-For`:**
-   Kirim 31 permintaan tebakan salah dari koneksi yang sama sambil mengganti-ganti nilai `X-Forwarded-For`:
+   Pastikan seluruhnya mengembalikan **`status=404`** (bukan `200`), membawa header `no-store` / `no-referrer` / `noindex`, **tidak ada header `x-powered-by`**, tidak memantulkan input apa pun, dan **nilai `sha256sum` keempat berkas 100% identik** (termasuk perbandingan tiket ada + token salah vs tiket tidak ada + token salah berpanjang string sama).
+4. **Verifikasi rate limit `/lacak` tidak bisa di-bypass dengan memalsukan `X-Forwarded-For`:**
+   Kirim 31 permintaan tebakan salah dari laptop/koneksi yang sama sambil mengganti-ganti nilai `X-Forwarded-For`:
    ```bash
    for i in $(seq 1 31); do
      code=$(curl -s -o /dev/null -w "%{http_code}" -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -H "X-Forwarded-For: 203.0.113.$i" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh")
@@ -454,11 +456,29 @@ Ganti `<PREVIEW_URL>` dengan URL deploy Preview (mis. `https://portal-ebio-v2-gi
    ```
    Pastikan permintaan `#1`–`#30` (atau lebih cepat jika sudah ada percobaan gagal sebelumnya dalam 5 menit) mengembalikan `404`, dan **permintaan ke-31 mengembalikan `429`** (membuktikan Vercel menggunakan IP asli dari `x-vercel-forwarded-for`, bukan `X-Forwarded-For` palsu klien). Periksa juga isi respons `429` menampilkan pesan ramah beserta lama tunggu dan header `retry-after`.
 5. **Verifikasi `x-vercel-forwarded-for` ditimpa oleh Edge Vercel (tidak bisa dipalsukan klien):**
-   Ulangi setelah jendela 5 menit (atau langsung saat masih terkena `429` dengan mencoba mengirim header palsu):
+   Saat laptop masih dalam jendela `429` dari langkah 4, kirim permintaan dengan header `x-vercel-forwarded-for` palsu:
    ```bash
    curl -i -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -H "x-vercel-forwarded-for: 198.51.100.77" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh" | head -n 25
    ```
-   Jika masih dalam jendela lockout dari langkah 4, respons **wajib tetap `429`** (membuktikan Vercel Edge menimpa `x-vercel-forwarded-for` kiriman klien dengan IP koneksi asli). Jika diuji dari awal dengan loop 31 kali sambil mengganti `x-vercel-forwarded-for: 198.51.100.$i`, permintaan ke-31 tetap harus terkena **`429`**.
+   Respons **wajib tetap `429`** (membuktikan Vercel Edge menimpa `x-vercel-forwarded-for` kiriman klien dengan IP koneksi asli).
+6. **Verifikasi isolasi per IP dari dua jaringan berbeda (laptop terkunci, HP seluler tidak):**
+   Saat laptop (Wi-Fi/ISP #1) masih menerima **`429`** pada `/lacak/...`:
+   - Buka `<PREVIEW_URL>/lacak/SRT-0001-<TOKEN_ASLI>` (atau uji lewat terminal/browser dengan secret bypass) dari **HP yang memakai data seluler (matikan Wi-Fi)** agar berasal dari IP publik berbeda.
+   - Pastikan HP seluler tetap mendapatkan **HTTP `200`** untuk kode lacak sah (dan `404`, bukan `429`, bila mencoba 1 tebakan salah), sedangkan laptop pada saat yang sama tetap menerima **`429`** hingga jendela 5 menit berakhir.
+7. **Verifikasi batas `POST /api/tickets/surat` dengan `X-Forwarded-For` palsu (`10` permintaan / 10 menit per IP):**
+   Kirim 11 permintaan berulang sambil memutar `X-Forwarded-For` palsu (memakai payload `{}` agar permintaan `#1`–`#10` berhenti di validasi `400` tanpa membuat tiket sampah di DB Dev, sementara batas IP tetap terhitung sebelum validasi):
+   ```bash
+   for i in $(seq 1 11); do
+     code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+       -H "Content-Type: application/json" \
+       -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" \
+       -H "X-Forwarded-For: 198.51.100.$i" \
+       -d '{}' \
+       "<PREVIEW_URL>/api/tickets/surat")
+     echo "POST surat #$i (fake XFF 198.51.100.$i) -> HTTP $code"
+   done
+   ```
+   Pastikan permintaan `#1`–`#10` (atau lebih cepat jika sudah ada kiriman surat sebelumnya dalam 10 menit) mengembalikan **`400`**, dan **permintaan ke-11 mengembalikan `429`** beserta header `retry-after` dan tanpa header `x-powered-by`.
 
 ### 7.2 Panduan Uji Bot Telegram Dev (Tunnel Lokal & 9 Skenario Langsung)
 

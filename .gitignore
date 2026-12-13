@@ -36,3 +36,4 @@ yarn-error.log*
 
 # Local cache/temp
 .tmp/
+preview-test-*.mjs

@@ -45,14 +45,6 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
-      {
-        source: "/lacak-tidak-ditemukan",
-        headers: [
-          { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "Cache-Control", value: "no-store, private" },
-          { key: "X-Robots-Tag", value: "noindex, nofollow" },
-        ],
-      },
     ];
   },
 };

@@ -258,6 +258,108 @@ describe("F-15 — Real HTTP (next build + next start) /lacak 1,000-Guess Unifor
     expect(tokDeltaMs).toBeLessThan(25);
   }, 120_000);
 
+  it("returns static 404 HTML directly from src/proxy.ts (no NextResponse.rewrite) with identical SHA-256 across <script>, unicode, 2,000-char paths, and equal-length existing-vs-missing wrong-token guesses without echoing input", async () => {
+    const proxySource = fs.readFileSync(path.resolve(process.cwd(), "src/proxy.ts"), "utf8");
+    const notFoundViewSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/lacak/track-not-found-view.tsx"),
+      "utf8",
+    );
+    expect(proxySource).not.toMatch(/NextResponse\.rewrite\s*\(/);
+    expect(proxySource).not.toContain("NextResponse.rewrite");
+    expect(proxySource).toContain("@/components/lacak/track-not-found-html");
+    expect(notFoundViewSource).toContain("@/components/lacak/track-not-found-html");
+
+    const existingWrongSlug = `${seededTickets[0]!.code}-abcdefgh`;
+    const missingWrongSlug = "SRT-9999-abcdefgh";
+    expect(existingWrongSlug.length).toBe(missingWrongSlug.length);
+
+    const probes: Array<{ name: string; rawPathSegment: string; ip: string }> = [
+      {
+        name: "existing_wrong_tok",
+        rawPathSegment: existingWrongSlug,
+        ip: "198.51.100.210",
+      },
+      {
+        name: "missing_wrong_tok",
+        rawPathSegment: missingWrongSlug,
+        ip: "198.51.100.211",
+      },
+      {
+        name: "existing_short",
+        rawPathSegment: seededTickets[0]!.code,
+        ip: "198.51.100.212",
+      },
+      {
+        name: "missing_short",
+        rawPathSegment: "SRT-9999",
+        ip: "198.51.100.213",
+      },
+      {
+        name: "xss_script",
+        rawPathSegment: encodeURIComponent('<script>alert("xss-probe-123")</script>'),
+        ip: "198.51.100.214",
+      },
+      {
+        name: "xss_script_nested_slash",
+        rawPathSegment: `${encodeURIComponent("<script>alert(1)</script>")}/nested`,
+        ip: "198.51.100.215",
+      },
+      {
+        name: "unicode_and_bidi",
+        rawPathSegment: encodeURIComponent("SRT-0001-uji-🔥-البيانات-日本語-\u202Eabc"),
+        ip: "198.51.100.216",
+      },
+      {
+        name: "long_2000_chars",
+        rawPathSegment: "a".repeat(2000),
+        ip: "198.51.100.217",
+      },
+    ];
+
+    const digestByProbe = new Map<string, string>();
+    const uniqueHashes = new Set<string>();
+
+    for (const probe of probes) {
+      const res = await fetch(`${baseUrl}/lacak/${probe.rawPathSegment}`, {
+        redirect: "manual",
+        headers: { "x-vercel-forwarded-for": probe.ip },
+      });
+      const body = await res.text();
+
+      expect(res.status, `probe ${probe.name} must return HTTP 404`).toBe(404);
+      expect(res.headers.get("content-type")?.toLowerCase()).toContain("text/html");
+      expect(res.headers.get("cache-control")?.toLowerCase()).toContain("no-store");
+      expect(res.headers.get("referrer-policy")?.toLowerCase()).toBe("no-referrer");
+      expect(res.headers.get("x-robots-tag")?.toLowerCase()).toContain("noindex");
+      expect(res.headers.get("x-robots-tag")?.toLowerCase()).toContain("nofollow");
+      expect(res.headers.get("x-powered-by")).toBeNull();
+      expect(res.headers.get("x-content-type-options")?.toLowerCase()).toBe("nosniff");
+      expect(res.headers.get("x-frame-options")?.toUpperCase()).toBe("DENY");
+
+      // Must render the shared static not-found page without RSC flight data or input reflection
+      expect(body).toContain("Tiket tidak ditemukan");
+      expect(body).toContain("Lacak Status Tiket | Portal E-BIO PENS");
+      expect(body).not.toContain("__next_f");
+      expect(body).not.toContain("xss-probe-123");
+      expect(body).not.toContain("<script>alert");
+      expect(body).not.toContain("%3Cscript");
+      expect(body).not.toContain("🔥");
+      expect(body).not.toContain("البيانات");
+      expect(body).not.toContain("日本語");
+      expect(body).not.toContain("a".repeat(50));
+      expect(body).not.toContain("SRT-9999");
+      expect(body).not.toContain(existingWrongSlug);
+      expect(body).not.toContain(missingWrongSlug);
+
+      const digest = crypto.createHash("sha256").update(body).digest("hex");
+      digestByProbe.set(probe.name, digest);
+      uniqueHashes.add(digest);
+    }
+
+    expect(digestByProbe.get("existing_wrong_tok")).toBe(digestByProbe.get("missing_wrong_tok"));
+    expect(uniqueHashes.size).toBe(1);
+  });
+
   it("enforces split rate limits on /lacak/* (30/5m not_found -> friendly 429 with wait time on 31st vs 60/5m valid ok -> 35 consecutive 200s)", async () => {
     const attackerIp = "198.51.100.201";
     for (let i = 1; i <= 30; i++) {

@@ -149,7 +149,8 @@ export function InventoryPortal({
   const [loanResult, setLoanResult] = useState<CreateInventoryLoanResult | null>(null);
 
   // Return tab state
-  const [selectedLoanId, setSelectedLoanId] = useState<number | null>(null);
+  const [returnTicketCode, setReturnTicketCode] = useState("");
+  const [returnPhoneLast4, setReturnPhoneLast4] = useState("");
   const [returnConditionNote, setReturnConditionNote] = useState("");
   const [compressedFile, setCompressedFile] = useState<File | null>(null);
   const [compressionInfo, setCompressionInfo] = useState<string | null>(null);
@@ -206,13 +207,6 @@ export function InventoryPortal({
       })
       .filter((entry): entry is { item: CatalogItemView; qty: number } => Boolean(entry));
   }, [cart, catalog]);
-
-  const activeLoansForReturn = useMemo(() => loans.filter((l) => l.status === "borrowed"), [loans]);
-
-  const selectedReturnLoan = useMemo(
-    () => activeLoansForReturn.find((l) => l.id === selectedLoanId) ?? null,
-    [activeLoansForReturn, selectedLoanId],
-  );
 
   const filteredHistory = useMemo(() => {
     const q = historyQuery.trim().toLowerCase();
@@ -408,8 +402,14 @@ export function InventoryPortal({
     setReturnError(null);
     setReturnSuccess(null);
 
-    if (!selectedReturnLoan) {
-      setReturnError("Pilih data peminjaman aktif yang akan dikembalikan.");
+    const normalizedTicketCode = returnTicketCode.trim().toUpperCase();
+    if (!/^INV-\d{4,}$/.test(normalizedTicketCode)) {
+      setReturnError("Masukkan kode tiket peminjaman yang valid (contoh: INV-0001).");
+      return;
+    }
+    const normalizedLast4 = returnPhoneLast4.replace(/\D/g, "");
+    if (!/^\d{4}$/.test(normalizedLast4)) {
+      setReturnError("Masukkan tepat 4 digit terakhir nomor WhatsApp yang dipakai saat meminjam.");
       return;
     }
     if (!compressedFile) {
@@ -420,7 +420,8 @@ export function InventoryPortal({
     setReturnSubmitting(true);
     try {
       const formData = new FormData();
-      formData.set("loanId", String(selectedReturnLoan.id));
+      formData.set("ticketCode", normalizedTicketCode);
+      formData.set("phoneLast4", normalizedLast4);
       formData.set("photo", compressedFile);
       formData.set("returnConditionNote", returnConditionNote.trim());
       formData.set("_hp", honeypot);
@@ -440,10 +441,11 @@ export function InventoryPortal({
       }
 
       setReturnSuccess({
-        ticketCode: data.ticketCode ?? selectedReturnLoan.ticketCode,
+        ticketCode: data.ticketCode ?? normalizedTicketCode,
         message: data.message ?? "Pengembalian berhasil dicatat.",
       });
-      setSelectedLoanId(null);
+      setReturnTicketCode("");
+      setReturnPhoneLast4("");
       setReturnConditionNote("");
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
@@ -477,7 +479,7 @@ export function InventoryPortal({
             {
               key: "kembali",
               label: "Kembalikan Barang",
-              badge: `${activeLoansForReturn.length} aktif`,
+              badge: "Verifikasi INV",
               icon: PackageCheck,
             },
             {
@@ -1144,7 +1146,7 @@ export function InventoryPortal({
       ) : null}
 
       {/* =====================================================================
-          TAB 2: KEMBALIKAN BARANG (AUTO-FILL + KOMPRESI FOTO BROWSER)
+          TAB 2: KEMBALIKAN BARANG (VERIFIKASI D2 TANPA DAFTAR PINJAMAN ORANG LAIN)
          ===================================================================== */}
       {tab === "kembali" ? (
         <Card className="shadow-[var(--shadow-card)]">
@@ -1154,8 +1156,8 @@ export function InventoryPortal({
               <span>Konfirmasi Pengembalian Barang</span>
             </h2>
             <CardDescription>
-              Pilih pinjaman aktif di bawah ini, lalu unggah foto bukti barang yang dikembalikan.
-              Foto otomatis dikompres di browser agar cepat diunggah.
+              Masukkan kode tiket peminjaman, 4 digit terakhir nomor WA peminjam, dan foto bukti
+              pengembalian.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6 p-5 sm:p-6">
@@ -1187,186 +1189,157 @@ export function InventoryPortal({
               </div>
             ) : null}
 
-            {activeLoansForReturn.length === 0 ? (
-              <div className="border-border bg-surface-subtle/60 text-foreground-muted rounded-xl border p-8 text-center text-sm">
-                Tidak ada peminjaman aktif yang sedang dipinjam saat ini.
-              </div>
-            ) : (
-              <form onSubmit={handleReturnSubmit} className="space-y-5">
-                <fieldset className="space-y-2.5">
-                  <legend className="text-foreground text-sm font-semibold">
-                    1. Pilih Peminjaman yang Dikembalikan{" "}
-                    <span className="text-destructive">*</span>
-                  </legend>
-                  <div className="grid gap-2.5">
-                    {activeLoansForReturn.map((loan) => {
-                      const selected = selectedLoanId === loan.id;
-                      return (
-                        <label
-                          key={loan.id}
-                          className={cn(
-                            "flex cursor-pointer flex-col gap-2 rounded-xl border p-3.5 transition-all sm:flex-row sm:items-center sm:justify-between",
-                            selected
-                              ? "border-navy-700 bg-navy-50/70 ring-navy-700/20 ring-2"
-                              : "border-border bg-surface hover:bg-surface-subtle/60",
-                          )}
-                        >
-                          <input
-                            type="radio"
-                            name="return-loan"
-                            value={loan.id}
-                            checked={selected}
-                            onChange={() => {
-                              setSelectedLoanId(loan.id);
-                              setReturnError(null);
-                            }}
-                            className="sr-only"
-                          />
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="border-navy-200 bg-navy-50 text-navy-900 rounded border px-2 py-0.5 font-mono text-xs font-bold">
-                                {loan.ticketCode}
-                              </span>
-                              <StatusBadge status={mapLoanStatusToBadge(loan.effectiveStatus)} />
-                              {loan.department ? (
-                                <span className="text-foreground-muted text-xs font-semibold">
-                                  {loan.department}
-                                </span>
-                              ) : null}
-                            </div>
-                            <p className="text-navy-900 text-sm font-bold break-words">
-                              {loan.purpose}
-                            </p>
-                            <p className="text-foreground-muted text-xs">
-                              {loan.items.map((i) => `${i.itemName} (${i.qty}x)`).join(", ")}
-                            </p>
-                          </div>
-                          <div className="text-foreground-muted shrink-0 text-xs sm:text-right">
-                            <p>Jatuh tempo:</p>
-                            <p className="text-foreground font-semibold">
-                              {formatHumanDateId(loan.dueDate)}
-                            </p>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-
-                {selectedReturnLoan ? (
-                  <div className="border-border bg-surface-subtle/50 space-y-4 rounded-xl border p-4">
-                    <div className="space-y-1">
-                      <p className="text-navy-900 text-xs font-bold uppercase">
-                        Detail Terisi Otomatis ({selectedReturnLoan.ticketCode})
-                      </p>
-                      <p className="text-foreground text-sm font-semibold">
-                        {selectedReturnLoan.purpose}
-                      </p>
-                      <p className="text-foreground-muted text-xs">
-                        Barang:{" "}
-                        {selectedReturnLoan.items
-                          .map((i) => `${i.itemName} (${i.qty}x)`)
-                          .join(", ")}
-                      </p>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label
-                        htmlFor="return-photo-input"
-                        className="text-foreground block text-sm font-semibold"
-                      >
-                        2. Foto Bukti Pengembalian <span className="text-destructive">*</span>
-                      </label>
-                      <p className="text-foreground-muted text-xs">
-                        Foto barang dalam kondisi sudah dikembalikan ke sekretariat/PJ. Ukuran besar
-                        otomatis dikompres di browser dan disimpan di penyimpanan privat (hanya
-                        terlihat oleh pengurus).
-                      </p>
-                      <label
-                        htmlFor="return-photo-input"
-                        className="border-border-strong bg-surface hover:border-navy-700 flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-center transition-colors"
-                      >
-                        <input
-                          id="return-photo-input"
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={handlePhotoPick}
-                          className="sr-only"
-                        />
-                        {compressing ? (
-                          <span className="text-navy-700 inline-flex items-center gap-2 text-xs font-semibold">
-                            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                            Mengompres foto di browser...
-                          </span>
-                        ) : (
-                          <>
-                            <Camera className="text-navy-700 size-6" aria-hidden="true" />
-                            <span className="text-navy-900 text-xs font-bold">
-                              {compressedFile
-                                ? "Ganti Foto Bukti"
-                                : "Ketuk untuk Ambil / Pilih Foto Bukti"}
-                            </span>
-                            {compressionInfo ? (
-                              <span className="font-mono text-[11px] font-semibold text-[var(--status-success-fg)]">
-                                {compressionInfo}
-                              </span>
-                            ) : null}
-                          </>
-                        )}
-                      </label>
-
-                      {previewUrl ? (
-                        <div className="border-border bg-surface overflow-hidden rounded-xl border p-2">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={previewUrl}
-                            alt="Pratinjau foto bukti pengembalian"
-                            className="max-h-56 w-full rounded-lg object-contain"
-                          />
-                        </div>
-                      ) : null}
-                    </div>
-
+            <form onSubmit={handleReturnSubmit} className="space-y-5">
+              <div className="border-border bg-surface-subtle/50 space-y-4 rounded-xl border p-4">
+                <div className="border-border bg-surface space-y-3 rounded-xl border p-3.5">
+                  <p className="text-foreground text-sm font-semibold">
+                    1. Verifikasi Peminjam <span className="text-destructive">*</span>
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <label
-                        htmlFor="return-condition-note"
-                        className="text-foreground block text-sm font-semibold"
+                        htmlFor="return-ticket-code"
+                        className="text-foreground block text-xs font-semibold"
                       >
-                        3. Catatan Kondisi Barang (Opsional)
+                        Kode Tiket (contoh: INV-0001) <span className="text-destructive">*</span>
                       </label>
-                      <Textarea
-                        id="return-condition-note"
-                        placeholder="Contoh: Semua barang lengkap dan berfungsi normal, kabel sudah digulung rapi."
-                        value={returnConditionNote}
-                        onChange={(e) => setReturnConditionNote(e.target.value)}
-                        maxLength={400}
-                        className="min-h-20"
+                      <Input
+                        id="return-ticket-code"
+                        type="text"
+                        autoComplete="off"
+                        placeholder="INV-0001"
+                        value={returnTicketCode}
+                        onChange={(e) => setReturnTicketCode(e.target.value.toUpperCase())}
+                        maxLength={20}
+                        className="font-mono uppercase"
+                        required
                       />
                     </div>
-
-                    <Button
-                      type="submit"
-                      variant="default"
-                      size="lg"
-                      disabled={returnSubmitting || compressing || !compressedFile}
-                      className="w-full sm:w-auto"
-                    >
-                      {returnSubmitting ? (
-                        <>
-                          <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                          <span>Mengunggah &amp; Menyimpan...</span>
-                        </>
-                      ) : (
-                        <>
-                          <PackageCheck className="size-4" aria-hidden="true" />
-                          <span>Konfirmasi Pengembalian</span>
-                        </>
-                      )}
-                    </Button>
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="return-phone-last4"
+                        className="text-foreground block text-xs font-semibold"
+                      >
+                        4 Digit Terakhir Nomor WA <span className="text-destructive">*</span>
+                      </label>
+                      <Input
+                        id="return-phone-last4"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder="Contoh: 7890"
+                        value={returnPhoneLast4}
+                        onChange={(e) =>
+                          setReturnPhoneLast4(e.target.value.replace(/\D/g, "").slice(0, 4))
+                        }
+                        maxLength={4}
+                        className="font-mono tracking-widest"
+                        required
+                      />
+                    </div>
                   </div>
-                ) : null}
-              </form>
-            )}
+                  <p className="text-foreground-muted text-xs">
+                    Jika nomor WA sudah tidak tersedia, minta PJ Inventaris menandai pengembalian di
+                    Admin Panel.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label
+                    htmlFor="return-photo-input"
+                    className="text-foreground block text-sm font-semibold"
+                  >
+                    2. Foto Bukti Pengembalian <span className="text-destructive">*</span>
+                  </label>
+                  <label
+                    htmlFor="return-photo-input"
+                    className="border-border-strong bg-surface hover:border-navy-700 flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-center transition-colors"
+                  >
+                    <input
+                      id="return-photo-input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handlePhotoPick}
+                      className="sr-only"
+                    />
+                    {compressing ? (
+                      <span className="text-navy-700 inline-flex items-center gap-2 text-xs font-semibold">
+                        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                        Mengompres foto di browser...
+                      </span>
+                    ) : (
+                      <>
+                        <Camera className="text-navy-700 size-6" aria-hidden="true" />
+                        <span className="text-navy-900 text-xs font-bold">
+                          {compressedFile
+                            ? "Ganti Foto Bukti"
+                            : "Ketuk untuk Ambil / Pilih Foto Bukti"}
+                        </span>
+                        {compressionInfo ? (
+                          <span className="font-mono text-[11px] font-semibold text-[var(--status-success-fg)]">
+                            {compressionInfo}
+                          </span>
+                        ) : null}
+                      </>
+                    )}
+                  </label>
+
+                  {previewUrl ? (
+                    <div className="border-border bg-surface overflow-hidden rounded-xl border p-2">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={previewUrl}
+                        alt="Pratinjau foto bukti pengembalian"
+                        className="max-h-56 w-full rounded-lg object-contain"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="return-condition-note"
+                    className="text-foreground block text-sm font-semibold"
+                  >
+                    3. Catatan Kondisi Barang (Opsional)
+                  </label>
+                  <Textarea
+                    id="return-condition-note"
+                    placeholder="Contoh: Semua barang lengkap dan berfungsi normal."
+                    value={returnConditionNote}
+                    onChange={(e) => setReturnConditionNote(e.target.value)}
+                    maxLength={400}
+                    className="min-h-20"
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="default"
+                  size="lg"
+                  disabled={
+                    returnSubmitting ||
+                    compressing ||
+                    !compressedFile ||
+                    !/^INV-\d{4,}$/i.test(returnTicketCode.trim()) ||
+                    !/^\d{4}$/.test(returnPhoneLast4.trim())
+                  }
+                  className="w-full sm:w-auto"
+                >
+                  {returnSubmitting ? (
+                    <>
+                      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                      <span>Mengunggah &amp; Menyimpan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <PackageCheck className="size-4" aria-hidden="true" />
+                      <span>Konfirmasi Pengembalian</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+            </form>
           </CardContent>
         </Card>
       ) : null}

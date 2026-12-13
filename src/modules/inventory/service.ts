@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
@@ -641,44 +642,125 @@ export async function createInventoryLoan(params: {
   };
 }
 
+export const RETURN_VERIFICATION_FAILED_MESSAGE =
+  "Kode tiket, 4 digit terakhir nomor WA, atau status peminjaman tidak cocok. Pastikan data benar dan barang masih berstatus Dipinjam.";
+
+export function matchesPhoneLast4(
+  storedContact: string | null | undefined,
+  providedLast4: string,
+): boolean {
+  if (!/^\d{4}$/.test(providedLast4)) return false;
+  const digits = (storedContact ?? "").replace(/\D/g, "");
+  if (digits.length < 4) return false;
+  const actual = Buffer.from(digits.slice(-4), "utf8");
+  const expected = Buffer.from(providedLast4, "utf8");
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+/**
+ * Pre-upload verification for public return submission (D2):
+ * checks loan existence, active `borrowed` status, ticket code `INV-XXXX`, optional `loanId`,
+ * and last 4 digits of borrower WA. Uses a uniform error message to avoid leaking ticket existence.
+ */
+export async function verifyInventoryReturnEligibility(params: {
+  loanId?: number;
+  ticketCode: string;
+  phoneLast4: string;
+}): Promise<
+  { ok: true; loanId: number; ticketCode: string } | { ok: false; status: number; message: string }
+> {
+  const normalizedCode = params.ticketCode.trim().toUpperCase();
+  const normalizedLast4 = params.phoneLast4.trim();
+
+  const db = getDb();
+  const whereClause =
+    params.loanId !== undefined
+      ? and(eq(loans.id, params.loanId), eq(tickets.code, normalizedCode))
+      : eq(tickets.code, normalizedCode);
+
+  const [row] = await db
+    .select({
+      id: loans.id,
+      status: loans.status,
+      borrowerContact: loans.borrowerContact,
+      ticketCode: tickets.code,
+    })
+    .from(loans)
+    .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+    .where(whereClause)
+    .limit(1);
+
+  if (
+    !row ||
+    row.status !== "borrowed" ||
+    !matchesPhoneLast4(row.borrowerContact, normalizedLast4)
+  ) {
+    return { ok: false, status: 400, message: RETURN_VERIFICATION_FAILED_MESSAGE };
+  }
+
+  return { ok: true, loanId: row.id, ticketCode: row.ticketCode };
+}
+
+interface LockedLoanTicketRow {
+  id: number | string;
+  ticket_id: number | string;
+  status: LoanStatus;
+  borrower_contact: string | null;
+  ticket_code: string;
+  ticket_status: "baru" | "diproses" | "selesai" | "ditolak" | "dibatalkan";
+}
+
 /**
  * Completes a public return submission with an uploaded private proof photo path.
+ * Uses `SELECT ... FOR UPDATE OF l, t` and `.returning()` to serialize double-clicks and
+ * concurrent admin actions so at most one transition wins with zero duplicate events.
  */
 export async function completeInventoryReturn(params: {
   loanId: number;
+  ticketCode: string;
+  phoneLast4: string;
   returnPhotoPath: string;
   returnConditionNote?: string;
 }): Promise<
   { ok: true; ticketCode: string; loanId: number } | { ok: false; status: number; message: string }
 > {
+  const normalizedCode = params.ticketCode.trim().toUpperCase();
+  const normalizedLast4 = params.phoneLast4.trim();
   const db = getDb();
 
   return db.transaction(async (tx) => {
-    const [loanRow] = await tx
-      .select({
-        id: loans.id,
-        ticketId: loans.ticketId,
-        status: loans.status,
-        ticketCode: tickets.code,
-        ticketStatus: tickets.status,
-      })
-      .from(loans)
-      .innerJoin(tickets, eq(loans.ticketId, tickets.id))
-      .where(eq(loans.id, params.loanId))
-      .limit(1);
+    const lockedRows = (await tx.execute(sql`
+      select
+        l.id,
+        l.ticket_id,
+        l.status,
+        l.borrower_contact,
+        t.code as ticket_code,
+        t.status as ticket_status
+      from public.loans l
+      inner join public.tickets t on t.id = l.ticket_id
+      where l.id = ${params.loanId}
+      for update of l, t
+    `)) as unknown as LockedLoanTicketRow[];
 
-    if (!loanRow) {
-      return { ok: false, status: 404, message: "Data peminjaman tidak ditemukan." };
-    }
-    if (loanRow.status !== "borrowed") {
+    const loanRow = lockedRows[0];
+    if (
+      !loanRow ||
+      loanRow.status !== "borrowed" ||
+      loanRow.ticket_code !== normalizedCode ||
+      !matchesPhoneLast4(loanRow.borrower_contact, normalizedLast4)
+    ) {
       return {
         ok: false,
         status: 409,
-        message: "Peminjaman ini sudah tidak berstatus Dipinjam.",
+        message: RETURN_VERIFICATION_FAILED_MESSAGE,
       };
     }
 
-    await tx
+    const loanId = Number(loanRow.id);
+    const ticketId = Number(loanRow.ticket_id);
+
+    const [updatedLoan] = await tx
       .update(loans)
       .set({
         status: "returned",
@@ -687,7 +769,16 @@ export async function completeInventoryReturn(params: {
         returnConditionNote: params.returnConditionNote?.trim() || null,
         updatedAt: sql`now()`,
       })
-      .where(and(eq(loans.id, params.loanId), eq(loans.status, "borrowed")));
+      .where(and(eq(loans.id, loanId), eq(loans.status, "borrowed")))
+      .returning({ id: loans.id });
+
+    if (!updatedLoan) {
+      return {
+        ok: false,
+        status: 409,
+        message: RETURN_VERIFICATION_FAILED_MESSAGE,
+      };
+    }
 
     await tx
       .update(tickets)
@@ -696,12 +787,12 @@ export async function completeInventoryReturn(params: {
         completedAt: sql`now()`,
         updatedAt: sql`now()`,
       })
-      .where(eq(tickets.id, loanRow.ticketId));
+      .where(eq(tickets.id, ticketId));
 
     await tx.insert(ticketEvents).values({
-      ticketId: loanRow.ticketId,
+      ticketId,
       type: "status_changed",
-      fromStatus: loanRow.ticketStatus,
+      fromStatus: loanRow.ticket_status,
       toStatus: "selesai",
       actorType: "requester",
       actorName: "Peminta",
@@ -711,12 +802,14 @@ export async function completeInventoryReturn(params: {
       isPublic: true,
     });
 
-    return { ok: true, ticketCode: loanRow.ticketCode, loanId: loanRow.id };
+    return { ok: true, ticketCode: loanRow.ticket_code, loanId };
   });
 }
 
 /**
  * Admin lifecycle actions on a loan: approve, mark_returned, or cancel.
+ * Uses `SELECT ... FOR UPDATE OF l, t` + status-guarded `.returning()` so concurrent
+ * `mark_returned` vs `cancel` vs public returns have strictly one winner.
  */
 export async function adminUpdateLoanStatus(params: {
   loanId: number;
@@ -731,22 +824,27 @@ export async function adminUpdateLoanStatus(params: {
   const db = getDb();
 
   return db.transaction(async (tx) => {
-    const [loanRow] = await tx
-      .select({
-        id: loans.id,
-        ticketId: loans.ticketId,
-        status: loans.status,
-        ticketCode: tickets.code,
-        ticketStatus: tickets.status,
-      })
-      .from(loans)
-      .innerJoin(tickets, eq(loans.ticketId, tickets.id))
-      .where(eq(loans.id, params.loanId))
-      .limit(1);
+    const lockedRows = (await tx.execute(sql`
+      select
+        l.id,
+        l.ticket_id,
+        l.status,
+        l.borrower_contact,
+        t.code as ticket_code,
+        t.status as ticket_status
+      from public.loans l
+      inner join public.tickets t on t.id = l.ticket_id
+      where l.id = ${params.loanId}
+      for update of l, t
+    `)) as unknown as LockedLoanTicketRow[];
 
+    const loanRow = lockedRows[0];
     if (!loanRow) {
       return { ok: false, status: 404, message: "Data peminjaman tidak ditemukan." };
     }
+
+    const loanId = Number(loanRow.id);
+    const ticketId = Number(loanRow.ticket_id);
 
     if (params.action === "approve") {
       if (loanRow.status !== "pending_approval") {
@@ -756,10 +854,20 @@ export async function adminUpdateLoanStatus(params: {
           message: "Hanya peminjaman berstatus Menunggu Persetujuan yang bisa disetujui.",
         };
       }
-      await tx
+      const [updatedLoan] = await tx
         .update(loans)
         .set({ status: "borrowed", updatedAt: sql`now()` })
-        .where(eq(loans.id, loanRow.id));
+        .where(and(eq(loans.id, loanId), eq(loans.status, "pending_approval")))
+        .returning({ id: loans.id });
+
+      if (!updatedLoan) {
+        return {
+          ok: false,
+          status: 409,
+          message: "Status peminjaman baru saja diperbarui oleh transaksi lain.",
+        };
+      }
+
       await tx
         .update(tickets)
         .set({
@@ -768,11 +876,11 @@ export async function adminUpdateLoanStatus(params: {
           assignedName: params.adminName,
           updatedAt: sql`now()`,
         })
-        .where(eq(tickets.id, loanRow.ticketId));
+        .where(eq(tickets.id, ticketId));
       await tx.insert(ticketEvents).values({
-        ticketId: loanRow.ticketId,
+        ticketId,
         type: "status_changed",
-        fromStatus: loanRow.ticketStatus,
+        fromStatus: loanRow.ticket_status,
         toStatus: "diproses",
         actorType: "admin",
         actorAdminId: params.adminId,
@@ -780,7 +888,7 @@ export async function adminUpdateLoanStatus(params: {
         note: params.note?.trim() || `Peminjaman disetujui oleh ${params.adminName}.`,
         isPublic: true,
       });
-      return { ok: true, ticketCode: loanRow.ticketCode, newLoanStatus: "borrowed" };
+      return { ok: true, ticketCode: loanRow.ticket_code, newLoanStatus: "borrowed" };
     }
 
     if (params.action === "mark_returned") {
@@ -791,7 +899,7 @@ export async function adminUpdateLoanStatus(params: {
           message: "Hanya peminjaman aktif (Dipinjam) yang bisa ditandai dikembalikan.",
         };
       }
-      await tx
+      const [updatedLoan] = await tx
         .update(loans)
         .set({
           status: "returned",
@@ -799,7 +907,17 @@ export async function adminUpdateLoanStatus(params: {
           returnConditionNote: params.note?.trim() || null,
           updatedAt: sql`now()`,
         })
-        .where(eq(loans.id, loanRow.id));
+        .where(and(eq(loans.id, loanId), eq(loans.status, "borrowed")))
+        .returning({ id: loans.id });
+
+      if (!updatedLoan) {
+        return {
+          ok: false,
+          status: 409,
+          message: "Status peminjaman baru saja diperbarui oleh transaksi lain.",
+        };
+      }
+
       await tx
         .update(tickets)
         .set({
@@ -809,11 +927,11 @@ export async function adminUpdateLoanStatus(params: {
           completedAt: sql`now()`,
           updatedAt: sql`now()`,
         })
-        .where(eq(tickets.id, loanRow.ticketId));
+        .where(eq(tickets.id, ticketId));
       await tx.insert(ticketEvents).values({
-        ticketId: loanRow.ticketId,
+        ticketId,
         type: "status_changed",
-        fromStatus: loanRow.ticketStatus,
+        fromStatus: loanRow.ticket_status,
         toStatus: "selesai",
         actorType: "admin",
         actorAdminId: params.adminId,
@@ -821,7 +939,7 @@ export async function adminUpdateLoanStatus(params: {
         note: params.note?.trim() || `Pengembalian dikonfirmasi oleh ${params.adminName}.`,
         isPublic: true,
       });
-      return { ok: true, ticketCode: loanRow.ticketCode, newLoanStatus: "returned" };
+      return { ok: true, ticketCode: loanRow.ticket_code, newLoanStatus: "returned" };
     }
 
     // cancel
@@ -832,10 +950,20 @@ export async function adminUpdateLoanStatus(params: {
         message: "Peminjaman yang sudah selesai atau dibatalkan tidak bisa dibatalkan lagi.",
       };
     }
-    await tx
+    const [updatedLoan] = await tx
       .update(loans)
       .set({ status: "cancelled", updatedAt: sql`now()` })
-      .where(eq(loans.id, loanRow.id));
+      .where(and(eq(loans.id, loanId), inArray(loans.status, ["borrowed", "pending_approval"])))
+      .returning({ id: loans.id });
+
+    if (!updatedLoan) {
+      return {
+        ok: false,
+        status: 409,
+        message: "Status peminjaman baru saja diperbarui oleh transaksi lain.",
+      };
+    }
+
     await tx
       .update(tickets)
       .set({
@@ -845,11 +973,11 @@ export async function adminUpdateLoanStatus(params: {
         completedAt: sql`now()`,
         updatedAt: sql`now()`,
       })
-      .where(eq(tickets.id, loanRow.ticketId));
+      .where(eq(tickets.id, ticketId));
     await tx.insert(ticketEvents).values({
-      ticketId: loanRow.ticketId,
+      ticketId,
       type: "status_changed",
-      fromStatus: loanRow.ticketStatus,
+      fromStatus: loanRow.ticket_status,
       toStatus: "dibatalkan",
       actorType: "admin",
       actorAdminId: params.adminId,
@@ -859,7 +987,7 @@ export async function adminUpdateLoanStatus(params: {
         `Peminjaman dibatalkan oleh ${params.adminName} (stok dikembalikan).`,
       isPublic: true,
     });
-    return { ok: true, ticketCode: loanRow.ticketCode, newLoanStatus: "cancelled" };
+    return { ok: true, ticketCode: loanRow.ticket_code, newLoanStatus: "cancelled" };
   });
 }
 

@@ -289,21 +289,20 @@ export async function deleteCatalogPhoto(photoPath: string | null | undefined): 
   }
 }
 
-export async function uploadReturnProofPhoto(
+export async function uploadValidatedReturnProofBuffer(
   loanId: number,
-  file: File,
+  validated: { buffer: Buffer; mimeType: AllowedImageMime; ext: AllowedImageExt },
 ): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
-  const check = await validateUploadedImageBytes(file, PROOFS_MAX_IMAGE_BYTES);
-  if (!check.ok) return check;
-
   const supabase = createSupabaseAdminClient();
-  const objectPath = `proofs/loan-${loanId}-${Date.now()}-${crypto.randomBytes(5).toString("hex")}.${check.ext}`;
+  const objectPath = `proofs/loan-${loanId}-${Date.now()}-${crypto.randomBytes(5).toString("hex")}.${validated.ext}`;
 
-  const { error } = await supabase.storage.from(PROOFS_BUCKET).upload(objectPath, check.buffer, {
-    contentType: check.mimeType,
-    cacheControl: "3600",
-    upsert: false,
-  });
+  const { error } = await supabase.storage
+    .from(PROOFS_BUCKET)
+    .upload(objectPath, validated.buffer, {
+      contentType: validated.mimeType,
+      cacheControl: "3600",
+      upsert: false,
+    });
 
   if (error) {
     console.error("[inventory/storage] Failed uploading return proof:", error.message);
@@ -311,6 +310,25 @@ export async function uploadReturnProofPhoto(
   }
 
   return { ok: true, path: objectPath };
+}
+
+export async function uploadReturnProofPhoto(
+  loanId: number,
+  file: File,
+): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
+  const check = await validateUploadedImageBytes(file, PROOFS_MAX_IMAGE_BYTES);
+  if (!check.ok) return check;
+  return uploadValidatedReturnProofBuffer(loanId, check);
+}
+
+export async function deleteReturnProofPhoto(photoPath: string | null | undefined): Promise<void> {
+  if (!photoPath) return;
+  try {
+    const supabase = createSupabaseAdminClient();
+    await supabase.storage.from(PROOFS_BUCKET).remove([photoPath]);
+  } catch (err) {
+    console.error("[inventory/storage] Failed removing return proof photo:", err);
+  }
 }
 
 export async function createReturnProofSignedUrl(

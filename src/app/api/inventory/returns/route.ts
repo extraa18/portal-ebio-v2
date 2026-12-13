@@ -1,8 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
-import { checkRateLimit } from "@/lib/rate-limit";
-import { completeInventoryReturn } from "@/modules/inventory/service";
-import { uploadReturnProofPhoto } from "@/modules/inventory/storage";
+import { checkRateLimit, getRateLimitStatus } from "@/lib/rate-limit";
+import {
+  completeInventoryReturn,
+  verifyInventoryReturnEligibility,
+} from "@/modules/inventory/service";
+import {
+  deleteReturnProofPhoto,
+  PROOFS_MAX_IMAGE_BYTES,
+  uploadValidatedReturnProofBuffer,
+  validateUploadedImageBytes,
+} from "@/modules/inventory/storage";
+
+const TICKET_CODE_REGEX = /^INV-\d{4,}$/;
+const PHONE_LAST4_REGEX = /^\d{4}$/;
+const FAILED_VERIFY_LIMIT = 5;
+const FAILED_VERIFY_WINDOW_SECONDS = 900; // 15-minute lockout after 5 failed attempts per ticket or per IP (D2)
 
 export async function POST(request: NextRequest) {
   try {
@@ -44,12 +57,36 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rawLoanId = Number(formData.get("loanId"));
-    if (!Number.isSafeInteger(rawLoanId) || rawLoanId <= 0) {
+    // 1. Validate inputs syntactically BEFORE querying DB or uploading to Storage
+    const rawTicketCode = formData.get("ticketCode");
+    const ticketCode = typeof rawTicketCode === "string" ? rawTicketCode.trim().toUpperCase() : "";
+    if (!TICKET_CODE_REGEX.test(ticketCode)) {
       return NextResponse.json(
-        { ok: false, message: "Pilih data peminjaman aktif yang akan dikembalikan." },
+        { ok: false, message: "Masukkan kode tiket peminjaman yang valid (contoh: INV-0001)." },
         { status: 400 },
       );
+    }
+
+    const rawPhoneLast4 = formData.get("phoneLast4");
+    const phoneLast4 = typeof rawPhoneLast4 === "string" ? rawPhoneLast4.trim() : "";
+    if (!PHONE_LAST4_REGEX.test(phoneLast4)) {
+      return NextResponse.json(
+        { ok: false, message: "Masukkan tepat 4 digit terakhir nomor WhatsApp peminjam." },
+        { status: 400 },
+      );
+    }
+
+    let loanId: number | undefined;
+    const rawLoanIdEntry = formData.get("loanId");
+    if (rawLoanIdEntry !== null && String(rawLoanIdEntry).trim() !== "") {
+      const parsedLoanId = Number(rawLoanIdEntry);
+      if (!Number.isSafeInteger(parsedLoanId) || parsedLoanId <= 0) {
+        return NextResponse.json(
+          { ok: false, message: "Pilih data peminjaman aktif yang akan dikembalikan." },
+          { status: 400 },
+        );
+      }
+      loanId = parsedLoanId;
     }
 
     const photoEntry = formData.get("photo");
@@ -60,22 +97,93 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const validatedPhoto = await validateUploadedImageBytes(photoEntry, PROOFS_MAX_IMAGE_BYTES);
+    if (!validatedPhoto.ok) {
+      return NextResponse.json({ ok: false, message: validatedPhoto.message }, { status: 400 });
+    }
+
     const rawNote = formData.get("returnConditionNote");
     const returnConditionNote =
       typeof rawNote === "string" ? rawNote.trim().slice(0, 400) : undefined;
 
-    const uploaded = await uploadReturnProofPhoto(rawLoanId, photoEntry);
+    // 2. Enforce D2 5-failed-attempt temporary lockout per IP AND per ticket code before DB lookup
+    const [ipLock, ticketLock] = await Promise.all([
+      getRateLimitStatus({
+        namespace: "sop:return:fail:ip",
+        identifier: ipHash,
+        limit: FAILED_VERIFY_LIMIT,
+        windowSeconds: FAILED_VERIFY_WINDOW_SECONDS,
+      }),
+      getRateLimitStatus({
+        namespace: "sop:return:fail:ticket",
+        identifier: ticketCode,
+        limit: FAILED_VERIFY_LIMIT,
+        windowSeconds: FAILED_VERIFY_WINDOW_SECONDS,
+      }),
+    ]);
+
+    if (!ipLock.allowed || !ticketLock.allowed) {
+      const retryAfter = Math.max(ipLock.retryAfterSeconds, ticketLock.retryAfterSeconds, 1);
+      const waitMinutes = Math.max(1, Math.ceil(retryAfter / 60));
+      return NextResponse.json(
+        {
+          ok: false,
+          message: `Pengembalian mandiri dikunci sementara selama 15 menit setelah 5 kali verifikasi gagal (coba lagi dalam ±${waitMinutes} menit). Periksa kembali kode tiket INV dan 4 digit terakhir nomor WA peminjam, atau hubungi PJ Inventaris agar pengembalian dapat ditandai manual di Admin Panel.`,
+        },
+        { status: 429, headers: { "Retry-After": String(retryAfter) } },
+      );
+    }
+
+    // 3. Verify loan existence, `borrowed` status, and borrower ownership (D2) BEFORE uploading
+    const eligibility = await verifyInventoryReturnEligibility({
+      loanId,
+      ticketCode,
+      phoneLast4,
+    });
+    if (!eligibility.ok) {
+      await Promise.all([
+        checkRateLimit({
+          namespace: "sop:return:fail:ip",
+          identifier: ipHash,
+          limit: FAILED_VERIFY_LIMIT,
+          windowSeconds: FAILED_VERIFY_WINDOW_SECONDS,
+        }),
+        checkRateLimit({
+          namespace: "sop:return:fail:ticket",
+          identifier: ticketCode,
+          limit: FAILED_VERIFY_LIMIT,
+          windowSeconds: FAILED_VERIFY_WINDOW_SECONDS,
+        }),
+      ]);
+      return NextResponse.json(
+        { ok: false, message: eligibility.message },
+        { status: eligibility.status },
+      );
+    }
+
+    // 3. Upload validated image buffer to private Storage bucket ONLY after ownership verification
+    const uploaded = await uploadValidatedReturnProofBuffer(eligibility.loanId, validatedPhoto);
     if (!uploaded.ok) {
       return NextResponse.json({ ok: false, message: uploaded.message }, { status: 400 });
     }
 
-    const outcome = await completeInventoryReturn({
-      loanId: rawLoanId,
-      returnPhotoPath: uploaded.path,
-      returnConditionNote,
-    });
+    // 4. Commit return atomically (`FOR UPDATE` + `.returning()`); delete uploaded photo if DB fails or loses race
+    let outcome: Awaited<ReturnType<typeof completeInventoryReturn>>;
+    try {
+      outcome = await completeInventoryReturn({
+        loanId: eligibility.loanId,
+        ticketCode: eligibility.ticketCode,
+        phoneLast4,
+        returnPhotoPath: uploaded.path,
+        returnConditionNote,
+      });
+    } catch (dbErr) {
+      await deleteReturnProofPhoto(uploaded.path);
+      throw dbErr;
+    }
 
     if (!outcome.ok) {
+      await deleteReturnProofPhoto(uploaded.path);
       return NextResponse.json({ ok: false, message: outcome.message }, { status: outcome.status });
     }
 

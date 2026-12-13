@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rateLimits } from "@/db/schema";
 
@@ -62,6 +62,49 @@ export async function checkRateLimit(options: RateLimitOptions): Promise<RateLim
     limit,
     remaining,
     resetAt,
+    retryAfterSeconds,
+  };
+}
+
+/**
+ * Non-incrementing rate-limit check for failed-attempt lockouts (e.g., D2 5-attempt return lockout).
+ * Returns `allowed: false` while an active window has reached or exceeded `limit`.
+ */
+export async function getRateLimitStatus(options: RateLimitOptions): Promise<RateLimitResult> {
+  const { namespace, identifier, limit, windowSeconds } = options;
+  const key = `${namespace}:${identifier}`;
+  const db = getDb();
+
+  const [row] = await db
+    .select({
+      count: rateLimits.count,
+      resetAt: rateLimits.resetAt,
+    })
+    .from(rateLimits)
+    .where(and(eq(rateLimits.key, key), gt(rateLimits.resetAt, sql`now()`)))
+    .limit(1);
+
+  if (!row) {
+    return {
+      allowed: true,
+      limit,
+      remaining: limit,
+      resetAt: new Date(Date.now() + windowSeconds * 1000),
+      retryAfterSeconds: 0,
+    };
+  }
+
+  const allowed = row.count < limit;
+  const remaining = Math.max(0, limit - row.count);
+  const retryAfterSeconds = allowed
+    ? 0
+    : Math.max(1, Math.ceil((row.resetAt.getTime() - Date.now()) / 1000));
+
+  return {
+    allowed,
+    limit,
+    remaining,
+    resetAt: row.resetAt,
     retryAfterSeconds,
   };
 }

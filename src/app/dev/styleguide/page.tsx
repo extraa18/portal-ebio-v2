@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmptyState, ErrorAlert, LoadingCardSkeleton } from "@/components/ui/state-feedback";
 import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
+import { getAppHost } from "@/lib/app-url";
 import { requireAdminPage } from "@/lib/auth/admin";
 
 export const dynamic = "force-dynamic";
@@ -147,6 +148,7 @@ const LOAN_STATUSES: readonly BadgeStatusKey[] = [
 
 export default async function StyleguidePage() {
   await requireAdminPage();
+  const hostLabel = getAppHost();
 
   return (
     <PortalShell>
@@ -247,7 +249,7 @@ export default async function StyleguidePage() {
                     INV-0075
                   </span>
                 </div>
-                <p className="text-navy-700 text-xs">ebio.my.id/webinar-nasional</p>
+                <p className="text-navy-700 text-xs">{hostLabel}/webinar-nasional</p>
               </CardContent>
             </Card>
           </div>

@@ -293,7 +293,7 @@ export const telegramNotifications = pgTable(
 // =============================================================================
 
 /**
- * Permanent shortlinks served from the root domain (e.g., ebio.my.id/[slug]).
+ * Permanent shortlinks served from the root domain (e.g., <portal-domain>/[slug]).
  * Kept permanently until manually deleted so printed posters stay functional (PRD Section 13).
  */
 export const links = pgTable(

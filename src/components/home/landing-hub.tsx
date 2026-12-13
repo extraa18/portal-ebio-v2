@@ -129,7 +129,7 @@ function ServiceIcon({ type }: { type: ServiceCardData["icon"] }) {
   }
 }
 
-export function LandingHub({ hostLabel = "portal-ebio-v2.vercel.app" }: { hostLabel?: string }) {
+export function LandingHub({ hostLabel }: { hostLabel: string }) {
   return (
     <div className="space-y-16 pb-16 sm:space-y-20 sm:pb-24">
       {/* =====================================================================

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { ShortenerWorkbench } from "@/components/shortener/shortener-workbench";
+import { getAppHost } from "@/lib/app-url";
 
 export const metadata: Metadata = {
   title: "Pendekkan Tautan",
@@ -10,17 +11,8 @@ export const metadata: Metadata = {
     "Pemendek tautan resmi Organisasi E-BIO PENS dengan alias kustom, cek ketersediaan langsung, dan QR Code PNG/SVG siap cetak.",
 };
 
-function getDisplayHost(): string {
-  const raw = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  try {
-    return new URL(raw).host;
-  } catch {
-    return "portal-ebio-v2.vercel.app";
-  }
-}
-
 export default function ShortenerPage() {
-  const hostLabel = getDisplayHost();
+  const hostLabel = getAppHost();
 
   return (
     <PortalShell>

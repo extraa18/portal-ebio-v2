@@ -1,20 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
-
-function getFooterHostLabel(): string {
-  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (raw) {
-    try {
-      return new URL(raw).host;
-    } catch {
-      // Fallback below
-    }
-  }
-  return "Portal E-BIO PENS";
-}
+import { getAppHost } from "@/lib/app-url";
 
 export function SiteFooter() {
-  const hostLabel = getFooterHostLabel();
+  const hostLabel = getAppHost();
 
   return (
     <footer className="border-gold-400 bg-navy-900 border-t-4 text-white">

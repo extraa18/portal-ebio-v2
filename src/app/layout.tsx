@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { MotionProvider } from "@/components/providers/motion-provider";
+import { getAppUrl } from "@/lib/app-url";
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -25,15 +26,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 function resolveMetadataBase(): URL {
-  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (raw && (raw.startsWith("https://") || raw.startsWith("http://"))) {
-    try {
-      return new URL(raw);
-    } catch {
-      // Fallback below
-    }
-  }
-  return new URL("https://portal-ebio-v2.vercel.app");
+  return getAppUrl();
 }
 
 export const viewport: Viewport = {

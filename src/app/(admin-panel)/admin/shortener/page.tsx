@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ShortenerManager, type AdminShortlinkItem } from "@/components/admin/shortener-manager";
+import { getAppOrigin } from "@/lib/app-url";
 import { requireAdminPage } from "@/lib/auth/admin";
 import { listLinksForAdmin } from "@/modules/shortener/service";
 
@@ -27,7 +28,7 @@ export default async function AdminShortenerPage() {
     createdAt: row.createdAt.toISOString(),
   }));
 
-  const origin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const origin = getAppOrigin();
 
   return (
     <div className="space-y-6">

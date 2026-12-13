@@ -31,7 +31,13 @@ function formatAvgDuration(hours: number | null): string {
   return `${days.toFixed(1)} hari`;
 }
 
-export function AnalyticsRecapView({ recap }: { recap: MonthlyRecapData }) {
+export function AnalyticsRecapView({
+  recap,
+  isSuperAdmin = false,
+}: {
+  recap: MonthlyRecapData;
+  isSuperAdmin?: boolean;
+}) {
   const maxMonthly = Math.max(1, ...recap.months.map((m) => m.total));
   const completionRate =
     recap.totalTicketsAllTime > 0
@@ -40,8 +46,11 @@ export function AnalyticsRecapView({ recap }: { recap: MonthlyRecapData }) {
 
   return (
     <div className="space-y-6">
-      {/* Export Actions with Explicit Truncation Alerts (F-20) */}
-      <ExportActionsBar totalTicketsAllTime={recap.totalTicketsAllTime} />
+      {/* Export Actions with Explicit Truncation Alerts (F-20) & Super-Admin JSON Config Backup (F-07) */}
+      <ExportActionsBar
+        totalTicketsAllTime={recap.totalTicketsAllTime}
+        showConfigBackup={isSuperAdmin}
+      />
 
       {/* Top KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-3">

@@ -6,6 +6,7 @@ import {
   DELETE as deleteAdminById,
   PATCH as patchAdminById,
 } from "@/app/api/admin/admins/[id]/route";
+import { GET as exportConfig } from "@/app/api/admin/export/config/route";
 import { GET as exportLoans } from "@/app/api/admin/export/loans/route";
 import { GET as exportTickets } from "@/app/api/admin/export/tickets/route";
 import {
@@ -70,6 +71,7 @@ function walkRouteFiles(dir: string): string[] {
 const KNOWN_ADMIN_ROUTE_FILES = [
   "admins/[id]/route.ts",
   "admins/route.ts",
+  "export/config/route.ts",
   "export/loans/route.ts",
   "export/tickets/route.ts",
   "inventory/items/[id]/route.ts",
@@ -341,6 +343,15 @@ describe("F-02 — Admin API RBAC & Exhaustive Guard Scanner", () => {
                 method: "POST",
               }),
               { params: { id: String(ticketId) } },
+            ),
+          expectedAdminStatus: [200],
+        },
+        {
+          name: "GET /api/admin/export/config (F-07)",
+          call: () =>
+            invokeRouteHandler(
+              exportConfig,
+              createNextRequest("/api/admin/export/config", { method: "GET" }),
             ),
           expectedAdminStatus: [200],
         },

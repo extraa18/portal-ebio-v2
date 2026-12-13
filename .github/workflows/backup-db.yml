@@ -1,0 +1,114 @@
+name: Weekly Encrypted Database Backup
+
+on:
+  schedule:
+    # Runs every Monday at 02:00 WIB (Sunday 19:00 UTC)
+    - cron: "0 19 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Encrypted pg_dump & Artifact Upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Validate required backup secrets
+        env:
+          SUPABASE_BACKUP_DB_URL: ${{ secrets.SUPABASE_BACKUP_DB_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set +x
+          if [ -z "$SUPABASE_BACKUP_DB_URL" ]; then
+            echo "::error::Secret SUPABASE_BACKUP_DB_URL belum diisi di GitHub Repository Secrets."
+            exit 1
+          fi
+          if [ "${#BACKUP_ENCRYPTION_PASSPHRASE}" -lt 16 ]; then
+            echo "::error::Secret BACKUP_ENCRYPTION_PASSPHRASE wajib diisi minimal 16 karakter."
+            exit 1
+          fi
+
+      - name: Install PostgreSQL 17 client tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ca-certificates curl gnupg lsb-release openssl
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          pg_dump --version
+
+      - name: Dump public schema and encrypt with AES-256-CBC (PBKDF2)
+        env:
+          SUPABASE_BACKUP_DB_URL: ${{ secrets.SUPABASE_BACKUP_DB_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          set +x
+          mkdir -p backup-output
+          STAMP="$(date -u +%Y-%m-%d_%H%M%SZ)"
+          RAW_DUMP="backup-output/ebio-public-${STAMP}.dump"
+          ENC_DUMP="backup-output/ebio-public-${STAMP}.dump.enc"
+
+          pg_dump \
+            --format=custom \
+            --compress=9 \
+            --no-owner \
+            --no-privileges \
+            --schema=public \
+            --dbname="$SUPABASE_BACKUP_DB_URL" \
+            --file="$RAW_DUMP"
+
+          if [ ! -s "$RAW_DUMP" ]; then
+            echo "::error::File hasil pg_dump kosong."
+            rm -f "$RAW_DUMP"
+            exit 1
+          fi
+
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -in "$RAW_DUMP" \
+            -out "$ENC_DUMP" \
+            -pass env:BACKUP_ENCRYPTION_PASSPHRASE
+
+          rm -f "$RAW_DUMP"
+          sha256sum "$ENC_DUMP" > "${ENC_DUMP}.sha256"
+          ls -lh backup-output/
+
+      - name: Upload encrypted backup artifact (90-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ebio-db-backup-${{ github.run_id }}
+          path: |
+            backup-output/*.dump.enc
+            backup-output/*.sha256
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Notify Telegram admin if backup failed
+        if: failure()
+        env:
+          BOT_TOKEN: ${{ secrets.BACKUP_ALERT_TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.BACKUP_ALERT_TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +x
+          if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
+            echo "Peringatan: BACKUP_ALERT_TELEGRAM_BOT_TOKEN / BACKUP_ALERT_TELEGRAM_CHAT_ID belum disetel; notifikasi Telegram dilewati."
+            exit 0
+          fi
+          PAYLOAD=$(cat <<EOF
+          {"chat_id":"${CHAT_ID}","text":"[PERINGATAN BACKUP PORTAL E-BIO] Cadangan mingguan database GAGAL dijalankan. Segera periksa log GitHub Actions: ${RUN_URL}"}
+          EOF
+          )
+          curl -fsS --max-time 15 --config - <<EOF > /dev/null
+          url = "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage"
+          request = "POST"
+          header = "Content-Type: application/json"
+          data = '${PAYLOAD}'
+          EOF

@@ -113,6 +113,63 @@ Portal E-BIO menyatukan layanan pemendek tautan dan seluruh layanan SOP E-BIO PE
      4. _(Khusus jika kotak centang terkunci)_: periksa dashboard **Vercel → Settings → Environment Variables** dan pastikan variabel `RETENTION_DRY_RUN_ONLY` tidak bernilai `true` (hapus variabel tersebut atau ubah ke `false`, lalu **Redeploy**).
    - Untuk kembali mengamankan sistem sewaktu-waktu (misalnya menjelang audit atau serah terima kabinet), cukup centang kembali **Mode Laporan Saja / Dry-Run Only** lalu klik simpan.
 
+### 3.9 Cadangan Data (Backup) & Prosedur Pemulihan Bencana
+
+> **Penting:** Paket gratis Supabase **tidak** menyediakan cadangan otomatis harian (_automated backup / PITR_). Portal ini dilengkapi dua lapis cadangan gratis: **(1) Backup Database Mingguan Terenkripsi** lewat GitHub Actions, dan **(2) Ekspor Manual 1-Klik** (JSON Pengaturan & Shortlink + CSV Tiket & Inventaris) dari Admin Panel.
+
+#### A. Menyalakan Backup Mingguan Otomatis di GitHub (`[TINDAKAN MANUSIA]`)
+
+Workflow [`.github/workflows/backup-db.yml`](.github/workflows/backup-db.yml) berjalan otomatis setiap **Senin pukul 02:00 WIB** (dan dapat dipicu manual kapan saja lewat tab **Actions → Weekly Encrypted Database Backup → Run workflow**). Agar berjalan, buka **GitHub Repository → Settings → Secrets and variables → Actions → New repository secret** dan isi 4 secret berikut:
+
+1. `SUPABASE_BACKUP_DB_URL` — Alamat koneksi **Direct / Session** Supabase produksi (port `5432`, sama dengan `DIRECT_URL`).
+2. `BACKUP_ENCRYPTION_PASSPHRASE` — Frasa sandi acak minimal 24 karakter untuk mengenkripsi file cadangan. **Simpan salinan frasa sandi ini di pengelola sandi / arsip tertutup BPH** (tanpa frasa ini file cadangan tidak bisa dibuka).
+3. `BACKUP_ALERT_TELEGRAM_BOT_TOKEN` _(opsional, sangat disarankan)_ — Token bot Telegram untuk mengirim peringatan jika backup mingguan gagal.
+4. `BACKUP_ALERT_TELEGRAM_CHAT_ID` _(opsional, sangat disarankan)_ — Chat ID admin/grup yang menerima peringatan gagal backup.
+
+Hasil cadangan tersimpan otomatis sebagai **Artifact terenkripsi (`.dump.enc` + `.sha256`)** pada halaman workflow GitHub Actions selama **90 hari**.
+
+#### B. Cadangan Manual Bulanan & Foto Katalog Inventaris (`[TINDAKAN MANUSIA]`)
+
+1. Setiap bulan (atau sebelum mengubah banyak pengaturan), login sebagai **Admin Penuh**, buka **Admin Panel → Rekap & CSV** (`/admin/rekap`) atau **Pengaturan → tab Shortener & Retensi**, lalu unduh:
+   - **Cadangkan Pengaturan & Shortlink (JSON)** — menyimpan seluruh kontak CP, daftar departemen, opsi form, routing Telegram, kebijakan retensi, dan daftar shortlink.
+   - **Unduh Rekap Tiket (CSV)** dan **Unduh Rekap Inventaris (CSV)**.
+2. **Foto Katalog Inventaris:** Karena `pg_dump` hanya mencadangkan database (bukan file foto), simpan salinan folder foto barang katalog dari **Supabase Dashboard → Storage → bucket `inventory-catalog`** ke Google Drive resmi E-BIO setiap kali ada pembaruan besar katalog / _stock opname_.
+
+#### C. Prosedur Pemulihan Lengkap ke Proyek Supabase Baru (Non-Teknis)
+
+> **Aturan Wajib (`[TINDAKAN MANUSIA]`):** Cadangan yang belum pernah diuji pulih dianggap **belum ada**. Prosedur di bawah **WAJIB DICOBA minimal 1× sebelum rilis resmi dan 1× setiap pergantian periode (Sertijab)** pada proyek Supabase kosong/dev (bukan produksi).
+
+1. **Siapkan proyek Supabase kosong baru** (region `ap-south-1` Mumbai), lalu buat 2 bucket Storage di menu **Storage**:
+   - `inventory-catalog` (Public, batas 2 MB)
+   - `inventory-return-proofs` (Private, batas 3 MB)
+2. **Unduh file backup terenkripsi terbaru:** Buka **GitHub → Actions → Weekly Encrypted Database Backup** → pilih run hijau terbaru → unduh artifact `ebio-db-backup-...` lalu ekstrak file `.dump.enc` dan `.sha256`.
+3. **Verifikasi keutuhan & dekripsi file backup** (di komputer yang memiliki `openssl` dan `pg_restore` / PostgreSQL client):
+   ```bash
+   sha256sum -c ebio-public-*.dump.enc.sha256
+   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+     -in ebio-public-YYYY-MM-DD_HHMMSSZ.dump.enc \
+     -out ebio-restore.dump
+   ```
+   Masukkan `BACKUP_ENCRYPTION_PASSPHRASE` dari arsip BPH saat diminta.
+4. **Pulihkan tabel & isi database (`pg_restore`)** menggunakan alamat koneksi **Direct (port `5432`)** proyek Supabase baru:
+   ```bash
+   pg_restore --clean --if-exists --no-owner --no-privileges \
+     --dbname="postgresql://postgres:<PASSWORD>@db.<PROJECT_REF_BARU>.supabase.co:5432/postgres" \
+     ebio-restore.dump
+   ```
+   Hapus file sementara `ebio-restore.dump` dari komputer setelah selesai.
+5. **Pasang ulang kebijakan keamanan RLS & Storage (`db:rls`):** Arahkan `DIRECT_URL` / `DATABASE_URL` sementara ke proyek baru, lalu jalankan:
+   ```bash
+   npm run db:rls
+   npm run db:verify
+   ```
+   Pastikan `db:verify` menampilkan 13 tabel dengan RLS aktif, 0 kebocoran `anon`, dan bucket Storage terdeteksi.
+6. **Pulihkan foto katalog & Google OAuth:**
+   - Unggah kembali salinan foto barang dari Google Drive E-BIO ke bucket `inventory-catalog` dengan nama file yang sama.
+   - Aktifkan kembali provider **Google OAuth** dan **Redirect URLs** di **Supabase → Authentication**.
+   - Perbarui `NEXT_PUBLIC_SUPABASE_URL`, kunci API, `DATABASE_URL`, dan `DIRECT_URL` di **Vercel → Environment Variables** lalu **Redeploy**.
+7. **Verifikasi akhir:** Buka `/api/health` (`ok: true`), uji 1 shortlink lama, login ke `/admin`, dan cek daftar tiket serta katalog inventaris.
+
 ---
 
 ## 4. Pengaturan & Perawatan Bot Telegram

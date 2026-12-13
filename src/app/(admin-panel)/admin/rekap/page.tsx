@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminRecapPage() {
-  await requireAdminPage();
+  const { admin } = await requireAdminPage();
   const recap = await getMonthlyRecap(6);
 
   return (
@@ -30,7 +30,7 @@ export default async function AdminRecapPage() {
         </p>
       </div>
 
-      <AnalyticsRecapView recap={recap} />
+      <AnalyticsRecapView recap={recap} isSuperAdmin={admin.role === "admin"} />
     </div>
   );
 }

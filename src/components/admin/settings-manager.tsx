@@ -1260,20 +1260,28 @@ export function SettingsManager({
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   {isSuperAdmin ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busyKey === "dry-run-retention" || busyKey === "run-retention"}
-                      onClick={handlePreviewRetentionDryRun}
-                    >
-                      {busyKey === "dry-run-retention" ? (
-                        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <RefreshCw className="size-3.5" aria-hidden="true" />
-                      )}
-                      <span>Simulasi Dry-Run Retensi</span>
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busyKey === "dry-run-retention" || busyKey === "run-retention"}
+                        onClick={handlePreviewRetentionDryRun}
+                      >
+                        {busyKey === "dry-run-retention" ? (
+                          <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RefreshCw className="size-3.5" aria-hidden="true" />
+                        )}
+                        <span>Simulasi Dry-Run Retensi</span>
+                      </Button>
+                      <Button asChild variant="outline" size="sm">
+                        <a href="/api/admin/export/config" download>
+                          <Save className="size-3.5" aria-hidden="true" />
+                          <span>Ekspor Cadangan JSON</span>
+                        </a>
+                      </Button>
+                    </div>
                   ) : (
                     <span />
                   )}

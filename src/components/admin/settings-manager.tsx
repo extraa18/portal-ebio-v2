@@ -23,6 +23,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/utils";
+import type { RetentionRunSummary } from "@/modules/admin/retention";
 import type { AdminAccountView, EditablePortalSettings } from "@/modules/admin/service";
 import type { FormOptionItem } from "@/modules/forms/types";
 import type { AdminRole, ServiceType } from "@/types";
@@ -85,7 +86,7 @@ export function SettingsManager({
   const [newAdminName, setNewAdminName] = useState("");
   const [newAdminRole, setNewAdminRole] = useState<AdminRole>("operator");
   const [confirmDeleteAdminId, setConfirmDeleteAdminId] = useState<number | null>(null);
-  const [confirmRunRetention, setConfirmRunRetention] = useState(false);
+  const [retentionPreview, setRetentionPreview] = useState<RetentionRunSummary | null>(null);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -235,17 +236,45 @@ export function SettingsManager({
     }
   }
 
+  async function handlePreviewRetentionDryRun() {
+    setBusyKey("dry-run-retention");
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/retention/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dryRun: true }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        summary?: RetentionRunSummary;
+      };
+      if (!res.ok || !data.ok || !data.summary) {
+        setFeedback({ kind: "error", text: data.message ?? "Gagal menjalankan simulasi retensi." });
+        return;
+      }
+      setRetentionPreview(data.summary);
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   async function handleRunRetentionNow() {
     setBusyKey("run-retention");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/retention/run", { method: "POST" });
+      const res = await fetch("/api/admin/retention/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dryRun: false }),
+      });
       const data = (await res.json()) as { ok?: boolean; message?: string };
       if (!res.ok || !data.ok) {
         setFeedback({ kind: "error", text: data.message ?? "Gagal menjalankan retensi data." });
         return;
       }
-      setConfirmRunRetention(false);
+      setRetentionPreview(null);
       setFeedback({ kind: "ok", text: data.message ?? "Retensi data selesai dijalankan." });
     } finally {
       setBusyKey(null);
@@ -1044,13 +1073,31 @@ export function SettingsManager({
                 </span>
               </label>
 
-              <div className="border-border flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-                {isSuperAdmin ? (
-                  confirmRunRetention ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-destructive text-xs font-semibold">
-                        Jalankan pembersihan retensi sekarang?
-                      </span>
+              <div className="border-border space-y-4 border-t pt-4">
+                {isSuperAdmin && retentionPreview ? (
+                  <div className="border-gold-400 bg-gold-50/70 space-y-3 rounded-xl border p-4 text-xs">
+                    <p className="text-navy-900 font-bold">
+                      Pratinjau Dry-Run Retensi (Belum Ada Data yang Diubah)
+                    </p>
+                    <ul className="text-foreground grid gap-1.5 sm:grid-cols-2">
+                      <li>
+                        Kontak akan dianonimkan:{" "}
+                        <strong>{retentionPreview.anonymizedTickets}</strong> tiket
+                      </li>
+                      <li>
+                        Foto bukti akan dihapus:{" "}
+                        <strong>{retentionPreview.deletedReturnPhotos}</strong> file
+                      </li>
+                      <li>
+                        Klik mentah akan diringkas:{" "}
+                        <strong>{retentionPreview.rolledUpClicks}</strong> klik
+                      </li>
+                      <li>
+                        Tiket kedaluwarsa akan dihapus:{" "}
+                        <strong>{retentionPreview.purgedTickets}</strong> tiket
+                      </li>
+                    </ul>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button
                         type="button"
                         variant="destructive"
@@ -1061,59 +1108,68 @@ export function SettingsManager({
                         {busyKey === "run-retention" ? (
                           <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
                         ) : null}
-                        <span>Ya, Jalankan</span>
+                        <span>Eksekusi Retensi Sekarang</span>
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => setConfirmRunRetention(false)}
+                        onClick={() => setRetentionPreview(null)}
                       >
                         Batal
                       </Button>
                     </div>
-                  ) : (
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {isSuperAdmin ? (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setConfirmRunRetention(true)}
+                      disabled={busyKey === "dry-run-retention" || busyKey === "run-retention"}
+                      onClick={handlePreviewRetentionDryRun}
                     >
-                      <RefreshCw className="size-3.5" aria-hidden="true" />
-                      <span>Jalankan Retensi Manual</span>
-                    </Button>
-                  )
-                ) : (
-                  <span />
-                )}
-
-                <div className="flex flex-wrap items-center justify-end gap-3">
-                  {feedback ? (
-                    <span
-                      className={cn(
-                        "text-xs font-semibold",
-                        feedback.kind === "error"
-                          ? "text-destructive"
-                          : "text-[var(--status-success-fg)]",
+                      {busyKey === "dry-run-retention" ? (
+                        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="size-3.5" aria-hidden="true" />
                       )}
+                      <span>Simulasi Dry-Run Retensi</span>
+                    </Button>
+                  ) : (
+                    <span />
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-3">
+                    {feedback ? (
+                      <span
+                        className={cn(
+                          "text-xs font-semibold",
+                          feedback.kind === "error"
+                            ? "text-destructive"
+                            : "text-[var(--status-success-fg)]",
+                        )}
+                      >
+                        {feedback.text}
+                      </span>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="lg"
+                      disabled={!isSuperAdmin || busyKey === "save-settings"}
+                      onClick={handleSaveSettings}
                     >
-                      {feedback.text}
-                    </span>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="lg"
-                    disabled={!isSuperAdmin || busyKey === "save-settings"}
-                    onClick={handleSaveSettings}
-                  >
-                    {busyKey === "save-settings" ? (
-                      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Save className="size-4" aria-hidden="true" />
-                    )}
-                    <span>Simpan Pengaturan Retensi &amp; Shortener</span>
-                  </Button>
+                      {busyKey === "save-settings" ? (
+                        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Save className="size-4" aria-hidden="true" />
+                      )}
+                      <span>Simpan Pengaturan Retensi &amp; Shortener</span>
+                    </Button>
+                  </div>
                 </div>
               </div>
             </CardContent>

@@ -90,6 +90,7 @@ export function stripPiiFromPayload(
 }
 
 export interface RetentionRunSummary {
+  dryRun: boolean;
   policy: RetentionPolicy;
   anonymizedTickets: number;
   deletedReturnPhotos: number;
@@ -98,15 +99,23 @@ export interface RetentionRunSummary {
   purgedRateLimits: number;
 }
 
+export interface RetentionRunOptions {
+  dryRun?: boolean;
+}
+
 /**
- * Executes the daily automated data-retention pipeline per PRD Section 13 & DEC-009:
- * 1. Anonymize personal contact info on completed tickets (> contactAnonymizeAfterDays, unless retainPermanently).
+ * Executes (or simulates via `dryRun: true`) the daily automated data-retention pipeline
+ * per PRD Section 13, DEC-009, and DEC-021:
+ * 1. Anonymize personal contact info on terminal completed tickets (> contactAnonymizeAfterDays, unless retainPermanently).
  * 2. Delete private return proof photos (> returnPhotoRetentionDays, unless linked ticket has retainPermanently).
  * 3. Roll up raw shortlink clicks (> rawClickRetentionDays) into `link_daily_stats` and delete raw rows.
- * 4. Purge expired tickets (> ticketRetentionDays, unless retainPermanently).
+ * 4. Purge expired terminal tickets (> ticketRetentionDays, unless retainPermanently).
  * 5. Clean up expired `rate_limits` buckets.
  */
-export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
+export async function runDataRetentionCleanup(
+  options?: RetentionRunOptions,
+): Promise<RetentionRunSummary> {
+  const dryRun = Boolean(options?.dryRun);
   const db = getDb();
   const policy = await getRetentionPolicy();
   const now = Date.now();
@@ -136,30 +145,34 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
     .limit(200);
 
   let anonymizedTickets = 0;
-  for (const row of ticketsToAnonymize) {
-    const cleanPayload = stripPiiFromPayload(row.service, row.payload);
-    await db.transaction(async (tx) => {
-      await tx
-        .update(tickets)
-        .set({
-          requesterName: null,
-          requesterContact: null,
-          payload: cleanPayload,
-          contactAnonymizedAt: sql`now()`,
-          updatedAt: sql`now()`,
-        })
-        .where(eq(tickets.id, row.id));
+  if (dryRun) {
+    anonymizedTickets = ticketsToAnonymize.length;
+  } else {
+    for (const row of ticketsToAnonymize) {
+      const cleanPayload = stripPiiFromPayload(row.service, row.payload);
+      await db.transaction(async (tx) => {
+        await tx
+          .update(tickets)
+          .set({
+            requesterName: null,
+            requesterContact: null,
+            payload: cleanPayload,
+            contactAnonymizedAt: sql`now()`,
+            updatedAt: sql`now()`,
+          })
+          .where(eq(tickets.id, row.id));
 
-      await tx
-        .update(loans)
-        .set({
-          borrowerName: null,
-          borrowerContact: null,
-          updatedAt: sql`now()`,
-        })
-        .where(eq(loans.ticketId, row.id));
-    });
-    anonymizedTickets += 1;
+        await tx
+          .update(loans)
+          .set({
+            borrowerName: null,
+            borrowerContact: null,
+            updatedAt: sql`now()`,
+          })
+          .where(eq(loans.ticketId, row.id));
+      });
+      anonymizedTickets += 1;
+    }
   }
 
   // 2. Delete private return proof photos older than retention policy strictly on terminal tickets (DEC-021)
@@ -184,7 +197,9 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
     .limit(100);
 
   let deletedReturnPhotos = 0;
-  if (loansWithOldPhotos.length > 0) {
+  if (dryRun) {
+    deletedReturnPhotos = loansWithOldPhotos.length;
+  } else if (loansWithOldPhotos.length > 0) {
     const paths = loansWithOldPhotos
       .map((r) => r.returnPhotoPath)
       .filter((p): p is string => Boolean(p));
@@ -214,76 +229,105 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
   }
 
   // 3. Roll up raw shortlink clicks older than `rawClickRetentionDays` into `link_daily_stats`
-  const rolledUpClicks = await db.transaction(async (tx) => {
-    const grouped = await tx.execute(sql`
-      select
-        link_id,
-        to_char((clicked_at at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD') as stat_date,
-        count(*)::int as total_clicks,
-        count(distinct ip_hash)::int as unique_visitors
-      from public.link_clicks
-      where clicked_at < ${clickCutoff.toISOString()}::timestamptz
-      group by link_id, (clicked_at at time zone 'Asia/Jakarta')::date
-    `);
+  let rolledUpClicks = 0;
+  if (dryRun) {
+    const [clickCountRow] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(linkClicks)
+      .where(lt(linkClicks.clickedAt, clickCutoff));
+    rolledUpClicks = Number(clickCountRow?.total ?? 0);
+  } else {
+    rolledUpClicks = await db.transaction(async (tx) => {
+      const grouped = await tx.execute(sql`
+        select
+          link_id,
+          to_char((clicked_at at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD') as stat_date,
+          count(*)::int as total_clicks,
+          count(distinct ip_hash)::int as unique_visitors
+        from public.link_clicks
+        where clicked_at < ${clickCutoff.toISOString()}::timestamptz
+        group by link_id, (clicked_at at time zone 'Asia/Jakarta')::date
+      `);
 
-    const statRows = grouped as unknown as Array<{
-      link_id: number;
-      stat_date: string;
-      total_clicks: number;
-      unique_visitors: number;
-    }>;
+      const statRows = grouped as unknown as Array<{
+        link_id: number;
+        stat_date: string;
+        total_clicks: number;
+        unique_visitors: number;
+      }>;
 
-    let totalRolled = 0;
-    for (const s of statRows) {
-      totalRolled += Number(s.total_clicks);
-      await tx
-        .insert(linkDailyStats)
-        .values({
-          linkId: Number(s.link_id),
-          statDate: String(s.stat_date).slice(0, 10),
-          totalClicks: Number(s.total_clicks),
-          uniqueVisitors: Number(s.unique_visitors),
-        })
-        .onConflictDoUpdate({
-          target: [linkDailyStats.linkId, linkDailyStats.statDate],
-          set: {
-            totalClicks: sql`${linkDailyStats.totalClicks} + ${Number(s.total_clicks)}`,
-            uniqueVisitors: sql`${linkDailyStats.uniqueVisitors} + ${Number(s.unique_visitors)}`,
-          },
-        });
-    }
+      let totalRolled = 0;
+      for (const s of statRows) {
+        totalRolled += Number(s.total_clicks);
+        await tx
+          .insert(linkDailyStats)
+          .values({
+            linkId: Number(s.link_id),
+            statDate: String(s.stat_date).slice(0, 10),
+            totalClicks: Number(s.total_clicks),
+            uniqueVisitors: Number(s.unique_visitors),
+          })
+          .onConflictDoUpdate({
+            target: [linkDailyStats.linkId, linkDailyStats.statDate],
+            set: {
+              totalClicks: sql`${linkDailyStats.totalClicks} + ${Number(s.total_clicks)}`,
+              uniqueVisitors: sql`${linkDailyStats.uniqueVisitors} + ${Number(s.unique_visitors)}`,
+            },
+          });
+      }
 
-    if (totalRolled > 0) {
-      await tx.delete(linkClicks).where(lt(linkClicks.clickedAt, clickCutoff));
-    }
+      if (totalRolled > 0) {
+        await tx.delete(linkClicks).where(lt(linkClicks.clickedAt, clickCutoff));
+      }
 
-    return totalRolled;
-  });
+      return totalRolled;
+    });
+  }
 
   // 4. Purge expired terminal tickets (> ticketRetentionDays, unless retainPermanently = true; DEC-021)
-  const purgedTicketRows = await db
-    .delete(tickets)
-    .where(
-      and(
-        inArray(tickets.status, [...TERMINAL_TICKET_STATUSES]),
-        eq(tickets.retainPermanently, false),
-        lt(tickets.createdAt, ticketCutoff),
-      ),
-    )
-    .returning({ id: tickets.id });
+  const purgeTicketWhere = and(
+    inArray(tickets.status, [...TERMINAL_TICKET_STATUSES]),
+    eq(tickets.retainPermanently, false),
+    lt(tickets.createdAt, ticketCutoff),
+  );
+  let purgedTickets = 0;
+  if (dryRun) {
+    const [countRow] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(tickets)
+      .where(purgeTicketWhere);
+    purgedTickets = Number(countRow?.total ?? 0);
+  } else {
+    const purgedTicketRows = await db
+      .delete(tickets)
+      .where(purgeTicketWhere)
+      .returning({ id: tickets.id });
+    purgedTickets = purgedTicketRows.length;
+  }
 
   // 5. Purge expired rate limit buckets
-  const purgedRateRows = await db
-    .delete(rateLimits)
-    .where(lt(rateLimits.resetAt, sql`now()`))
-    .returning({ key: rateLimits.key });
+  let purgedRateLimits = 0;
+  if (dryRun) {
+    const [rateRow] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(rateLimits)
+      .where(lt(rateLimits.resetAt, sql`now()`));
+    purgedRateLimits = Number(rateRow?.total ?? 0);
+  } else {
+    const purgedRateRows = await db
+      .delete(rateLimits)
+      .where(lt(rateLimits.resetAt, sql`now()`))
+      .returning({ key: rateLimits.key });
+    purgedRateLimits = purgedRateRows.length;
+  }
 
   return {
+    dryRun,
     policy,
     anonymizedTickets,
     deletedReturnPhotos,
     rolledUpClicks,
-    purgedTickets: purgedTicketRows.length,
-    purgedRateLimits: purgedRateRows.length,
+    purgedTickets,
+    purgedRateLimits,
   };
 }

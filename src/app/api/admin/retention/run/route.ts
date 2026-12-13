@@ -1,8 +1,22 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { runDataRetentionCleanup } from "@/modules/admin/retention";
 
-export async function POST() {
+async function parseDryRunFlag(request?: NextRequest): Promise<boolean> {
+  if (!request) return false;
+  const param = request.nextUrl?.searchParams.get("dryRun")?.trim().toLowerCase();
+  if (param === "true" || param === "1") return true;
+  if (param === "false" || param === "0") return false;
+  try {
+    const body = (await request.json()) as { dryRun?: unknown };
+    if (typeof body?.dryRun === "boolean") return body.dryRun;
+  } catch {
+    // Empty or non-JSON body defaults to real execution
+  }
+  return false;
+}
+
+export async function POST(request?: NextRequest) {
   try {
     await requireAdminApi({ superAdminOnly: true });
   } catch (err) {
@@ -14,10 +28,14 @@ export async function POST() {
     );
   }
 
-  const summary = await runDataRetentionCleanup();
+  const dryRun = await parseDryRunFlag(request);
+  const summary = await runDataRetentionCleanup({ dryRun });
   return NextResponse.json({
     ok: true,
+    dryRun,
     summary,
-    message: `Retensi selesai: ${summary.anonymizedTickets} tiket dianonimkan, ${summary.deletedReturnPhotos} foto bukti dihapus, ${summary.rolledUpClicks} klik diringkas, ${summary.purgedTickets} tiket kedaluwarsa dihapus.`,
+    message: dryRun
+      ? `Simulasi retensi (tanpa ubah data): ${summary.anonymizedTickets} kontak akan dianonimkan, ${summary.deletedReturnPhotos} foto bukti akan dihapus, ${summary.rolledUpClicks} klik akan diringkas, ${summary.purgedTickets} tiket akan dihapus.`
+      : `Retensi selesai: ${summary.anonymizedTickets} kontak dianonimkan, ${summary.deletedReturnPhotos} foto bukti dihapus, ${summary.rolledUpClicks} klik diringkas, ${summary.purgedTickets} tiket kedaluwarsa dihapus.`,
   });
 }

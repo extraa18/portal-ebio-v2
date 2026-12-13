@@ -11,13 +11,29 @@ function isAuthorizedCron(request: NextRequest): boolean {
   return verifySecretToken(token, secret);
 }
 
+async function parseDryRunFlag(request: NextRequest): Promise<boolean> {
+  const param = request.nextUrl.searchParams.get("dryRun")?.trim().toLowerCase();
+  if (param === "true" || param === "1") return true;
+  if (param === "false" || param === "0") return false;
+  if (request.method === "POST") {
+    try {
+      const body = (await request.json()) as { dryRun?: unknown };
+      if (typeof body?.dryRun === "boolean") return body.dryRun;
+    } catch {
+      // Ignore empty or non-JSON body
+    }
+  }
+  return false;
+}
+
 async function handleRetention(request: NextRequest) {
   if (!isAuthorizedCron(request)) {
     return NextResponse.json({ ok: false, message: "Unauthorized." }, { status: 401 });
   }
 
   try {
-    const summary = await runDataRetentionCleanup();
+    const dryRun = await parseDryRunFlag(request);
+    const summary = await runDataRetentionCleanup({ dryRun });
 
     // Dual-channel keep-alive for Supabase Free Tier: alongside Postgres pooler queries above,
     // send a lightweight 1-row PostgREST ping daily so Supabase never auto-pauses during long breaks.
@@ -30,7 +46,7 @@ async function handleRetention(request: NextRequest) {
       console.error("[cron/retention] Supabase REST keep-alive ping failed:", pingErr);
     }
 
-    return NextResponse.json({ ok: true, summary, supabaseApiKeepAlive });
+    return NextResponse.json({ ok: true, dryRun, summary, supabaseApiKeepAlive });
   } catch (err) {
     console.error("[cron/retention] Failed:", err);
     return NextResponse.json(

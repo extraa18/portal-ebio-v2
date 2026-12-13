@@ -40,6 +40,7 @@ interface InventoryManagerProps {
   initialItems: CatalogItemView[];
   initialLoans: AdminLoanView[];
   initialPolicy: InventoryPolicy;
+  isSuperAdmin?: boolean;
 }
 
 function mapLoanStatus(status: EffectiveLoanStatus): BadgeStatusKey {
@@ -61,6 +62,7 @@ export function InventoryManager({
   initialItems,
   initialLoans,
   initialPolicy,
+  isSuperAdmin = false,
 }: InventoryManagerProps) {
   const [tab, setTab] = useState<"catalog" | "loans" | "policy">("catalog");
   const [items, setItems] = useState<CatalogItemView[]>(initialItems);
@@ -911,12 +913,22 @@ export function InventoryManager({
               dapat membatalkan bila perlu.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            {!isSuperAdmin ? (
+              <div className="border-gold-400 bg-gold-50 text-foreground flex items-start gap-2.5 rounded-xl border p-3.5 text-xs leading-relaxed">
+                <AlertCircle className="text-gold-800 mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <p>
+                  Kamu masuk dengan peran <strong>Operator / CP</strong>. Hanya akun berstatus{" "}
+                  <strong>Admin</strong> yang dapat mengubah kebijakan peminjaman inventaris.
+                </p>
+              </div>
+            ) : null}
             <form onSubmit={handleSavePolicy} className="max-w-lg space-y-5">
               <label className="border-border bg-surface-subtle/50 flex cursor-pointer items-start gap-3 rounded-xl border p-4">
                 <input
                   type="checkbox"
                   checked={policy.requireApproval}
+                  disabled={!isSuperAdmin}
                   onChange={(e) => setPolicy((p) => ({ ...p, requireApproval: e.target.checked }))}
                   className="accent-navy-700 mt-0.5 size-4 shrink-0"
                 />
@@ -943,6 +955,7 @@ export function InventoryManager({
                   type="number"
                   min={1}
                   max={60}
+                  disabled={!isSuperAdmin}
                   value={policy.maxLoanDays}
                   onChange={(e) =>
                     setPolicy((p) => ({
@@ -953,14 +966,16 @@ export function InventoryManager({
                 />
               </div>
 
-              <Button type="submit" variant="default" disabled={busyKey === "save-policy"}>
-                {busyKey === "save-policy" ? (
-                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Save className="size-4" aria-hidden="true" />
-                )}
-                <span>Simpan Kebijakan</span>
-              </Button>
+              {isSuperAdmin ? (
+                <Button type="submit" variant="default" disabled={busyKey === "save-policy"}>
+                  {busyKey === "save-policy" ? (
+                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Save className="size-4" aria-hidden="true" />
+                  )}
+                  <span>Simpan Kebijakan</span>
+                </Button>
+              ) : null}
             </form>
           </CardContent>
         </Card>

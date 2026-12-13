@@ -43,11 +43,17 @@ const SERVICE_NAMES = {
 export async function POST(request: NextRequest) {
   let adminName: string;
   try {
-    const { admin } = await requireAdminApi();
+    const { admin } = await requireAdminApi({ superAdminOnly: true });
     adminName = admin.name;
   } catch (err) {
     const code = err instanceof Error ? err.message : "AUTH_UNAUTHORIZED";
-    const status = code === "AUTH_FORBIDDEN" || code === "AUTH_SUPER_ADMIN_REQUIRED" ? 403 : 401;
+    if (code === "AUTH_SUPER_ADMIN_REQUIRED") {
+      return NextResponse.json(
+        { ok: false, message: "Hanya peran Admin yang dapat menjalankan aksi bot Telegram." },
+        { status: 403 },
+      );
+    }
+    const status = code === "AUTH_FORBIDDEN" ? 403 : 401;
     return NextResponse.json(
       { ok: false, message: "Sesi admin tidak valid. Silakan masuk ulang." },
       { status },
@@ -159,15 +165,29 @@ export async function POST(request: NextRequest) {
     }
 
     const savedRouting = await getTelegramRouting();
-    const targetChatId = (data.chatId ?? savedRouting[data.service].chatId).trim();
-    const targetThreadId =
-      data.threadId !== undefined ? data.threadId : savedRouting[data.service].threadId;
+    const savedEntry = savedRouting[data.service];
+    const targetChatId = savedEntry.chatId.trim();
+    const targetThreadId = savedEntry.threadId;
+
+    if (
+      (data.chatId !== undefined && data.chatId.trim() !== targetChatId) ||
+      (data.threadId !== undefined && data.threadId !== targetThreadId)
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            "Pesan uji hanya dapat dikirim ke Chat ID & Thread ID yang sudah tersimpan. Simpan pengaturan routing terlebih dahulu.",
+        },
+        { status: 400 },
+      );
+    }
 
     if (!targetChatId || !/^-?\d{5,20}$/.test(targetChatId)) {
       return NextResponse.json(
         {
           ok: false,
-          message: "Isi Chat ID grup yang valid dulu sebelum mengirim pesan uji.",
+          message: "Simpan Chat ID grup yang valid terlebih dahulu sebelum mengirim pesan uji.",
         },
         { status: 400 },
       );

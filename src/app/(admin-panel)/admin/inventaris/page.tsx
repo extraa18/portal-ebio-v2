@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminInventarisPage() {
-  await requireAdminPage();
+  const { admin } = await requireAdminPage();
 
   const [items, loans, policy] = await Promise.all([
     listCatalogWithAvailability({ includeInactive: true }),
@@ -39,7 +39,12 @@ export default async function AdminInventarisPage() {
         </p>
       </div>
 
-      <InventoryManager initialItems={items} initialLoans={loans} initialPolicy={policy} />
+      <InventoryManager
+        initialItems={items}
+        initialLoans={loans}
+        initialPolicy={policy}
+        isSuperAdmin={admin.role === "admin"}
+      />
     </div>
   );
 }

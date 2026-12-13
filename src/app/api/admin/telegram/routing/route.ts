@@ -10,7 +10,13 @@ import { telegramRoutingMapSchema } from "@/modules/telegram/types";
 
 function authErrorResponse(err: unknown) {
   const code = err instanceof Error ? err.message : "AUTH_UNAUTHORIZED";
-  const status = code === "AUTH_FORBIDDEN" || code === "AUTH_SUPER_ADMIN_REQUIRED" ? 403 : 401;
+  if (code === "AUTH_SUPER_ADMIN_REQUIRED") {
+    return NextResponse.json(
+      { ok: false, message: "Hanya peran Admin yang dapat mengubah pengaturan routing Telegram." },
+      { status: 403 },
+    );
+  }
+  const status = code === "AUTH_FORBIDDEN" ? 403 : 401;
   return NextResponse.json(
     { ok: false, message: "Sesi admin tidak valid. Silakan masuk ulang." },
     { status },
@@ -41,7 +47,7 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   let adminId: number;
   try {
-    const { admin } = await requireAdminApi();
+    const { admin } = await requireAdminApi({ superAdminOnly: true });
     adminId = admin.id;
   } catch (err) {
     return authErrorResponse(err);

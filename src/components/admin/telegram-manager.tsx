@@ -29,6 +29,7 @@ interface TelegramManagerProps {
   botConfigured: boolean;
   webhookSecretConfigured: boolean;
   portalOrigin: string;
+  isSuperAdmin?: boolean;
 }
 
 const SERVICE_CARDS: ReadonlyArray<{
@@ -91,6 +92,7 @@ export function TelegramManager({
   botConfigured,
   webhookSecretConfigured,
   portalOrigin,
+  isSuperAdmin = false,
 }: TelegramManagerProps) {
   const [routing, setRouting] = useState<TelegramRoutingMap>(initialRouting);
   const [notifications, setNotifications] =
@@ -257,6 +259,17 @@ export function TelegramManager({
 
   return (
     <div className="space-y-6">
+      {!isSuperAdmin ? (
+        <div className="border-gold-400 bg-gold-50 text-foreground flex items-start gap-2.5 rounded-xl border p-4 text-xs leading-relaxed">
+          <AlertCircle className="text-gold-800 mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>
+            Kamu masuk dengan peran <strong>Operator / CP</strong>. Kamu dapat melihat status dan
+            log notifikasi Telegram, namun hanya akun berstatus <strong>Admin</strong> yang dapat
+            mengubah routing, memasang webhook, atau menjalankan aksi bot.
+          </p>
+        </div>
+      ) : null}
+
       {feedback ? (
         <div
           role={feedback.kind === "error" ? "alert" : "status"}
@@ -355,35 +368,37 @@ export function TelegramManager({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap gap-2.5">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleCheckStatus}
-              disabled={!botConfigured || busyAction !== null}
-            >
-              {busyAction === "check" ? (
-                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Bot className="size-4" aria-hidden="true" />
-              )}
-              <span>Cek Koneksi Bot</span>
-            </Button>
+          {isSuperAdmin ? (
+            <div className="flex flex-wrap gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCheckStatus}
+                disabled={!botConfigured || busyAction !== null}
+              >
+                {busyAction === "check" ? (
+                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Bot className="size-4" aria-hidden="true" />
+                )}
+                <span>Cek Koneksi Bot</span>
+              </Button>
 
-            <Button
-              type="button"
-              variant="gold"
-              onClick={handleRegisterWebhook}
-              disabled={!botConfigured || !webhookSecretConfigured || busyAction !== null}
-            >
-              {busyAction === "webhook" ? (
-                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Webhook className="size-4" aria-hidden="true" />
-              )}
-              <span>Pasang Webhook Otomatis</span>
-            </Button>
-          </div>
+              <Button
+                type="button"
+                variant="gold"
+                onClick={handleRegisterWebhook}
+                disabled={!botConfigured || !webhookSecretConfigured || busyAction !== null}
+              >
+                {busyAction === "webhook" ? (
+                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Webhook className="size-4" aria-hidden="true" />
+                )}
+                <span>Pasang Webhook Otomatis</span>
+              </Button>
+            </div>
+          ) : null}
 
           <p className="text-foreground-muted text-xs leading-relaxed">
             Target URL webhook saat ini:{" "}
@@ -431,6 +446,7 @@ export function TelegramManager({
                     <input
                       type="checkbox"
                       checked={entry.enabled}
+                      disabled={!isSuperAdmin}
                       onChange={(e) => updateServiceField(svc.key, { enabled: e.target.checked })}
                       className="accent-navy-700 size-4 shrink-0"
                     />
@@ -451,6 +467,7 @@ export function TelegramManager({
                         inputMode="numeric"
                         placeholder="-1001234567890"
                         value={entry.chatId}
+                        disabled={!isSuperAdmin}
                         onChange={(e) => updateServiceField(svc.key, { chatId: e.target.value })}
                         className="font-mono text-xs"
                       />
@@ -468,6 +485,7 @@ export function TelegramManager({
                         inputMode="numeric"
                         placeholder="Kosong = Umum"
                         value={entry.threadId ?? ""}
+                        disabled={!isSuperAdmin}
                         onChange={(e) => {
                           const raw = e.target.value.replace(/\D/g, "");
                           updateServiceField(svc.key, {
@@ -479,46 +497,50 @@ export function TelegramManager({
                     </div>
                   </div>
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleSendTest(svc.key)}
-                    disabled={!botConfigured || !entry.chatId.trim() || busyAction !== null}
-                    className="w-full"
-                  >
-                    {busyAction === `test:${svc.key}` ? (
-                      <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Send className="size-3.5" aria-hidden="true" />
-                    )}
-                    <span>Kirim Pesan Uji ke Topik Ini</span>
-                  </Button>
+                  {isSuperAdmin ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleSendTest(svc.key)}
+                      disabled={!botConfigured || !entry.chatId.trim() || busyAction !== null}
+                      className="w-full"
+                    >
+                      {busyAction === `test:${svc.key}` ? (
+                        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Send className="size-3.5" aria-hidden="true" />
+                      )}
+                      <span>Kirim Pesan Uji ke Topik Ini</span>
+                    </Button>
+                  ) : null}
                 </div>
               );
             })}
           </div>
 
-          <div className="border-border flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-            <p className="text-foreground-muted text-xs">
-              Perubahan langsung berlaku untuk semua pengajuan berikutnya tanpa restart.
-            </p>
-            <Button
-              type="button"
-              variant="default"
-              size="lg"
-              onClick={handleSaveRouting}
-              disabled={busyAction !== null}
-              className="w-full sm:w-auto"
-            >
-              {busyAction === "save" ? (
-                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Save className="size-4" aria-hidden="true" />
-              )}
-              <span>Simpan Pengaturan Routing</span>
-            </Button>
-          </div>
+          {isSuperAdmin ? (
+            <div className="border-border flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="text-foreground-muted text-xs">
+                Perubahan langsung berlaku untuk semua pengajuan berikutnya tanpa restart.
+              </p>
+              <Button
+                type="button"
+                variant="default"
+                size="lg"
+                onClick={handleSaveRouting}
+                disabled={busyAction !== null}
+                className="w-full sm:w-auto"
+              >
+                {busyAction === "save" ? (
+                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save className="size-4" aria-hidden="true" />
+                )}
+                <span>Simpan Pengaturan Routing</span>
+              </Button>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -533,20 +555,22 @@ export function TelegramManager({
                 antrean untuk dicoba ulang.
               </CardDescription>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => handleRetryQueue()}
-              disabled={!botConfigured || busyAction !== null}
-            >
-              {busyAction === "retry:all" ? (
-                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-              )}
-              <span>Proses Antrean Sekarang</span>
-            </Button>
+            {isSuperAdmin ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleRetryQueue()}
+                disabled={!botConfigured || busyAction !== null}
+              >
+                {busyAction === "retry:all" ? (
+                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                )}
+                <span>Proses Antrean Sekarang</span>
+              </Button>
+            ) : null}
           </div>
         </CardHeader>
         <CardContent>
@@ -599,7 +623,7 @@ export function TelegramManager({
                       ) : null}
                     </div>
 
-                    {item.status === "failed" || item.status === "pending" ? (
+                    {isSuperAdmin && (item.status === "failed" || item.status === "pending") ? (
                       <Button
                         type="button"
                         variant="outline"

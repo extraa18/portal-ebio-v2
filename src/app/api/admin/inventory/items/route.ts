@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
 
   let photoPath: string | null = null;
   const photo = formData.get("photo");
-  if (photo instanceof File && photo.size > 0) {
+  if (photo instanceof File && (photo.size > 0 || photo.name.trim().length > 0)) {
     const uploaded = await uploadCatalogPhoto(photo);
     if (!uploaded.ok) {
       return NextResponse.json({ ok: false, message: uploaded.message }, { status: 400 });

@@ -1,6 +1,6 @@
 # HANDOVER.md — Panduan Serah Terima Portal E-BIO PENS
 
-> **Status dokumen:** Final (Tahap 8 selesai — seluruh fitur, audit keamanan, optimasi performa, dan uji 360px/desktop telah diverifikasi dan siap dipakai penuh oleh kepengurusan E-BIO PENS).
+> **Status dokumen:** **Draft** _(Belum Final — `[TINDAKAN MANUSIA]` dokumen ini **tidak boleh** diubah menjadi Final sebelum seluruh kolom akun organisasi pada Bagian 2 terisi penuh, repositori dipindahkan ke akun GitHub resmi E-BIO, dan prosedur pemulihan backup telah diuji satu kali pada proyek kosong)._
 
 Panduan ini ditulis khusus untuk **pengurus non-teknis** (Kadep MEDFO, Sekretaris, PJ Inventaris, dan BPH E-BIO PENS) agar dapat mengoperasikan, memperbarui isi portal, mengganti domain, hingga melakukan serah terima ke kabinet berikutnya **tanpa perlu menyentuh kode program**.
 
@@ -25,19 +25,46 @@ Portal E-BIO menyatukan layanan pemendek tautan dan seluruh layanan SOP E-BIO PE
 
 ---
 
-## 2. Daftar Akun Organisasi & Kepemilikan
+## 2. Daftar Akun Organisasi & Kepemilikan (`[TINDAKAN MANUSIA]`)
 
-> **Aturan emas serah terima:** Semua akun di bawah wajib terdaftar menggunakan **email resmi organisasi E-BIO**, bukan email pribadi pengurus. Jangan pernah menuliskan kata sandi, token bot, atau API key asli di file ini maupun di grup chat umum.
+> **Aturan emas serah terima:** Semua akun di bawah wajib terdaftar menggunakan **email resmi organisasi E-BIO**, bukan email pribadi pengurus. Jangan pernah menuliskan kata sandi, token bot, atau API key asli di file ini maupun di grup chat umum. Isi seluruh baris bertanda `[TINDAKAN MANUSIA]` di arsip privat BPH sebelum rilis resmi.
 
-| Layanan                         | Fungsi                                             | Email / Akun Organisasi                                                   | Pemegang Akses Saat Ini | Jatuh Tempo / Catatan Penting                                   |
-| ------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------- |
-| **Email Utama E-BIO**           | Induk seluruh akun layanan                         | _(isi email org E-BIO)_                                                   | _(isi nama & jabatan)_  | Aktifkan 2FA & simpan kode pemulihan di arsip BPH               |
-| **Domain Custom** _(opsional)_  | Alamat utama situs & shortlink (mis. `ebio.my.id`) | _(isi akun registrar)_                                                    | _(isi nama & jabatan)_  | Catat tanggal jatuh tempo; nyalakan _auto-renew_                |
-| **GitHub**                      | Penyimpanan kode sumber portal                     | `github.com/extraa18/portal-ebio-v2` _(pindahkan ke org E-BIO saat siap)_ | _(isi nama & jabatan)_  | Setiap `push` ke branch `main` otomatis tayang di Vercel        |
-| **Vercel**                      | Hosting website & cron harian                      | _(isi akun Vercel org)_                                                   | _(isi nama & jabatan)_  | Region server `bom1` (Mumbai), selaras dengan Supabase          |
-| **Supabase**                    | Database, login Google, penyimpanan foto           | _(isi akun Supabase org)_                                                 | _(isi nama & jabatan)_  | Project produksi Portal E-BIO (`ap-south-1` Mumbai)             |
-| **Google Cloud Console**        | Layanan tombol "Masuk dengan Google"               | _(isi akun Google org)_                                                   | _(isi nama & jabatan)_  | Pastikan **Audience** berstatus **In production**               |
-| **Telegram Bot (`@BotFather`)** | Pengirim notifikasi tiket & tombol Ambil/Selesai   | _(isi akun Telegram pemilik bot)_                                         | _(isi nama & jabatan)_  | Wajib **Transfer Ownership** di `@BotFather` saat ganti kabinet |
+| Layanan                         | Fungsi                                             | Email / Akun Organisasi                                                                       | Pemegang Akses Saat Ini           | Jatuh Tempo / Catatan Penting                                   |
+| ------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------- |
+| **Email Utama E-BIO**           | Induk seluruh akun layanan                         | `[TINDAKAN MANUSIA]` _(isi email org E-BIO)_                                                  | `[TINDAKAN MANUSIA]` _(nama/jab)_ | Aktifkan 2FA & simpan kode pemulihan di arsip BPH               |
+| **Domain Custom** _(opsional)_  | Alamat utama situs & shortlink (mis. `ebio.my.id`) | `[TINDAKAN MANUSIA]` _(isi akun registrar)_                                                   | `[TINDAKAN MANUSIA]` _(nama/jab)_ | Catat tanggal jatuh tempo; nyalakan _auto-renew_                |
+| **GitHub**                      | Penyimpanan kode sumber portal                     | `github.com/extraa18/portal-ebio-v2` — `[TINDAKAN MANUSIA]` _(pindahkan ke akun resmi E-BIO)_ | `[TINDAKAN MANUSIA]` _(nama/jab)_ | Gunakan akun GitHub resmi E-BIO (bukan GitHub Org; lihat §2.1)  |
+| **Vercel**                      | Hosting website & cron harian                      | `[TINDAKAN MANUSIA]` _(isi akun Vercel org)_                                                  | `[TINDAKAN MANUSIA]` _(nama/jab)_ | Region server `bom1` (Mumbai), selaras dengan Supabase          |
+| **Supabase**                    | Database, login Google, penyimpanan foto           | `[TINDAKAN MANUSIA]` _(isi akun Supabase org)_                                                | `[TINDAKAN MANUSIA]` _(nama/jab)_ | Project produksi Portal E-BIO (`ap-south-1` Mumbai)             |
+| **Google Cloud Console**        | Layanan tombol "Masuk dengan Google"               | `[TINDAKAN MANUSIA]` _(isi akun Google org)_                                                  | `[TINDAKAN MANUSIA]` _(nama/jab)_ | Pastikan **Audience** berstatus **In production**               |
+| **Telegram Bot (`@BotFather`)** | Pengirim notifikasi tiket & tombol Ambil/Selesai   | `[TINDAKAN MANUSIA]` _(isi akun Telegram pemilik bot)_                                        | `[TINDAKAN MANUSIA]` _(nama/jab)_ | Wajib **Transfer Ownership** di `@BotFather` saat ganti kabinet |
+| **Pemantau Uptime & Cron**      | Peringatan saat situs mati / cron berhenti         | `[TINDAKAN MANUSIA]` _(akun UptimeRobot & Healthchecks.io)_                                   | `[TINDAKAN MANUSIA]` _(nama/jab)_ | Lihat panduan setup gratis di Bagian 6.1                        |
+
+### 2.1 Memindahkan Repositori ke Akun GitHub Resmi E-BIO (`[TINDAKAN MANUSIA]` — Keputusan D4)
+
+Saat ini repositori masih berada di akun pribadi pengembang awal (`github.com/extraa18/portal-ebio-v2`). Sebelum rilis resmi, pindahkan kepemilikan ke **akun GitHub personal resmi milik organisasi E-BIO** (terdaftar dengan email resmi E-BIO) — **bukan** ke _GitHub Organization_, karena paket **Vercel Hobby** gratis tidak mendukung _native Git auto-deploy_ dari repositori _GitHub Organization_.
+
+1. **Buat / siapkan akun GitHub resmi E-BIO** memakai email resmi organisasi E-BIO, lalu aktifkan **2FA** dan simpan _recovery codes_ di arsip privat BPH.
+2. **Transfer repositori dari akun lama (`extraa18`):**
+   - Buka `https://github.com/extraa18/portal-ebio-v2/settings` → gulir ke **Danger Zone** → klik **Transfer ownership**.
+   - Masukkan username akun GitHub resmi E-BIO sebagai pemilik baru dan konfirmasi.
+   - Login ke email resmi E-BIO dan klik tautan persetujuan transfer dari GitHub (berlaku 24 jam).
+3. **Pastikan visibilitas & proteksi branch:**
+   - Buka **Settings → Branches** di repo baru → lindungi branch `main` (aktifkan _Require a pull request before merging_ dan wajibkan check `CI` hijau).
+   - Isi ulang GitHub Actions Secrets untuk backup mingguan (`SUPABASE_BACKUP_DB_URL`, `BACKUP_ENCRYPTION_PASSPHRASE`, dll. — lihat Bagian 3.9).
+4. **Hubungkan ulang ke akun Vercel resmi E-BIO:**
+   - Login ke **Vercel** memakai akun resmi E-BIO (terhubung ke akun GitHub resmi E-BIO) → **Add New Project** → impor `portal-ebio-v2` dari akun GitHub resmi E-BIO.
+   - Salin seluruh **Environment Variables** produksi (tanpa menyalin dari proyek dev), pastikan region `bom1`, lalu klik **Deploy** dan verifikasi `/api/health`.
+   - Setelah situs produksi di akun Vercel resmi E-BIO berjalan normal, hapus proyek lama di akun pribadi pengembang agar tidak ada dua cron ganda yang berjalan bersamaan.
+
+### 2.2 Risiko Paket Vercel Hobby & Rencana Cadangan Hosting (Keputusan D5)
+
+Portal E-BIO saat ini berjalan di paket gratis **Vercel Hobby** dengan catatan operasional dan rencana cadangan berikut:
+
+- **Batasan Syarat Penggunaan (Non-Komersial):** Paket Vercel Hobby diperuntukkan bagi penggunaan _Personal / Non-Commercial_. **Dilarang keras** memakai portal ini untuk transaksi komersial, penjualan merchandise, pendaftaran tiket berbayar, atau menyematkan tautan/integrasi _payment gateway_.
+- **Rencana Cadangan (_Fallback Hosting_):** Aplikasi ini dibangun di atas Next.js standar dan PostgreSQL (Supabase) tanpa penguncian fitur berbayar Vercel selain 2 jadwal cron di `vercel.json`. Apabila suatu saat Vercel mengetatkan batas Hobby atau organisasi memutuskan pindah hosting, migrasi dapat diselesaikan dalam 1–2 jam tanpa mengubah kode maupun isi database:
+  1. **Opsi A — Server / VPS Kampus PENS (atau VPS Linux murah):** Instal Node.js 24, `git clone` repositori resmi, salin seluruh Environment Variables (kecuali cron Vercel), jalankan `npm ci && npm run build`, lalu jalankan `npm run start` di belakang reverse proxy Nginx/Caddy dengan HTTPS Let's Encrypt dan process manager (`systemd` / PM2). Tambahkan 2 jadwal `crontab` Linux (`0 1 * * *` dan `0 2 * * *` UTC) yang memanggil `/api/cron/inventory-overdue` dan `/api/cron/retention` memakai header `Authorization: Bearer $CRON_SECRET`. _(Pastikan reverse proxy menimpa header `x-real-ip` dengan IP klien asli.)_
+  2. **Opsi B — Hosting Node.js / Container Alternatif (Render / Railway / Fly.io):** Deploy cabang `main` langsung sebagai layanan web Node.js dengan `npm run build` dan `npm run start`, lalu jadwalkan 2 panggilan cron harian dari layanan cron gratis (mis. GitHub Actions cron atau cron-job.org) memakai `CRON_SECRET`.
 
 ---
 

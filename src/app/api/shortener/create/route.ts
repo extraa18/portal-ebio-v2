@@ -42,6 +42,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (
+      body &&
+      typeof body === "object" &&
+      !Array.isArray(body) &&
+      typeof (body as { _hp?: unknown })._hp === "string" &&
+      (body as { _hp: string })._hp.trim().length > 0
+    ) {
+      return NextResponse.json(
+        { ok: false, message: "Permintaan tidak dapat diproses. Silakan muat ulang halaman." },
+        { status: 400 },
+      );
+    }
+
     const parsed = createShortlinkPayloadSchema.safeParse(body);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];

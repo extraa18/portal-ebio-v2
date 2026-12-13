@@ -266,7 +266,7 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
      - Jika nomor WhatsApp CP layanan pada `settings.service_contacts` belum diisi pengurus, tombol WA secara aman membuka `https://wa.me/?text=...` (pemilih kontak WhatsApp dengan isi pesan siap kirim) disertai banner penjelasan singkat.
      - **Tanpa emoji 4-byte pada tautan `wa.me`:** Emoji Unicode 4-byte (`📌`, `📅`, `👤`, `📝`, `🔎`) kerap rusak menjadi karakter `` (`U+FFFD`) saat melewati redirect `wa.me` ke WhatsApp Desktop Windows. Oleh karena itu judul seksi pesan WhatsApp memakai huruf tebal murni (`*Detail Pengajuan*`, `*Jadwal & Lokasi*`, dst.) dengan bullet BMP (`•`) agar selalu tampil bersih di Windows, Android, iOS, maupun WhatsApp Web.
   4. **Proteksi anti-spam berlapis tanpa mengorbankan UX peminta:**
-     - Endpoint `POST /api/tickets/surat` menggabungkan rate limiter Postgres (`sop:submit`, 10 pengajuan / 10 menit per `ip_hash`), _honeypot_ tersembunyi (`_hp`), serta hook opsional Cloudflare Turnstile (`verifyTurnstileIfConfigured`) yang aktif otomatis bila `TURNSTILE_SECRET_KEY` diisi di environment variable.
+     - Endpoint publik (`POST /api/tickets/*`, `POST /api/inventory/loans`, `POST /api/inventory/returns`, `POST /api/shortener/create`) menggabungkan rate limiter Postgres per `ip_hash`, kuota global per jam, dan _honeypot_ tersembunyi (`_hp`). Hook Cloudflare Turnstile dihapus sepenuhnya pada perbaikan Fase 2 (`F-13`, Keputusan D1) agar tidak mematikan form ketika variabel lingkungan diisi tanpa widget klien.
   5. **Pelacakan publik bebas PII (`/lacak/[kode]`):**
      - Fungsi `getPublicTicketByCode()` hanya memilih kolom non-PII, hanya memunculkan field bertanda `publicSummary: true` (dan menolak `isPii: true`), serta hanya mengembalikan baris `ticket_events` dengan `is_public = true`.
 
@@ -309,7 +309,7 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
   3. **Konsul Desain 2 Langkah Ringkas + Pemisahan PII:**
      - Menambahkan pilihan `departemen` (untuk rekap MEDFO) dan langkah 2 singkat berisi `namaPj` & `kontakPj` (otomatis terisi dari memori browser bila sudah pernah mengisi form lain di portal). Seluruh field identitas pribadi ditandai `isPii: true` sehingga 0 data pribadi tampil di `/lacak/DSN-...` maupun `/lacak/KSL-...`.
   4. **Penyatuan Handler Submit SOP (`src/modules/tickets/submit-handler.ts`):**
-     - Ketiga endpoint `/api/tickets/surat`, `/api/tickets/desain`, dan `/api/tickets/konsul` memakai satu handler bersama (`handleServiceTicketPost`) agar rate limit Postgres, honeypot, Turnstile opsional, validasi Zod, transaksi counter, dan outbox Telegram via `after()` selalu konsisten.
+     - Ketiga endpoint `/api/tickets/surat`, `/api/tickets/desain`, dan `/api/tickets/konsul` memakai satu handler bersama (`handleServiceTicketPost`) agar rate limit Postgres, kuota global, honeypot, validasi Zod, transaksi counter, dan outbox Telegram via `after()` selalu konsisten.
 
 ---
 

@@ -172,8 +172,6 @@ function setIsolatedTestEnv(databaseUrl: string): void {
   process.env.CRON_SECRET = "test_cron_secret_at_least_32_characters_long";
   process.env.TELEGRAM_BOT_TOKEN = "123456:TEST_BOT_TOKEN_MOCK";
   process.env.TELEGRAM_WEBHOOK_SECRET = "test_telegram_webhook_secret_32_chars";
-  process.env.TURNSTILE_SECRET_KEY = "";
-  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "";
 }
 
 function withDatabaseName(baseUrl: string, dbName: string): string {

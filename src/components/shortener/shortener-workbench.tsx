@@ -104,6 +104,7 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
   const [customSlug, setCustomSlug] = useState("");
   const [title, setTitle] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
+  const [honeypot, setHoneypot] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [aliasCheck, setAliasCheck] = useState<AliasCheckState>({ status: "idle" });
@@ -205,6 +206,7 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
           customSlug: customSlug.trim() || undefined,
           title: title.trim() || undefined,
           expiresAt: expiresAt || null,
+          _hp: honeypot,
         }),
       });
 
@@ -270,6 +272,20 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
 
           <CardContent>
             <form onSubmit={handleSubmit} noValidate className="space-y-5">
+              {/* Hidden anti-spam honeypot field (D1) */}
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="shortener-hp-website">Biarkan kosong</label>
+                <input
+                  id="shortener-hp-website"
+                  name="_hp"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
+              </div>
+
               {/* Target URL */}
               <div className="space-y-1.5">
                 <Label htmlFor="shortener-target-url" required>

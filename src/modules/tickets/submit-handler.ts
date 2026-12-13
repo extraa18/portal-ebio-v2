@@ -4,21 +4,16 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import type { ServiceFormConfig } from "@/modules/forms/types";
 import { validateFormSubmission } from "@/modules/forms/validators";
 import { processTelegramRetryQueue } from "@/modules/telegram/queue";
-import {
-  createServiceTicket,
-  getDynamicOptionsForForm,
-  verifyTurnstileIfConfigured,
-} from "./service";
+import { createServiceTicket, getDynamicOptionsForForm } from "./service";
 
 interface SubmitTicketBody {
   values?: Record<string, unknown>;
   _hp?: unknown;
-  turnstileToken?: unknown;
 }
 
 /**
  * Shared server-side POST handler for config-driven SOP ticket forms (`surat`, `desain`, `konsul`).
- * Enforces Postgres IP-hash rate limiting, silent honeypot, optional Turnstile, dynamic-settings
+ * Enforces Postgres IP-hash rate limiting, silent honeypot, dynamic-settings
  * Zod validation, atomic ticket creation, and non-blocking `after()` Telegram dispatch.
  */
 export async function handleServiceTicketPost(
@@ -64,13 +59,6 @@ export async function handleServiceTicketPost(
         { ok: false, message: "Pengajuan tidak dapat diproses. Silakan muat ulang halaman." },
         { status: 400 },
       );
-    }
-
-    const turnstileToken =
-      typeof body.turnstileToken === "string" ? body.turnstileToken : undefined;
-    const turnstileResult = await verifyTurnstileIfConfigured(turnstileToken, rawIp ?? undefined);
-    if (!turnstileResult.ok) {
-      return NextResponse.json({ ok: false, message: turnstileResult.message }, { status: 400 });
     }
 
     if (!body.values || typeof body.values !== "object" || Array.isArray(body.values)) {

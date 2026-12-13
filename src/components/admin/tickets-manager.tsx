@@ -3,14 +3,15 @@
 import Link from "next/link";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Download,
   LoaderCircle,
   Lock,
   Search,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CsvExportButton } from "@/components/admin/csv-export-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,7 @@ import type { ServiceType, TicketStatus } from "@/types";
 
 interface TicketsManagerProps {
   initialTickets: AdminTicketListItem[];
+  initialTotalCount: number;
   departments: string[];
   initialStatus?: string;
   initialService?: string;
@@ -48,13 +50,17 @@ function formatWibDate(iso: string): string {
     .replace(".", ":");
 }
 
+const PAGE_SIZE = 100;
+
 export function TicketsManager({
   initialTickets,
+  initialTotalCount,
   departments,
   initialStatus = "all",
   initialService = "all",
 }: TicketsManagerProps) {
   const [tickets, setTickets] = useState<AdminTicketListItem[]>(initialTickets);
+  const [totalCount, setTotalCount] = useState<number>(initialTotalCount);
   const [service, setService] = useState(initialService);
   const [status, setStatus] = useState(initialStatus);
   const [department, setDepartment] = useState("all");
@@ -62,32 +68,107 @@ export function TicketsManager({
   const [toDate, setToDate] = useState("");
   const [query, setQuery] = useState("");
 
+  const [loadingList, setLoadingList] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [exportWarning, setExportWarning] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const hasMountedRef = useRef(false);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return tickets.filter((t) => {
-      if (service !== "all" && t.service !== service) return false;
-      if (status !== "all" && t.status !== status) return false;
-      if (department !== "all" && t.department !== department) return false;
-      if (fromDate && t.createdAt.slice(0, 10) < fromDate) return false;
-      if (toDate && t.createdAt.slice(0, 10) > toDate) return false;
-      if (q) {
-        const hay = [
-          t.code,
-          t.title,
-          t.department ?? "",
-          t.requesterName ?? "",
-          t.assignedName ?? "",
-        ]
-          .join(" ")
-          .toLowerCase();
-        return hay.includes(q);
+  function buildFilterParams(offset = 0) {
+    const qs = new URLSearchParams();
+    if (service !== "all") qs.set("service", service);
+    if (status !== "all") qs.set("status", status);
+    if (department !== "all") qs.set("department", department);
+    if (fromDate) qs.set("from", fromDate);
+    if (toDate) qs.set("to", toDate);
+    if (query.trim()) qs.set("q", query.trim());
+    qs.set("limit", String(PAGE_SIZE));
+    if (offset > 0) qs.set("offset", String(offset));
+    return qs;
+  }
+
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setLoadingList(true);
+      try {
+        const qs = new URLSearchParams();
+        if (service !== "all") qs.set("service", service);
+        if (status !== "all") qs.set("status", status);
+        if (department !== "all") qs.set("department", department);
+        if (fromDate) qs.set("from", fromDate);
+        if (toDate) qs.set("to", toDate);
+        if (query.trim()) qs.set("q", query.trim());
+        qs.set("limit", String(PAGE_SIZE));
+
+        const res = await fetch(`/api/admin/tickets?${qs.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          tickets?: AdminTicketListItem[];
+          totalCount?: number;
+        };
+        if (res.ok && data.ok && Array.isArray(data.tickets)) {
+          setTickets(data.tickets);
+          setTotalCount(
+            typeof data.totalCount === "number" ? data.totalCount : data.tickets.length,
+          );
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name !== "AbortError") {
+          setFeedback({ kind: "error", text: "Gagal memuat daftar tiket dari server." });
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingList(false);
+        }
       }
-      return true;
-    });
-  }, [tickets, service, status, department, fromDate, toDate, query]);
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [service, status, department, fromDate, toDate, query]);
+
+  async function handleLoadMore() {
+    setLoadingMore(true);
+    try {
+      const qs = buildFilterParams(tickets.length);
+      const res = await fetch(`/api/admin/tickets?${qs.toString()}`);
+      const data = (await res.json()) as {
+        ok?: boolean;
+        tickets?: AdminTicketListItem[];
+        totalCount?: number;
+      };
+      if (res.ok && data.ok && Array.isArray(data.tickets)) {
+        setTickets((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          const merged = [...prev];
+          for (const row of data.tickets!) {
+            if (!seen.has(row.id)) merged.push(row);
+          }
+          return merged;
+        });
+        if (typeof data.totalCount === "number") {
+          setTotalCount(data.totalCount);
+        }
+      }
+    } catch {
+      setFeedback({ kind: "error", text: "Gagal memuat halaman tiket berikutnya." });
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const filtered = tickets;
 
   async function handleQuickAction(ticket: AdminTicketListItem, nextStatus: TicketStatus) {
     setBusyId(ticket.id);
@@ -145,9 +226,10 @@ export function TicketsManager({
     if (department !== "all") qs.set("department", department);
     if (fromDate) qs.set("from", fromDate);
     if (toDate) qs.set("to", toDate);
+    if (query.trim()) qs.set("q", query.trim());
     const str = qs.toString();
     return `/api/admin/export/tickets${str ? `?${str}` : ""}`;
-  }, [service, status, department, fromDate, toDate]);
+  }, [service, status, department, fromDate, toDate, query]);
 
   return (
     <div className="space-y-5">
@@ -189,13 +271,28 @@ export function TicketsManager({
               />
             </div>
 
-            <Button asChild variant="outline" size="sm">
-              <a href={csvUrl} download>
-                <Download className="size-4" aria-hidden="true" />
-                <span>Ekspor CSV ({filtered.length})</span>
-              </a>
-            </Button>
+            <CsvExportButton
+              href={csvUrl}
+              label={`Ekspor CSV (${totalCount})`}
+              fallbackFilename="rekap-tiket-ebio.csv"
+              variant="outline"
+              size="sm"
+              onWarning={setExportWarning}
+              onError={(msg) => {
+                if (msg) setFeedback({ kind: "error", text: msg });
+              }}
+            />
           </div>
+
+          {exportWarning ? (
+            <div
+              role="alert"
+              className="border-gold-400 bg-gold-50 text-foreground flex items-start gap-2.5 rounded-xl border p-3 text-xs leading-relaxed font-medium"
+            >
+              <AlertTriangle className="text-gold-800 mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p>{exportWarning}</p>
+            </div>
+          ) : null}
 
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
             <select
@@ -257,12 +354,21 @@ export function TicketsManager({
         </CardHeader>
 
         <CardContent className="p-4 sm:p-5">
-          {filtered.length === 0 ? (
+          {loadingList ? (
+            <div className="text-foreground-muted flex items-center justify-center gap-2 py-8 text-sm">
+              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+              <span>Memuat tiket...</span>
+            </div>
+          ) : filtered.length === 0 ? (
             <p className="text-foreground-muted py-8 text-center text-sm">
               Tidak ada tiket yang cocok dengan filter ini.
             </p>
           ) : (
             <div className="space-y-3">
+              <p className="text-foreground-muted text-xs">
+                Menampilkan <strong>{filtered.length}</strong> dari <strong>{totalCount}</strong>{" "}
+                tiket cocok.
+              </p>
               {filtered.map((t) => (
                 <article
                   key={t.id}
@@ -345,6 +451,25 @@ export function TicketsManager({
                   </div>
                 </article>
               ))}
+
+              {filtered.length < totalCount ? (
+                <div className="flex justify-center pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMore()}
+                  >
+                    {loadingMore ? (
+                      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                    ) : null}
+                    <span>
+                      Muat Lebih Banyak ({filtered.length}/{totalCount})
+                    </span>
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )}
         </CardContent>

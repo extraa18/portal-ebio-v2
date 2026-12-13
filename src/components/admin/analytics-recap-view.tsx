@@ -1,5 +1,5 @@
-import { BarChart3, Box, Clock, Download, FileSpreadsheet, Users } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { BarChart3, Box, Clock, Users } from "lucide-react";
+import { ExportActionsBar } from "@/components/admin/csv-export-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MonthlyRecapData } from "@/modules/admin/service";
 
@@ -40,21 +40,8 @@ export function AnalyticsRecapView({ recap }: { recap: MonthlyRecapData }) {
 
   return (
     <div className="space-y-6">
-      {/* Export Actions */}
-      <div className="flex flex-wrap gap-2.5">
-        <Button asChild variant="gold" size="default">
-          <a href="/api/admin/export/tickets" download>
-            <Download className="size-4" aria-hidden="true" />
-            <span>Unduh Rekap Tiket (CSV)</span>
-          </a>
-        </Button>
-        <Button asChild variant="outline" size="default">
-          <a href="/api/admin/export/loans" download>
-            <FileSpreadsheet className="size-4" aria-hidden="true" />
-            <span>Unduh Rekap Inventaris (CSV)</span>
-          </a>
-        </Button>
-      </div>
+      {/* Export Actions with Explicit Truncation Alerts (F-20) */}
+      <ExportActionsBar totalTicketsAllTime={recap.totalTicketsAllTime} />
 
       {/* Top KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-3">

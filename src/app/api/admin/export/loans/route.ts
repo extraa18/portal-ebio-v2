@@ -2,7 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { buildCsvDocument } from "@/modules/admin/csv";
 import { getTodayWibDateString } from "@/modules/forms/validators";
-import { listAdminLoans } from "@/modules/inventory/service";
+import { ADMIN_LOANS_CSV_EXPORT_MAX_ROWS, queryAdminLoans } from "@/modules/inventory/service";
+
+function parseExportLimit(raw: string | null): number {
+  if (!raw) return ADMIN_LOANS_CSV_EXPORT_MAX_ROWS;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return ADMIN_LOANS_CSV_EXPORT_MAX_ROWS;
+  return Math.min(Math.max(parsed, 1), ADMIN_LOANS_CSV_EXPORT_MAX_ROWS);
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,10 +21,42 @@ export async function GET(request: NextRequest) {
   }
 
   const sp = request.nextUrl.searchParams;
-  const loans = await listAdminLoans({
+  const exportLimit = parseExportLimit(sp.get("limit"));
+  const result = await queryAdminLoans({
     status: sp.get("status") ?? "all",
-    limit: 150,
+    query: sp.get("q") ?? undefined,
+    limit: exportLimit,
+    maxLimit: ADMIN_LOANS_CSV_EXPORT_MAX_ROWS,
   });
+
+  const rows: Array<Array<string>> = result.items.map((l) => [
+    l.ticketCode,
+    l.effectiveStatus,
+    l.department ?? "",
+    l.purpose,
+    l.borrowerName ?? "(dianonimkan)",
+    l.borrowDate,
+    l.dueDate,
+    l.items.map((i) => `${i.itemName} (${i.qty}x)`).join("; "),
+    l.returnedAt ?? "",
+    l.returnConditionNote ?? "",
+  ]);
+
+  const headers: Record<string, string> = {
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="rekap-inventaris-ebio-${getTodayWibDateString()}.csv"`,
+    "Cache-Control": "no-store",
+    "X-Export-Total-Rows": String(result.totalCount),
+    "X-Export-Returned-Rows": String(result.items.length),
+    "X-Export-Limit": String(result.limit),
+    "X-Export-Truncated": result.truncated ? "true" : "false",
+  };
+
+  if (result.truncated) {
+    const warning = `Ekspor terpotong: menampilkan ${result.items.length} dari ${result.totalCount} total peminjaman (batas ${result.limit} baris). Persempit filter status atau kata kunci agar seluruh data terekspor utuh.`;
+    headers["X-Export-Warning"] = warning;
+    rows.push(["[PERINGATAN: EKSPOR TERPOTONG]", warning, "", "", "", "", "", "", "", ""]);
+  }
 
   const csv = buildCsvDocument(
     [
@@ -32,27 +71,8 @@ export async function GET(request: NextRequest) {
       "Waktu Dikembalikan (UTC)",
       "Catatan Kondisi",
     ],
-    loans.map((l) => [
-      l.ticketCode,
-      l.effectiveStatus,
-      l.department ?? "",
-      l.purpose,
-      l.borrowerName ?? "(dianonimkan)",
-      l.borrowDate,
-      l.dueDate,
-      l.items.map((i) => `${i.itemName} (${i.qty}x)`).join("; "),
-      l.returnedAt ?? "",
-      l.returnConditionNote ?? "",
-    ]),
+    rows,
   );
 
-  const today = getTodayWibDateString();
-  return new NextResponse(csv, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="rekap-inventaris-ebio-${today}.csv"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return new NextResponse(csv, { status: 200, headers });
 }

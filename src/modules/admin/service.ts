@@ -156,7 +156,21 @@ export interface AdminTicketListItem {
   completedAt: string | null;
 }
 
-export async function listAdminTickets(filters?: {
+export const ADMIN_CSV_EXPORT_MAX_ROWS = 5_000;
+
+function escapeLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, "\\$&");
+}
+
+export interface AdminTicketQueryResult {
+  items: AdminTicketListItem[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+  truncated: boolean;
+}
+
+export async function queryAdminTickets(filters?: {
   service?: string;
   status?: string;
   department?: string;
@@ -164,9 +178,13 @@ export async function listAdminTickets(filters?: {
   to?: string;
   q?: string;
   limit?: number;
-}): Promise<AdminTicketListItem[]> {
+  offset?: number;
+  maxLimit?: number;
+}): Promise<AdminTicketQueryResult> {
   const db = getDb();
-  const limit = Math.min(Math.max(filters?.limit ?? 100, 1), 500);
+  const maxAllowed = Math.min(Math.max(filters?.maxLimit ?? 500, 1), ADMIN_CSV_EXPORT_MAX_ROWS);
+  const limit = Math.min(Math.max(filters?.limit ?? 100, 1), maxAllowed);
+  const offset = Math.max(filters?.offset ?? 0, 0);
   const conditions = [];
 
   if (filters?.service && ["surat", "desain", "konsul", "inventaris"].includes(filters.service)) {
@@ -185,53 +203,83 @@ export async function listAdminTickets(filters?: {
     conditions.push(gte(tickets.createdAt, new Date(`${filters.from}T00:00:00+07:00`)));
   }
   if (filters?.to && isValidCalendarDate(filters.to)) {
-    conditions.push(lte(tickets.createdAt, new Date(`${filters.to}T23:59:59+07:00`)));
+    conditions.push(lte(tickets.createdAt, new Date(`${filters.to}T23:59:59.999+07:00`)));
   }
 
-  const rows = await db
-    .select({
-      id: tickets.id,
-      code: tickets.code,
-      service: tickets.service,
-      status: tickets.status,
-      title: tickets.title,
-      department: tickets.department,
-      requesterName: tickets.requesterName,
-      requesterContact: tickets.requesterContact,
-      assignedName: tickets.assignedName,
-      dueDate: tickets.dueDate,
-      retainPermanently: tickets.retainPermanently,
-      contactAnonymizedAt: tickets.contactAnonymizedAt,
-      createdAt: tickets.createdAt,
-      completedAt: tickets.completedAt,
-    })
-    .from(tickets)
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(tickets.createdAt))
-    .limit(limit);
+  const trimmedQ = filters?.q?.trim() ?? "";
+  if (trimmedQ) {
+    const pattern = `%${escapeLikePattern(trimmedQ)}%`;
+    conditions.push(
+      sql`(
+        ${tickets.code} ilike ${pattern} escape '\\'
+        or ${tickets.title} ilike ${pattern} escape '\\'
+        or coalesce(${tickets.department}, '') ilike ${pattern} escape '\\'
+        or coalesce(${tickets.requesterName}, '') ilike ${pattern} escape '\\'
+        or coalesce(${tickets.assignedName}, '') ilike ${pattern} escape '\\'
+      )`,
+    );
+  }
 
-  const q = filters?.q?.trim().toLowerCase() ?? "";
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-  return rows
-    .map((r): AdminTicketListItem => ({
-      ...r,
-      contactAnonymizedAt: r.contactAnonymizedAt ? r.contactAnonymizedAt.toISOString() : null,
-      createdAt: r.createdAt.toISOString(),
-      completedAt: r.completedAt ? r.completedAt.toISOString() : null,
-    }))
-    .filter((item) => {
-      if (!q) return true;
-      const hay = [
-        item.code,
-        item.title,
-        item.department ?? "",
-        item.requesterName ?? "",
-        item.assignedName ?? "",
-      ]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
+  const [countResult, rows] = await Promise.all([
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(tickets)
+      .where(whereClause),
+    db
+      .select({
+        id: tickets.id,
+        code: tickets.code,
+        service: tickets.service,
+        status: tickets.status,
+        title: tickets.title,
+        department: tickets.department,
+        requesterName: tickets.requesterName,
+        requesterContact: tickets.requesterContact,
+        assignedName: tickets.assignedName,
+        dueDate: tickets.dueDate,
+        retainPermanently: tickets.retainPermanently,
+        contactAnonymizedAt: tickets.contactAnonymizedAt,
+        createdAt: tickets.createdAt,
+        completedAt: tickets.completedAt,
+      })
+      .from(tickets)
+      .where(whereClause)
+      .orderBy(desc(tickets.createdAt), desc(tickets.id))
+      .limit(limit)
+      .offset(offset),
+  ]);
+
+  const totalCount = Number(countResult[0]?.total ?? 0);
+  const items = rows.map((r): AdminTicketListItem => ({
+    ...r,
+    contactAnonymizedAt: r.contactAnonymizedAt ? r.contactAnonymizedAt.toISOString() : null,
+    createdAt: r.createdAt.toISOString(),
+    completedAt: r.completedAt ? r.completedAt.toISOString() : null,
+  }));
+
+  return {
+    items,
+    totalCount,
+    limit,
+    offset,
+    truncated: offset + items.length < totalCount,
+  };
+}
+
+export async function listAdminTickets(filters?: {
+  service?: string;
+  status?: string;
+  department?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<AdminTicketListItem[]> {
+  const result = await queryAdminTickets(filters);
+  return result.items;
 }
 
 export interface AdminTicketDetail {

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { TicketsManager } from "@/components/admin/tickets-manager";
 import { requireAdminPage } from "@/lib/auth/admin";
 import { getSettingValue } from "@/lib/settings";
-import { listAdminTickets } from "@/modules/admin/service";
+import { queryAdminTickets } from "@/modules/admin/service";
 import type { FormOptionItem } from "@/modules/forms/types";
 
 export const dynamic = "force-dynamic";
@@ -20,8 +20,12 @@ export default async function AdminTicketsPage({ searchParams }: AdminTicketsPag
   await requireAdminPage();
   const sp = await searchParams;
 
-  const [tickets, deptOptions] = await Promise.all([
-    listAdminTickets({ limit: 250 }),
+  const [ticketResult, deptOptions] = await Promise.all([
+    queryAdminTickets({
+      status: sp.status,
+      service: sp.service,
+      limit: 100,
+    }),
     getSettingValue<FormOptionItem[]>("departments", []),
   ]);
 
@@ -43,7 +47,8 @@ export default async function AdminTicketsPage({ searchParams }: AdminTicketsPag
       </div>
 
       <TicketsManager
-        initialTickets={tickets}
+        initialTickets={ticketResult.items}
+        initialTotalCount={ticketResult.totalCount}
         departments={departments}
         initialStatus={sp.status ?? "all"}
         initialService={sp.service ?? "all"}

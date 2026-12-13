@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { getPgErrorCode } from "@/db/errors";
 import {
@@ -1153,6 +1153,145 @@ export async function listPublicLoans(options?: {
     });
 }
 
+export const ADMIN_LOANS_CSV_EXPORT_MAX_ROWS = 5_000;
+
+function escapeLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, "\\$&");
+}
+
+export interface AdminLoanQueryResult {
+  items: AdminLoanView[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+  truncated: boolean;
+}
+
+/**
+ * SQL-filtered loan query exclusively for authenticated Admin Panel (`/admin/inventaris` & CSV export).
+ * Applies status (including effective `overdue` vs on-time `borrowed`) and search query in SQL BEFORE
+ * `LIMIT`/`OFFSET` so older matching loans are never dropped silently (F-20).
+ */
+export async function queryAdminLoans(options?: {
+  status?: string;
+  query?: string;
+  limit?: number;
+  offset?: number;
+  maxLimit?: number;
+}): Promise<AdminLoanQueryResult> {
+  const db = getDb();
+  const todayWib = getTodayWibDateString();
+  const maxAllowed = Math.min(
+    Math.max(options?.maxLimit ?? 500, 1),
+    ADMIN_LOANS_CSV_EXPORT_MAX_ROWS,
+  );
+  const limit = Math.min(Math.max(options?.limit ?? 60, 1), maxAllowed);
+  const offset = Math.max(options?.offset ?? 0, 0);
+
+  const conditions = [];
+  const rawStatus = options?.status?.trim();
+  if (rawStatus && rawStatus !== "all") {
+    if (rawStatus === "overdue") {
+      conditions.push(and(eq(loans.status, "borrowed"), lt(loans.dueDate, todayWib)));
+    } else if (rawStatus === "borrowed") {
+      conditions.push(and(eq(loans.status, "borrowed"), gte(loans.dueDate, todayWib)));
+    } else if (
+      rawStatus === "pending_approval" ||
+      rawStatus === "returned" ||
+      rawStatus === "cancelled"
+    ) {
+      conditions.push(eq(loans.status, rawStatus));
+    }
+  }
+
+  const trimmedQuery = options?.query?.trim() ?? "";
+  if (trimmedQuery) {
+    const pattern = `%${escapeLikePattern(trimmedQuery)}%`;
+    conditions.push(
+      sql`(
+        ${tickets.code} ilike ${pattern} escape '\\'
+        or ${loans.purpose} ilike ${pattern} escape '\\'
+        or coalesce(${loans.department}, '') ilike ${pattern} escape '\\'
+        or coalesce(${loans.borrowerName}, '') ilike ${pattern} escape '\\'
+        or exists (
+          select 1
+          from public.loan_items li
+          inner join public.inventory_items ii on ii.id = li.item_id
+          where li.loan_id = ${loans.id}
+            and ii.name ilike ${pattern} escape '\\'
+        )
+      )`,
+    );
+  }
+
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+  const [countResult, rows] = await Promise.all([
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(loans)
+      .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+      .where(whereClause),
+    db
+      .select({
+        id: loans.id,
+        ticketId: loans.ticketId,
+        ticketCode: tickets.code,
+        borrowerName: loans.borrowerName,
+        borrowerContact: loans.borrowerContact,
+        department: loans.department,
+        purpose: loans.purpose,
+        borrowDate: loans.borrowDate,
+        dueDate: loans.dueDate,
+        returnedAt: loans.returnedAt,
+        returnPhotoPath: loans.returnPhotoPath,
+        returnPhotoDeletedAt: loans.returnPhotoDeletedAt,
+        note: loans.note,
+        returnConditionNote: loans.returnConditionNote,
+        status: loans.status,
+        createdAt: loans.createdAt,
+      })
+      .from(loans)
+      .innerJoin(tickets, eq(loans.ticketId, tickets.id))
+      .where(whereClause)
+      .orderBy(desc(loans.createdAt), desc(loans.id))
+      .limit(limit)
+      .offset(offset),
+  ]);
+
+  const totalCount = Number(countResult[0]?.total ?? 0);
+  const itemsMap = await fetchItemsMapForLoans(rows.map((r) => r.id));
+
+  const items = rows.map((row): AdminLoanView => ({
+    id: row.id,
+    ticketId: row.ticketId,
+    ticketCode: row.ticketCode,
+    borrowerName: row.borrowerName,
+    borrowerContact: row.borrowerContact,
+    department: row.department,
+    purpose: row.purpose,
+    borrowDate: row.borrowDate,
+    dueDate: row.dueDate,
+    returnedAt: row.returnedAt ? row.returnedAt.toISOString() : null,
+    note: row.note,
+    returnConditionNote: row.returnConditionNote,
+    hasReturnPhoto: Boolean(row.returnPhotoPath && !row.returnPhotoDeletedAt),
+    returnPhotoDeleted: Boolean(row.returnPhotoDeletedAt),
+    status: row.status,
+    effectiveStatus: computeEffectiveLoanStatus(row.status, row.dueDate, todayWib),
+    items: itemsMap.get(row.id) ?? [],
+    createdAt: row.createdAt.toISOString(),
+  }));
+
+  return {
+    items,
+    totalCount,
+    limit,
+    offset,
+    truncated: offset + items.length < totalCount,
+  };
+}
+
 /**
  * Full loan list exclusively for authenticated Admin Panel (`/admin/inventaris`).
  */
@@ -1160,77 +1299,10 @@ export async function listAdminLoans(options?: {
   status?: string;
   query?: string;
   limit?: number;
+  offset?: number;
 }): Promise<AdminLoanView[]> {
-  const db = getDb();
-  const todayWib = getTodayWibDateString();
-  const limit = Math.min(Math.max(options?.limit ?? 60, 1), 150);
-
-  const rows = await db
-    .select({
-      id: loans.id,
-      ticketId: loans.ticketId,
-      ticketCode: tickets.code,
-      borrowerName: loans.borrowerName,
-      borrowerContact: loans.borrowerContact,
-      department: loans.department,
-      purpose: loans.purpose,
-      borrowDate: loans.borrowDate,
-      dueDate: loans.dueDate,
-      returnedAt: loans.returnedAt,
-      returnPhotoPath: loans.returnPhotoPath,
-      returnPhotoDeletedAt: loans.returnPhotoDeletedAt,
-      note: loans.note,
-      returnConditionNote: loans.returnConditionNote,
-      status: loans.status,
-      createdAt: loans.createdAt,
-    })
-    .from(loans)
-    .innerJoin(tickets, eq(loans.ticketId, tickets.id))
-    .orderBy(desc(loans.createdAt))
-    .limit(limit);
-
-  const itemsMap = await fetchItemsMapForLoans(rows.map((r) => r.id));
-  const normalizedQuery = options?.query?.trim().toLowerCase() ?? "";
-
-  return rows
-    .map((row): AdminLoanView => ({
-      id: row.id,
-      ticketId: row.ticketId,
-      ticketCode: row.ticketCode,
-      borrowerName: row.borrowerName,
-      borrowerContact: row.borrowerContact,
-      department: row.department,
-      purpose: row.purpose,
-      borrowDate: row.borrowDate,
-      dueDate: row.dueDate,
-      returnedAt: row.returnedAt ? row.returnedAt.toISOString() : null,
-      note: row.note,
-      returnConditionNote: row.returnConditionNote,
-      hasReturnPhoto: Boolean(row.returnPhotoPath && !row.returnPhotoDeletedAt),
-      returnPhotoDeleted: Boolean(row.returnPhotoDeletedAt),
-      status: row.status,
-      effectiveStatus: computeEffectiveLoanStatus(row.status, row.dueDate, todayWib),
-      items: itemsMap.get(row.id) ?? [],
-      createdAt: row.createdAt.toISOString(),
-    }))
-    .filter((loan) => {
-      if (options?.status && options.status !== "all" && loan.effectiveStatus !== options.status) {
-        return false;
-      }
-      if (normalizedQuery) {
-        const haystack = [
-          loan.ticketCode,
-          loan.purpose,
-          loan.department ?? "",
-          loan.borrowerName ?? "",
-          ...loan.items.map((i) => i.itemName),
-        ]
-          .join(" ")
-          .toLowerCase();
-        return haystack.includes(normalizedQuery);
-      }
-      return true;
-    });
+  const result = await queryAdminLoans(options);
+  return result.items;
 }
 
 export interface DesyncedInventoryRow {

@@ -220,35 +220,54 @@ Notifikasi Telegram bersifat **opsional per layanan**. Jika sedang dimatikan ata
 4. Masuk ke setiap topik di grup Telegram dan kirim perintah `/id`. Bot akan membalas **Chat ID** (contoh `-1002345678901`) dan **Thread ID** (contoh `4`).
 5. Salin angka tersebut ke kolom layanan terkait di `/admin/telegram`, centang **Aktifkan notifikasi Telegram**, klik **Kirim Pesan Uji**, lalu klik **Simpan Pengaturan Routing**.
 
-### 4.3 Transfer Kepemilikan Bot & Pergantian Anggota Grup CP
+### 4.3 Transfer Kepemilikan Bot, Rotasi Token, & Pergantian Anggota Grup CP (`[TINDAKAN MANUSIA]`)
 
-1. Pengurus lama membuka `@BotFather` di Telegram → kirim `/mybots`.
-2. Pilih bot Portal E-BIO → klik **Transfer Ownership** → masukkan username Telegram pengurus inti periode baru.
-3. **Keluarkan anggota CP lama dari grup Telegram CP:** Karena setiap pesan notifikasi tiket di grup CP memuat tautan pelacakan bertoken, seluruh anggota aktif grup Telegram CP dapat melihat semua tautan pelacakan di topik grup. Segera keluarkan anggota yang sudah tidak bertugas dari grup CP, dan gunakan tombol **Buat tautan lacak baru** (khusus Admin Penuh di `/admin/tiket/[id]`) untuk merotasi tautan tiket aktif yang sensitif apabila diperlukan.
+Lakukan seluruh langkah berikut **berurutan** setiap kali pergantian periode / pengurus CP:
+
+1. **Prasyarat Wajib Sebelum Transfer di `@BotFather`:**
+   - Akun Telegram penerima (pengurus inti periode baru) **wajib sudah mengaktifkan verifikasi dua langkah (2FA / Cloud Password) minimal 7 hari sebelumnya** (aturan keamanan resmi Telegram; jika belum 7 hari, tombol transfer akan ditolak).
+   - Akun Telegram penerima **wajib pernah mengirim `/start`** (atau setidaknya 1 pesan) langsung ke bot Portal E-BIO agar muncul di daftar kandidat transfer `@BotFather`.
+2. **Transfer Kepemilikan Bot:**
+   - Pengurus lama membuka **`@BotFather`** → kirim `/mybots` → pilih bot Portal E-BIO → **Transfer Ownership** → **Choose Recipient** → masukkan username Telegram pengurus inti baru → konfirmasi dengan 2FA.
+3. **Rotasi Token Bot (Disarankan Saat Pergantian Kabinet):**
+   - Setelah kepemilikan berpindah, pengurus baru membuka `@BotFather` → `/mybots` → pilih bot → **API Token** → **Revoke current token** untuk mendapatkan token baru (memutus salinan token lama yang mungkin tersimpan di perangkat pengurus demisioner).
+   - Salin token baru ke **Vercel → Settings → Environment Variables → `TELEGRAM_BOT_TOKEN`** → **Redeploy** → buka `/admin/telegram` lalu klik **Cek Koneksi Bot** dan **Pasang Webhook Otomatis**.
+4. **Keluarkan Pengurus Lama dari Grup Telegram CP (WAJIB — Jangan Terlewat!):**
+   - Menghapus email pengurus lama dari _Whitelist Admin_ **tidak otomatis** mencabut akses tombol `Ambil`/`Selesai` di Telegram, karena verifikasi tombol menggunakan keanggotaan grup CP secara _real-time_ (`getChatMember`). Selain itu, seluruh anggota grup Telegram CP dapat melihat semua tautan pelacakan bertoken di topik grup.
+   - Buka **Info Grup CP → Anggota**, keluarkan segera seluruh akun Telegram pengurus yang sudah tidak bertugas / demisioner. Begitu dikeluarkan, akses perintah `/status`, `/id`, dan tombol `Ambil`/`Selesai` langsung terblokir seketika.
+   - Jika ada tiket aktif yang bersifat sensitif, buka `/admin/tiket/[id]` sebagai **Admin Penuh** lalu tekan **Buat tautan lacak baru** untuk merotasi tokennya.
 
 ---
 
-## 5. Panduan Ganti Domain di Tengah Kepengurusan (5 Menit)
+## 5. Panduan Ganti Domain di Tengah Kepengurusan (`[TINDAKAN MANUSIA]`)
 
-Jika portal awalnya memakai alamat bawaan `portal-ebio-v2.vercel.app` lalu suatu saat organisasi membeli domain resmi (misalnya `ebio.my.id`), **tidak perlu mengubah satu baris kode pun**. Ikuti 5 langkah berurutan ini:
+Jika portal awalnya memakai alamat bawaan `portal-ebio-v2.vercel.app` lalu organisasi membeli atau mengganti domain resmi (misalnya `ebio.my.id`), **tidak perlu mengubah kode program**, namun seluruh 8 langkah di bawah wajib dilakukan tuntas agar tidak terjadi redirect loop, gagal login, atau tautan/QR rusak:
 
-1. **Sambungkan Domain di Vercel:**
-   - Buka dashboard **Vercel → Project Portal E-BIO → Settings → Domains** → klik **Add** → masukkan domain baru (mis. `ebio.my.id`).
-   - Ikuti catatan DNS (`A` record / `CNAME`) yang ditampilkan Vercel di dashboard penyedia domain (Niagahoster / DomaiNesia / Cloudflare / dll.), tunggu hingga status di Vercel hijau (**Valid Configuration** & SSL aktif).
-2. **Perbarui `NEXT_PUBLIC_APP_URL` di Vercel:**
-   - Buka **Vercel → Settings → Environment Variables**.
-   - Ubah nilai `NEXT_PUBLIC_APP_URL` menjadi `https://ebio.my.id` _(tanpa garis miring `/` di akhir)_.
-   - Buka tab **Deployments** → klik menu titik tiga pada deploy terbaru → klik **Redeploy** agar seluruh shortlink, QR code, dan metadata OG otomatis memakai domain baru.
-3. **Tambahkan Domain Baru di Supabase Auth:**
+1. **Sambungkan Domain Utama & `www.` di Vercel:**
+   - Buka **Vercel → Project Portal E-BIO → Settings → Domains** → klik **Add** → tambahkan **kedua** alamat: domain utama (`ebio.my.id`) dan versi `www.` (`www.ebio.my.id`).
+   - Atur `ebio.my.id` sebagai domain kanonik utama dan pastikan `www.ebio.my.id` diarahkan (_Redirect 308_) otomatis ke `https://ebio.my.id`.
+   - Ikuti catatan DNS (`A` record / `CNAME`) di penyedia domain (Niagahoster / DomaiNesia / Cloudflare / dll.), tunggu hingga status kedua domain di Vercel hijau (**Valid Configuration** & SSL aktif).
+   - **Pertahankan domain lama (`portal-ebio-v2.vercel.app` atau domain periode sebelumnya) tetap aktif me-redirect** ke domain baru agar tautan di pesan WA lama, pesan Telegram lama, dan QR Code yang sudah tercetak tidak mati mendadak.
+2. **Blokir Domain Lama di Pengaturan Shortener (Cegah Redirect Loop):**
+   - Buka **Admin Panel → Pengaturan → tab Shortener & Retensi**, tambahkan nama domain lama (mis. `portal-ebio-v2.vercel.app`) ke daftar **Domain Tujuan Diblokir** lalu simpan. Ini mencegah pengguna membuat shortlink di domain baru yang mengarah kembali ke domain lama sehingga memicu lingkaran pengalihan (_redirect loop_).
+3. **Perbarui `NEXT_PUBLIC_APP_URL` & Redeploy Tanpa Build Cache:**
+   - Buka **Vercel → Settings → Environment Variables** → ubah `NEXT_PUBLIC_APP_URL` menjadi `https://ebio.my.id` _(tanpa garis miring `/` di akhir)_.
+   - Buka tab **Deployments** → klik menu titik tiga pada deploy produksi terbaru → klik **Redeploy** dan **hapus centang _Use existing Build Cache_** agar seluruh halaman statis, shortlink, QR Code, dan metadata OG terbangun ulang bersih memakai domain baru.
+4. **Tambahkan Domain Baru di Supabase Auth (Pertahankan Callback Cadangan Sementara):**
    - Buka **Supabase Dashboard → Authentication → URL Configuration**.
    - Ubah **Site URL** menjadi `https://ebio.my.id`.
-   - Di **Redirect URLs**, tambahkan `https://ebio.my.id/auth/callback` dan `https://ebio.my.id/**` → klik **Save**.
-4. **Perbarui Domain di Google Auth Platform & Search Console:**
-   - Buka **Google Cloud Console → Google Auth Platform → Branding**.
-   - Perbarui **Application home page** (`https://ebio.my.id`), **Privacy policy link** (`https://ebio.my.id/privasi`), dan tambahkan `ebio.my.id` di **Authorized domains** → **Save**.
-   - Daftarkan `https://ebio.my.id` di **Google Search Console** agar kepemilikan domain baru terverifikasi.
-5. **Hubungkan Ulang Webhook Telegram (1 Klik):**
-   - Login ke `https://ebio.my.id/admin/telegram` → klik tombol **Pasang Webhook Otomatis** sekali saja agar Telegram mengirim callback tombol `Ambil`/`Selesai` ke domain baru.
+   - Di **Redirect URLs**, tambahkan `https://ebio.my.id/auth/callback` dan `https://ebio.my.id/**` → klik **Save**. **Jangan langsung menghapus** URL callback domain lama selama masa transisi 1–2 minggu sebagai cadangan apabila perlu rollback cepat; hapus URL lama setelah domain baru terbukti stabil.
+5. **Perbarui Google Auth Platform & Verifikasi Search Console (DNS TXT):**
+   - Verifikasi kepemilikan domain baru di **Google Search Console** menggunakan metode **Domain Property (DNS TXT record)** lebih dulu (lebih tahan lama daripada file HTML satu halaman).
+   - Buka **Google Cloud Console → Google Auth Platform → Branding** → perbarui **Application home page** (`https://ebio.my.id`), **Privacy policy link** (`https://ebio.my.id/privasi`), dan tambahkan `ebio.my.id` ke **Authorized domains** (pertahankan domain lama sementara sebagai cadangan hingga stabil) → **Save**.
+6. **Hubungkan Ulang Webhook Telegram & Cek Antrean Lama:**
+   - Login ke `https://ebio.my.id/admin/telegram` → klik **Pasang Webhook Otomatis** sekali saja agar callback tombol `Ambil`/`Selesai` masuk ke domain baru.
+   - _(Catatan antrean Telegram)_: Pesan yang sudah masuk antrean `pending` di database _sebelum_ penggantian domain akan tetap membawa URL domain lama di isi pesannya. Pastikan domain lama masih aktif me-redirect ke domain baru agar tautan di pesan tersebut tetap bisa dibuka.
+7. **Dampak Cookie, Login Ulang, & `localStorage` Pengunjung:**
+   - Cookie sesi login terikat pada nama domain, sehingga seluruh pengurus harus **login ulang** di `https://ebio.my.id/admin`.
+   - Data profil isi-otomatis peminta (`localStorage` nama/NRP/WA) juga terikat pada domain browser; pengunjung cukup mengisi ulang sekali di domain baru.
+8. **Audit QR Code Tercetak:**
+   - Seluruh QR Code shortlink yang sudah tercetak di poster, banner, atau tempelan sekretariat mengarah permanen ke domain lama yang tertulis di dalamnya. Selama domain lama masih aktif dan me-redirect ke domain baru, QR tersebut tetap jalan. Jika domain lama akan berhenti diperpanjang, **cetak ulang seluruh QR Code** dari `/admin/shortener` paling lambat 30 hari sebelum domain lama habis.
 
 > **Pengingat perpanjangan domain:** Catat tanggal jatuh tempo domain di Bagian 2 dokumen ini dan pasang pengingat kalender organisasi **30 hari sebelum habis masa aktif**.
 
@@ -291,6 +310,19 @@ Agar pengurus langsung mendapat peringatan bila situs mati, database Supabase te
 - **Muncul halaman "Akun belum terdaftar sebagai pengurus":** Email Google yang dipilih belum ditambahkan di **Admin Panel → Pengaturan → Whitelist Admin**, atau status akunnya masih _Nonaktif_. Pastikan ejaan email persis sama.
 - **Muncul peringatan Google "Access blocked / App has not completed verification":** Buka **Google Cloud Console → Google Auth Platform → Audience** dan pastikan statusnya **In production** (bukan _Testing_).
 - **Setelah pilih akun Google malah kembali ke halaman login:** Pastikan URL domain aktif sudah terdaftar di **Supabase → Authentication → URL Configuration → Redirect URLs** (`https://<domain>/auth/callback`).
+
+### Pemulihan Darurat Jika Terkunci Keluar (0 Admin Aktif)
+
+Sistem sudah dilengkapi kunci database untuk mencegah 2 admin terakhir saling menonaktifkan secara bersamaan. Namun apabila dalam keadaan darurat tidak ada satu pun akun **Admin Penuh** yang bisa masuk (misalnya pemilik email terakhir lupa akses Google-nya):
+
+1. Login ke **Supabase Dashboard** menggunakan akun organisasi E-BIO (lihat Bagian 2).
+2. Buka menu **Table Editor → tabel `admins`** (di skema `public`).
+3. Klik **Insert row** (atau klik baris email pengurus yang sudah ada untuk mengeditnya):
+   - `email`: isi email Google pengurus inti yang aktif (huruf kecil semua, tanpa spasi).
+   - `name`: nama pengurus.
+   - `role`: pilih **`admin`** (bukan `operator`).
+   - `active`: centang **`true`**.
+4. Klik **Save**. Tunggu maksimal 30 detik (atau langsung coba login di `/admin`), akun tersebut langsung dapat masuk sebagai **Admin Penuh** untuk merapikan kembali daftar Whitelist Admin.
 
 ### Notifikasi Telegram tidak masuk ke grup CP
 

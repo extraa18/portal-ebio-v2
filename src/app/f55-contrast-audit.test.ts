@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 
 function relativeLuminance(hex: string): number {
   const clean = hex.replace("#", "");
-  const rgb = [
+  const [r = 0, g = 0, b = 0] = [
     parseInt(clean.slice(0, 2), 16) / 255,
     parseInt(clean.slice(2, 4), 16) / 255,
     parseInt(clean.slice(4, 6), 16) / 255,
   ].map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
-  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 function contrastRatio(hexA: string, hexB: string): number {

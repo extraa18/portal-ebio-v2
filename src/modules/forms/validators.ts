@@ -27,8 +27,12 @@ function parseUtcDateOnly(dateStr: string): Date | null {
   return dt;
 }
 
+const MS_PER_DAY = 86_400_000;
+export const MAX_FUTURE_DATE_DAYS = 730;
+
 /**
- * Counts Mon-Fri working days from `fromDateStr` (exclusive) up to `toDateStr` (inclusive).
+ * Counts Mon-Fri working days from `fromDateStr` (exclusive) up to `toDateStr` (inclusive)
+ * using O(1) closed-form calendar math (no day-by-day loop, F-29).
  * Returns negative count if `toDateStr` is earlier than `fromDateStr`, or 0 if same day.
  */
 export function countWorkingDaysBetween(fromDateStr: string, toDateStr: string): number {
@@ -36,21 +40,37 @@ export function countWorkingDaysBetween(fromDateStr: string, toDateStr: string):
   const end = parseUtcDateOnly(toDateStr);
   if (!start || !end) return 0;
 
-  if (end.getTime() === start.getTime()) return 0;
+  const totalDays = Math.round((end.getTime() - start.getTime()) / MS_PER_DAY);
+  if (totalDays === 0) return 0;
 
-  const direction = end.getTime() > start.getTime() ? 1 : -1;
-  let workingDays = 0;
-  const cursor = new Date(start.getTime());
+  const sign = totalDays > 0 ? 1 : -1;
+  const absDays = Math.abs(totalDays);
+  const fullWeeks = Math.floor(absDays / 7);
+  const remainder = absDays % 7;
 
-  while (cursor.getTime() !== end.getTime()) {
-    cursor.setUTCDate(cursor.getUTCDate() + direction);
-    const day = cursor.getUTCDay();
+  let workingDays = fullWeeks * 5;
+  const startDay = start.getUTCDay();
+
+  for (let offset = 1; offset <= remainder; offset++) {
+    const day = (((startDay + sign * offset) % 7) + 7) % 7;
     if (day !== 0 && day !== 6) {
-      workingDays += direction;
+      workingDays += 1;
     }
   }
 
-  return workingDays;
+  return sign * workingDays;
+}
+
+export function isDateTooFarInFutureWib(
+  dateStr: string,
+  maxDays: number = MAX_FUTURE_DATE_DAYS,
+  now: Date = new Date(),
+): boolean {
+  const target = parseUtcDateOnly(dateStr);
+  const today = parseUtcDateOnly(getTodayWibDateString(now));
+  if (!target || !today) return false;
+  const diffDays = Math.round((target.getTime() - today.getTime()) / MS_PER_DAY);
+  return diffDays > maxDays;
 }
 
 export function isDateInPastWib(dateStr: string, now: Date = new Date()): boolean {
@@ -320,6 +340,10 @@ export function validateFormSubmission(
       }
       if (field.dateRule === "not-past" && isDateInPastWib(strValue, now)) {
         fieldErrors[field.name] = `${field.label} tidak boleh di masa lalu.`;
+        continue;
+      }
+      if (isDateTooFarInFutureWib(strValue, MAX_FUTURE_DATE_DAYS, now)) {
+        fieldErrors[field.name] = `${field.label} maksimal 2 tahun ke depan.`;
         continue;
       }
       if (

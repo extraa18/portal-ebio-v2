@@ -123,6 +123,34 @@ describe("working days & WIB deadline checks", () => {
     // Past date is not a tight warning — it's a hard error handled by isDateInPastWib
     expect(isTightDeadlineWib("2026-12-15", 3, FIXED_NOW)).toBe(false);
   });
+
+  it("computes multi-millennium working day spans in O(1) time and rejects dates > 2 years ahead (F-29)", () => {
+    const startMs = performance.now();
+    const days = countWorkingDaysBetween("2026-12-16", "9999-12-31");
+    const elapsedMs = performance.now() - startMs;
+
+    // Must match exact calendar weekday count without looping 2.9 million times
+    expect(days).toBe(2080067);
+    expect(elapsedMs).toBeLessThan(20);
+
+    // Negative spans match weekday semantics accurately
+    expect(countWorkingDaysBetween("2026-12-21", "2026-12-18")).toBe(-1);
+    expect(countWorkingDaysBetween("2026-12-19", "2026-12-18")).toBe(-1);
+    expect(countWorkingDaysBetween("2026-12-18", "2026-12-16")).toBe(-2);
+
+    // Form submission rejects dates more than 2 years in the future
+    const farFuture = validateFormSubmission(
+      SURAT_FORM_CONFIG,
+      { ...VALID_SURAT_INPUT, tanggalAcara: "9999-12-31", deadlineSurat: "2029-06-01" },
+      MOCK_DYNAMIC_OPTIONS,
+      { now: FIXED_NOW },
+    );
+    expect(farFuture.ok).toBe(false);
+    if (!farFuture.ok) {
+      expect(farFuture.fieldErrors.tanggalAcara).toBeDefined();
+      expect(farFuture.fieldErrors.deadlineSurat).toBeDefined();
+    }
+  });
 });
 
 describe("validateFormSubmission on SURAT_FORM_CONFIG", () => {

@@ -1,20 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { Card, CardContent } from "@/components/ui/card";
 
 export const metadata: Metadata = {
   title: "Kebijakan Privasi",
   description:
-    "Kebijakan privasi, penggunaan autentikasi Google khusus pengurus, perlindungan data pribadi, dan retensi data otomatis Portal E-BIO PENS.",
+    "Kebijakan privasi, lokasi penyimpanan data, autentikasi Google khusus pengurus, Telegram, penyimpanan browser, dan retensi otomatis Portal E-BIO PENS.",
 };
 
 export default function PrivacyPolicyPage() {
   return (
     <PortalShell>
-      <div className="mx-auto max-w-3xl space-y-8 px-4 py-10 sm:px-6 sm:py-14">
-        <div className="space-y-4">
+      <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6 sm:py-12">
+        <div className="space-y-3">
           <Link
             href="/"
             className="text-navy-700 hover:text-navy-900 inline-flex items-center gap-1.5 text-sm font-semibold hover:underline"
@@ -23,111 +23,130 @@ export default function PrivacyPolicyPage() {
             <span>Kembali ke Beranda</span>
           </Link>
 
-          <div className="space-y-2">
-            <div className="border-navy-200 bg-navy-50 text-navy-800 inline-flex items-center gap-2 rounded-md border px-2.5 py-1 font-mono text-xs font-semibold">
-              <ShieldCheck className="size-3.5" aria-hidden="true" />
-              <span>PRIVASI &amp; RETENSI DATA</span>
-            </div>
+          <div className="space-y-1.5">
             <h1 className="font-heading text-navy-900 text-3xl font-extrabold tracking-tight sm:text-4xl">
               Kebijakan Privasi Portal E-BIO PENS
             </h1>
             <p className="text-foreground-muted text-sm leading-relaxed">
-              Dikelola oleh Organisasi E-BIO (EEPIS Bidikmisi Organization) Politeknik Elektronika
-              Negeri Surabaya. Terakhir diperbarui: Desember 2026.
+              Dikelola oleh Organisasi E-BIO (EEPIS Bidikmisi Organization) PENS. Diperbarui:
+              Desember 2026.
             </p>
           </div>
         </div>
 
         <Card>
-          <CardContent className="text-foreground space-y-8 p-6 text-sm leading-relaxed sm:p-8">
+          <CardContent className="text-foreground space-y-7 p-6 text-sm leading-relaxed sm:p-8">
             <section className="space-y-2.5">
               <h2 className="font-heading text-navy-900 text-lg font-bold">
-                1. Ruang Lingkup Layanan
-              </h2>
-              <p>
-                Portal E-BIO PENS menyediakan layanan operasional organisasi meliputi pengajuan
-                Permintaan Surat (Sekretaris), Request &amp; Konsul Desain (MEDFO), peminjaman dan
-                pengembalian Inventaris E-BIO, pelacakan status tiket, serta pemendek tautan resmi
-                kegiatan.
-              </p>
-            </section>
-
-            <section className="space-y-3">
-              <h2 className="font-heading text-navy-900 text-lg font-bold">
-                2. Data yang Dikumpulkan dan Tujuannya
+                1. Data yang Dikumpulkan dan Tujuannya
               </h2>
               <ul className="list-disc space-y-2 pl-5">
                 <li>
                   <strong>Formulir Layanan SOP &amp; Inventaris:</strong> Nama penanggung jawab,
                   NRP, nomor WhatsApp, departemen, detail kegiatan, serta foto bukti pengembalian
-                  barang. Data ini hanya dipakai oleh pengurus/CP layanan terkait untuk memproses
-                  permohonan dan melakukan koordinasi.
+                  barang. Data hanya dipakai oleh pengurus/CP layanan terkait untuk memproses
+                  permohonan dan koordinasi.
                 </li>
                 <li>
                   <strong>Pemendek Tautan:</strong> Saat tautan pendek dikunjungi, sistem mencatat
-                  waktu klik, kategori perangkat (ponsel/desktop/tablet), domain perujuk, dan hash
-                  satu arah alamat IP (<em>salted SHA-256</em>) guna menghitung statistik agregat
-                  serta mencegah penyalahgunaan. Portal tidak menyimpan alamat IP mentah.
+                  waktu klik, kategori perangkat, domain perujuk, dan hash satu arah alamat IP (
+                  <em>salted SHA-256</em>) untuk statistik agregat dan anti-penyalahgunaan. Alamat
+                  IP mentah tidak disimpan.
                 </li>
                 <li>
-                  <strong>Masuk dengan Google (Khusus Pengurus / Admin):</strong> Fitur masuk dengan
-                  akun Google hanya diperuntukkan bagi pengurus E-BIO yang terdaftar pada daftar
-                  akses (<em>whitelist</em>). Portal hanya membaca <strong>alamat email</strong> dan{" "}
-                  <strong>nama profil dasar</strong> untuk memverifikasi izin akses ke Admin Panel.
-                  Portal tidak meminta akses ke Google Drive, Gmail, Kalender, maupun data Google
-                  lainnya, serta tidak pernah menjual atau membagikan data akun kepada pihak ketiga.
+                  <strong>Masuk dengan Google (Khusus Pengurus):</strong> Hanya untuk pengurus E-BIO
+                  yang terdaftar di daftar akses admin. Portal hanya membaca{" "}
+                  <strong>alamat email</strong> dan <strong>nama profil dasar</strong> untuk
+                  verifikasi izin Admin Panel; tidak meminta akses Google Drive, Gmail, Kalender,
+                  maupun membagikan data ke pihak ketiga.
                 </li>
               </ul>
             </section>
 
             <section className="space-y-2.5">
               <h2 className="font-heading text-navy-900 text-lg font-bold">
-                3. Perlindungan Data Pribadi pada Halaman Publik
+                2. Lokasi Penyimpanan &amp; Pemrosesan Data
               </h2>
               <p>
-                Halaman pelacakan tiket (<code className="font-mono">/lacak/[kode]-[token]</code>)
-                memerlukan kode lacak lengkap dengan token acak 8 karakter yang diberikan saat
-                pengajuan — kode tiket pendek saja tidak dapat digunakan untuk menebak atau membuka
-                tiket orang lain. Halaman pelacakan hanya menampilkan nomor tiket, jenis layanan,
-                departemen, tenggat waktu, status progres, dan catatan publik dari pengurus. Nama
-                peminta, NRP, nomor WhatsApp, catatan internal pengurus, serta foto bukti
-                pengembalian inventaris tidak pernah ditampilkan ke publik.
-              </p>
-              <p>
-                Untuk mencegah kebocoran tautan, halaman pelacakan diproteksi oleh tag{" "}
-                <code className="font-mono">noindex, nofollow</code>, header{" "}
-                <code className="font-mono">Cache-Control: no-store</code> dan{" "}
-                <code className="font-mono">Referrer-Policy: no-referrer</code>, serta pembatasan
-                laju (<em>rate limit</em>) khusus percobaan tebakan. Apabila tautan lacak tidak
-                sengaja tersebar, Admin Penuh dapat membuat tautan lacak baru melalui Admin Panel
-                sehingga tautan lama langsung tidak berlaku.
-              </p>
-              <p>
-                Riwayat publik pada halaman Inventaris hanya menampilkan kode tiket, status,
-                departemen, rentang tanggal, dan daftar barang — tanpa nama peminjam, keperluan,
-                nomor kontak, maupun tautan lacak bertoken. Foto bukti pengembalian disimpan di
-                penyimpanan privat terproteksi dan hanya dapat dilihat oleh pengurus yang telah
-                login melalui tautan bertanda tangan yang kedaluwarsa otomatis.
-              </p>
-              <p>
-                <strong>Catatan log akses server:</strong> Seperti situs web pada umumnya, alamat
-                jalur HTTP yang diakses (termasuk jalur{" "}
-                <code className="font-mono">/lacak/...</code>) dapat tercatat sementara pada log
-                akses infrastruktur hosting (Vercel) sesuai masa simpan log platform. Mohon simpan
-                tautan lacak secara pribadi, tidak membagikannya ke forum publik, dan hubungi
-                pengurus untuk merotasi tautan apabila diperlukan.
+                Database dan penyimpanan berkas privat Portal E-BIO di-hosting di{" "}
+                <strong>Supabase (region ap-south-1 / Mumbai)</strong> dan aplikasi web dijalankan
+                pada infrastruktur <strong>Vercel</strong>. Kedua penyedia layanan infrastruktur ini
+                berada <strong>di luar Indonesia</strong>.
               </p>
             </section>
 
-            <section className="space-y-3">
+            <section className="space-y-2.5">
               <h2 className="font-heading text-navy-900 text-lg font-bold">
-                4. Masa Simpan &amp; Pembersihan Data Otomatis
+                3. Pelacakan Publik, Log Permintaan Vercel &amp; Telegram
               </h2>
               <p>
-                Untuk menjaga privasi anggota dan efisiensi penyimpanan, portal menjalankan
-                pembersihan data otomatis setiap hari sesuai aturan retensi berikut (dapat ditinjau
-                pengurus):
+                Halaman pelacakan (<code className="font-mono">/lacak/[kode]-[token]</code>)
+                memerlukan kode tiket lengkap dengan token acak 8 karakter, diproteksi{" "}
+                <code className="font-mono">noindex, nofollow</code>,{" "}
+                <code className="font-mono">Cache-Control: no-store</code>, dan{" "}
+                <code className="font-mono">Referrer-Policy: no-referrer</code>. Nama peminta, NRP,
+                nomor WhatsApp, catatan internal pengurus, dan foto bukti pengembalian tidak pernah
+                ditampilkan di halaman publik maupun riwayat inventaris.
               </p>
+              <p>
+                <strong>Log permintaan Vercel:</strong> Jalur URL yang diakses (termasuk token pada{" "}
+                <code className="font-mono">/lacak/[kode]-[token]</code>) tercatat sementara pada
+                log permintaan infrastruktur Vercel sesuai masa simpan log platform. Simpan tautan
+                lacak secara pribadi dan hubungi admin untuk membuat tautan lacak baru bila tautan
+                sempat tersebar.
+              </p>
+              <p>
+                <strong>Notifikasi Telegram grup CP:</strong> Bila integrasi Telegram aktif,
+                ringkasan pengajuan dan tautan lacak dikirim ke grup Telegram pengurus/CP layanan
+                terkait agar cepat ditangani. Baris antrean notifikasi di database ikut dibersihkan
+                saat retensi berjalan, namun{" "}
+                <strong>
+                  pesan Telegram yang sudah terkirim ke grup CP tidak ikut terhapus otomatis
+                </strong>{" "}
+                oleh sistem.
+              </p>
+            </section>
+
+            <section className="space-y-2.5">
+              <h2 className="font-heading text-navy-900 text-lg font-bold">
+                4. Penyimpanan di Browser (localStorage &amp; sessionStorage)
+              </h2>
+              <ul className="list-disc space-y-1.5 pl-5">
+                <li>
+                  <strong>
+                    <code className="font-mono">localStorage</code> (profil PJ):
+                  </strong>{" "}
+                  Menyimpan departemen, nama, NRP, dan nomor WhatsApp terakhir selama maksimal{" "}
+                  <strong>30 hari</strong> agar pengajuan berikutnya lebih cepat.
+                </li>
+                <li>
+                  <strong>
+                    <code className="font-mono">localStorage</code> (draft formulir &amp; riwayat
+                    shortlink):
+                  </strong>{" "}
+                  Draft formulir tersimpan otomatis maksimal <strong>24 jam</strong>; riwayat tautan
+                  pendek tersimpan lokal di perangkat Anda.
+                </li>
+                <li>
+                  <strong>
+                    <code className="font-mono">sessionStorage</code> (ringkasan konfirmasi):
+                  </strong>{" "}
+                  Menyimpan kode tiket dan tautan WhatsApp terakhir selama maksimal{" "}
+                  <strong>2 jam</strong> (atau hingga tab ditutup) agar tidak hilang bila halaman
+                  tidak sengaja dimuat ulang.
+                </li>
+              </ul>
+              <p>
+                Jika menggunakan komputer bersama, klik tombol <strong>Hapus data tersimpan</strong>{" "}
+                yang tersedia di setiap formulir untuk menghapus profil, draft, dan ringkasan
+                konfirmasi sekaligus.
+              </p>
+            </section>
+
+            <section className="space-y-2.5">
+              <h2 className="font-heading text-navy-900 text-lg font-bold">
+                5. Ringkasan Masa Simpan &amp; Retensi Otomatis
+              </h2>
               <ul className="list-disc space-y-1.5 pl-5">
                 <li>
                   <strong>Kontak &amp; identitas pribadi pada tiket selesai:</strong> Dianonimkan
@@ -135,29 +154,35 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong>Foto bukti pengembalian inventaris:</strong> Dihapus permanen dari
-                  penyimpanan setelah <strong>90 hari (3 bulan)</strong> sejak barang dikembalikan.
+                  penyimpanan privat setelah <strong>90 hari (3 bulan)</strong> sejak barang
+                  dikembalikan.
                 </li>
                 <li>
-                  <strong>Catatan klik mentah shortener:</strong> Diringkas menjadi statistik harian
-                  agregat dan dihapus setelah <strong>365 hari (12 bulan)</strong>.
+                  <strong>Antrean notifikasi Telegram di database:</strong> Dianonimkan saat tiket
+                  dianonimkan dan dihapus setelah <strong>180 hari</strong>.
+                </li>
+                <li>
+                  <strong>Catatan klik mentah pemendek tautan:</strong> Diringkas menjadi statistik
+                  harian agregat dan dihapus setelah <strong>365 hari (12 bulan)</strong>.
                 </li>
                 <li>
                   <strong>Arsip tiket lama:</strong> Dihapus otomatis setelah{" "}
-                  <strong>730 hari (2 tahun)</strong>, kecuali ditandai khusus sebagai arsip penting
-                  organisasi oleh pengurus.
+                  <strong>730 hari (2 tahun)</strong> sejak selesai, kecuali ditandai khusus sebagai
+                  arsip permanen organisasi oleh pengurus.
                 </li>
               </ul>
             </section>
 
             <section className="space-y-2.5">
               <h2 className="font-heading text-navy-900 text-lg font-bold">
-                5. Permintaan Koreksi atau Penghapusan Data
+                6. Permintaan Koreksi atau Penghapusan Data lewat CP
               </h2>
               <p>
-                Jika Anda pernah mengajukan layanan di Portal E-BIO PENS dan ingin meminta perbaikan
-                atau penghapusan data pribadi lebih awal dari jadwal retensi otomatis, silakan
-                hubungi Departemen Media &amp; Informasi (MEDFO) atau Sekretaris E-BIO PENS melalui
-                kanal resmi organisasi.
+                Untuk meminta koreksi atau penghapusan data pribadi sebelum jadwal retensi otomatis,
+                hubungi <strong>CP layanan terkait</strong> (Sekretaris E-BIO untuk Surat,
+                Departemen MEDFO untuk Desain/Konsul, atau PJ Inventaris untuk Peminjaman) melalui
+                WhatsApp resmi organisasi dengan menyertakan <strong>kode tiket</strong> dan nomor
+                WhatsApp yang dipakai saat pengajuan.
               </p>
             </section>
           </CardContent>

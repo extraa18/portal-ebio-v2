@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { telegramNotifications, ticketEvents, tickets, type TicketRow } from "@/db/schema";
+import { admins, telegramNotifications, ticketEvents, tickets, type TicketRow } from "@/db/schema";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getPublicTicketByTrackingCode } from "@/modules/tickets/service";
 import { buildPublicTrackingPath } from "@/modules/tickets/tracking-token";
 import {
@@ -29,6 +30,10 @@ import type {
 } from "./types";
 
 const ACTIVE_MEMBER_STATUSES = new Set(["creator", "administrator", "member"]);
+const TELEGRAM_COMMAND_RATE_LIMIT = 15;
+const TELEGRAM_COMMAND_WINDOW_SECONDS = 300;
+const UNAUTHORIZED_COMMAND_REPLY_HTML =
+  "Perintah ini hanya tersedia di grup CP resmi atau melalui pesan pribadi pengurus yang akun Telegram-nya terdaftar di Admin Panel.";
 
 /**
  * Constant-time comparison for webhook secret and cron secret headers.
@@ -106,6 +111,35 @@ function isAuthorizedChatForService(
   return Boolean(target?.enabled && target.chatId.trim() === String(chatId));
 }
 
+async function isAuthorizedCommandSender(message: TelegramMessage): Promise<boolean> {
+  const from = message.from;
+  if (!from || from.is_bot) return false;
+
+  if (message.chat.type === "private") {
+    const db = getDb();
+    const [admin] = await db
+      .select({ id: admins.id })
+      .from(admins)
+      .where(and(eq(admins.active, true), eq(admins.telegramUserId, from.id)))
+      .limit(1);
+    return Boolean(admin);
+  }
+
+  if (message.chat.type === "group" || message.chat.type === "supergroup") {
+    const routing = await getTelegramRouting();
+    if (!isEnabledCpChat(routing, message.chat.id)) {
+      return false;
+    }
+    const membership = await getTelegramChatMember({
+      chatId: message.chat.id,
+      userId: from.id,
+    });
+    return Boolean(membership.ok && ACTIVE_MEMBER_STATUSES.has(membership.result.status));
+  }
+
+  return false;
+}
+
 async function handleBotCommand(message: TelegramMessage, origin: string): Promise<void> {
   const parsed = parseTelegramCommand(message.text);
   if (!parsed) return;
@@ -113,11 +147,38 @@ async function handleBotCommand(message: TelegramMessage, origin: string): Promi
   const chatId = message.chat.id;
   const threadId = message.message_thread_id ?? null;
 
+  // Rate-limit all bot commands per chat+sender to prevent Telegram Bot API quota abuse (F-35)
+  const senderKey = `${chatId}:${message.from?.id ?? "unknown"}`;
+  const rate = await checkRateLimit({
+    namespace: "telegram:cmd",
+    identifier: senderKey,
+    limit: TELEGRAM_COMMAND_RATE_LIMIT,
+    windowSeconds: TELEGRAM_COMMAND_WINDOW_SECONDS,
+  });
+  if (!rate.allowed) {
+    return;
+  }
+
   if (parsed.command === "bantuan") {
     await sendTelegramMessage({
       chatId,
       threadId,
       html: formatHelpCommandReplyHtml(),
+      disableWebPagePreview: true,
+    });
+    return;
+  }
+
+  // F-35: `/status` and `/id` are strictly restricted to active members in official enabled CP groups
+  // or private DMs from active admins whose `telegram_user_id` is registered in `public.admins`.
+  // Unauthorized senders always receive an identical uniform response without revealing ticket existence.
+  const authorized = await isAuthorizedCommandSender(message);
+  if (!authorized) {
+    await sendTelegramMessage({
+      chatId,
+      threadId,
+      html: UNAUTHORIZED_COMMAND_REPLY_HTML,
+      disableWebPagePreview: true,
     });
     return;
   }
@@ -131,6 +192,7 @@ async function handleBotCommand(message: TelegramMessage, origin: string): Promi
         chatTitle: message.chat.title,
         threadId: message.message_thread_id,
       }),
+      disableWebPagePreview: true,
     });
     return;
   }

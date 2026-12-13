@@ -134,8 +134,10 @@ describe("F-15 — Tokenized Tracking Links, Guard Trigger, Rotation & Public Pr
       expect(found).not.toBeNull();
       expect(found?.code).toBe("SRT-0001");
 
-      // Telegram /status rejects short code without leaking token, and accepts full tokenized code with preview disabled
+      // Telegram /status (inside official CP group per F-35) rejects short code without leaking token,
+      // and accepts full tokenized code with link preview disabled
       const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET!;
+      testFetchMocks.telegram.setMemberStatus(-100555666777, 777001, "member");
       testFetchMocks.telegram.calls.length = 0;
 
       const shortStatusRes = await invokeRouteHandler(
@@ -147,7 +149,8 @@ describe("F-15 — Tokenized Tracking Links, Guard Trigger, Rotation & Public Pr
             update_id: 91001,
             message: {
               message_id: 10,
-              chat: { id: 999888, type: "private" },
+              from: { id: 777001, is_bot: false, first_name: "Pengurus CP" },
+              chat: { id: -100555666777, type: "supergroup" },
               text: "/status SRT-0001",
             },
           },
@@ -168,7 +171,8 @@ describe("F-15 — Tokenized Tracking Links, Guard Trigger, Rotation & Public Pr
             update_id: 91002,
             message: {
               message_id: 11,
-              chat: { id: 999888, type: "private" },
+              from: { id: 777001, is_bot: false, first_name: "Pengurus CP" },
+              chat: { id: -100555666777, type: "supergroup" },
               text: `/status SRT-0001-${token}`,
             },
           },

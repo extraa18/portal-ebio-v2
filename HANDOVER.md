@@ -392,12 +392,44 @@ Wajib selesaikan seluruh daftar ini sebelum membuka portal produksi untuk anggot
 
 ### 7.1 Panduan Uji Vercel Preview (Menggunakan Proyek Supabase Dev)
 
-Sebelum menggabungkan perbaikan ke produksi, jalankan uji langsung pada URL **Vercel Preview** (dari branch `fix/audit-fase2`) dengan memastikan seluruh **Preview Environment Variables** di Vercel menunjuk **khusus ke proyek Supabase Dev** (bukan produksi) dan bot Telegram dev (atau kosong). Ganti `<PREVIEW_URL>` dengan URL deploy Preview (mis. `https://portal-ebio-v2-git-fix-audit-fase2-....vercel.app`):
+Sebelum menggabungkan perbaikan ke produksi, jalankan uji langsung pada URL **Vercel Preview** (dari branch `fix/audit-fase2`) dengan memastikan seluruh **Preview Environment Variables** di Vercel menunjuk **khusus ke proyek Supabase Dev** (bukan produksi) dan bot Telegram dev (atau kosong).
+
+#### Daftar Variabel Lingkungan di Vercel Preview (Nama Saja — Tanpa Nilai)
+
+Di **Vercel → Project → Settings → Environment Variables**, pastikan lingkup **Preview** memiliki variabel berikut (semua menunjuk ke proyek **Supabase Dev**):
+
+- **Wajib diisi pada Preview:**
+  - `DATABASE_URL`
+  - `DIRECT_URL`
+  - `NEXT_PUBLIC_SUPABASE_URL`
+  - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+  - `SUPABASE_SERVICE_ROLE_KEY`
+  - `IP_HASH_SALT` _(string acak min. 32 karakter khusus Preview/Dev)_
+  - `CRON_SECRET` _(string acak min. 32 karakter khusus Preview/Dev)_
+- **Otomatis / Opsional pada Preview:**
+  - `NEXT_PUBLIC_APP_URL` — **opsional di Preview**: saat `VERCEL_ENV=preview` dan variabel ini dikosongkan, `src/lib/app-url.ts` otomatis memakai fallback **`https://${VERCEL_URL}`** sehingga build Preview tidak pernah gagal pada URL branch dinamis. Sebaliknya, pada lingkungan **Production**, `NEXT_PUBLIC_APP_URL` **tetap wajib diisi** (build Production gagal bila kosong), dan pada lingkungan **Development/Test** lokal fallback-nya adalah `http://localhost:3000`.
+  - `RETENTION_DRY_RUN_ONLY` _(opsional; disarankan `true` di Preview agar cron/uji tidak menghapus data uji)_
+  - `TELEGRAM_BOT_TOKEN` & `TELEGRAM_WEBHOOK_SECRET` _(opsional; kosongkan di Preview atau gunakan bot dev terpisah — jangan pernah isi token bot produksi)_
+  - `HEALTHCHECK_RETENTION_PING_URL` & `HEALTHCHECK_OVERDUE_PING_URL` _(opsional; kosongkan di Preview)_
+
+#### Membuat Protection Bypass for Automation (Untuk Uji Header `curl` di Preview)
+
+Deployment Vercel Preview secara bawaan dilindungi oleh **Vercel Deployment Protection**, sehingga permintaan `curl` tanpa autentikasi akan dibalas halaman login Vercel (`401`/`403`) sebelum menyentuh aplikasi. Agar uji header di bawah bisa menembus proteksi Preview **tanpa mematikan Deployment Protection secara global**:
+
+1. Buka **Vercel Dashboard → Project `portal-ebio-v2` → Settings → Deployment Protection**.
+2. Gulir ke bagian **Protection Bypass for Automation**, lalu klik **Add Secret** (atau salin secret yang sudah ada).
+3. Simpan secret 32 karakter tersebut sementara di variabel shell terminal uji (atau pengelola kata sandi organisasi) — **jangan pernah** menuliskannya ke repo Git maupun log publik.
+4. Sertakan header `-H "x-vercel-protection-bypass: $PREVIEW_BYPASS"` pada seluruh perintah `curl` uji Preview di bawah ini. _(Setelah selesai uji, secret dapat dihapus atau dirotasi ulang dari menu yang sama. Jangan gunakan bypass ini untuk mendaftarkan webhook Telegram ke Preview — pengujian Telegram tetap memakai tunnel lokal pada §7.2.)_
+
+#### Langkah Uji Header, 404, dan Rate Limit di Preview
+
+Ganti `<PREVIEW_URL>` dengan URL deploy Preview (mis. `https://portal-ebio-v2-git-fix-audit-fase2-....vercel.app`) dan setel `PREVIEW_BYPASS` dari langkah di atas:
 
 1. **Siapkan 1 tiket uji di Preview:** Ajukan 1 Permintaan Surat di `<PREVIEW_URL>/sop/surat`, lalu catat kode pendek (mis. `SRT-0001`) dan kode lacak lengkap bertoken (mis. `SRT-0001-k7m2x9q4`).
 2. **Verifikasi header & halaman lacak sah (`200`):**
    ```bash
-   curl -i -s "<PREVIEW_URL>/lacak/SRT-0001-<TOKEN_ASLI>" | head -n 30
+   export PREVIEW_BYPASS="<SECRET_BYPASS_VERCEL>"
+   curl -i -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" "<PREVIEW_URL>/lacak/SRT-0001-<TOKEN_ASLI>" | head -n 30
    ```
    Pastikan:
    - Status **`HTTP/2 200`**.
@@ -405,10 +437,10 @@ Sebelum menggabungkan perbaikan ke produksi, jalankan uji langsung pada URL **Ve
    - Di HTML, `<title>` generik (`Lacak Status Tiket | Portal E-BIO PENS`) dan tidak memuat nama/NRP/nomor WA peminta.
 3. **Verifikasi `404` murni & keseragaman body (kode pendek vs tidak ada vs token salah):**
    ```bash
-   curl -i -s "<PREVIEW_URL>/lacak/SRT-0001" | head -n 20
-   curl -s -o /tmp/r1.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001"
-   curl -s -o /tmp/r2.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-9999"
-   curl -s -o /tmp/r3.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh"
+   curl -i -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" "<PREVIEW_URL>/lacak/SRT-0001" | head -n 20
+   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r1.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001"
+   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r2.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-9999"
+   curl -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -o /tmp/r3.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh"
    sha256sum /tmp/r1.html /tmp/r2.html /tmp/r3.html
    ```
    Pastikan ketiganya mengembalikan **`status=404`** (bukan `200`), memiliki header `no-store` / `no-referrer` / `noindex`, dan **nilai `sha256sum` ketiganya 100% identik**.
@@ -416,7 +448,7 @@ Sebelum menggabungkan perbaikan ke produksi, jalankan uji langsung pada URL **Ve
    Kirim 31 permintaan tebakan salah dari koneksi yang sama sambil mengganti-ganti nilai `X-Forwarded-For`:
    ```bash
    for i in $(seq 1 31); do
-     code=$(curl -s -o /dev/null -w "%{http_code}" -H "X-Forwarded-For: 203.0.113.$i" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh")
+     code=$(curl -s -o /dev/null -w "%{http_code}" -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -H "X-Forwarded-For: 203.0.113.$i" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh")
      echo "req #$i (fake XFF 203.0.113.$i) -> HTTP $code"
    done
    ```
@@ -424,7 +456,7 @@ Sebelum menggabungkan perbaikan ke produksi, jalankan uji langsung pada URL **Ve
 5. **Verifikasi `x-vercel-forwarded-for` ditimpa oleh Edge Vercel (tidak bisa dipalsukan klien):**
    Ulangi setelah jendela 5 menit (atau langsung saat masih terkena `429` dengan mencoba mengirim header palsu):
    ```bash
-   curl -i -s -H "x-vercel-forwarded-for: 198.51.100.77" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh" | head -n 25
+   curl -i -s -H "x-vercel-protection-bypass: $PREVIEW_BYPASS" -H "x-vercel-forwarded-for: 198.51.100.77" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh" | head -n 25
    ```
    Jika masih dalam jendela lockout dari langkah 4, respons **wajib tetap `429`** (membuktikan Vercel Edge menimpa `x-vercel-forwarded-for` kiriman klien dengan IP koneksi asli). Jika diuji dari awal dengan loop 31 kali sambil mengganti `x-vercel-forwarded-for: 198.51.100.$i`, permintaan ke-31 tetap harus terkena **`429`**.
 

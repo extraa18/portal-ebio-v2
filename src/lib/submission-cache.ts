@@ -114,8 +114,9 @@ function isValidWhatsappPayload(value: unknown): boolean {
   if (!isObjectRecord(value)) return false;
   return (
     typeof value.fullMessage === "string" &&
+    typeof value.waMessage === "string" &&
     typeof value.waUrl === "string" &&
-    typeof value.isTruncatedForUrl === "boolean" &&
+    typeof value.wasCompacted === "boolean" &&
     typeof value.hasCpNumber === "boolean"
   );
 }

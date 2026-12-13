@@ -78,9 +78,10 @@ Portal E-BIO menyatukan layanan pemendek tautan dan seluruh layanan SOP E-BIO PE
 3. Ubah status tiket (**Baru → Diproses → Selesai / Ditolak / Dibatalkan**), lalu tulis catatan:
    - Centang **Tampilkan di halaman pelacakan publik** jika ingin peminta membaca catatan tersebut di halaman lacak bertoken `/lacak/[KODE]-[TOKEN]` (misalnya: _"Surat sudah jadi, silakan ambil di sekretariat"_).
    - Jangan centang jika catatan hanya untuk internal pengurus.
-4. **Menyalin atau merotasi tautan lacak publik:**
+4. **Menyalin atau merotasi tautan lacak publik (termasuk saat pergantian CP):**
    - Gunakan tombol **Salin Tautan Lacak** di header detail tiket untuk mengirimkan ulang tautan pelacakan lengkap kepada peminta bila hilang.
-   - Jika tautan lacak tidak sengaja tersebar ke pihak yang tidak berhak, **Admin Penuh** dapat menekan tombol **Buat tautan lacak baru** di detail tiket. Tautan lama langsung tidak dapat dibuka lagi, tautan baru langsung aktif, dan aktivitas dicatat otomatis di riwayat internal tanpa menyimpan isi token.
+   - Jika tautan lacak tidak sengaja tersebar, atau **saat ada anggota CP yang berganti / keluar dari kepengurusan** dan masih memegang tautan tiket aktif yang sensitif, **Admin Penuh** dapat membuka detail tiket terkait lalu menekan tombol **Buat tautan lacak baru** dan mengonfirmasi. Tautan lama langsung tidak dapat dibuka lagi, tautan baru langsung aktif (kirimkan ulang ke peminta lewat tombol **Salin Tautan Lacak** / **Balas via WA** bila tiket masih berjalan), dan aktivitas dicatat otomatis di riwayat internal tanpa menyimpan isi token.
+   - _(Catatan visibilitas grup Telegram CP)_: Seluruh anggota yang tergabung di **grup Telegram CP resmi** dapat melihat semua tautan pelacakan bertoken yang dikirim bot ke topik grup tersebut. Oleh karena itu, setiap kali anggota CP berganti atau demisioner, **segera keluarkan akun Telegram yang bersangkutan dari grup CP**, lalu lakukan rotasi tautan melalui **Buat tautan lacak baru** pada tiket aktif yang bersifat sensitif.
    - _(Catatan log akses hosting)_: Permintaan HTTP ke `/lacak/[KODE]-[TOKEN]` dapat tercatat sementara pada log akses platform Vercel sesuai masa simpan log Vercel. Hindari menempelkan tautan lacak ke grup publik; bila terlanjur tersebar, segera lakukan rotasi tautan melalui Admin Panel.
 5. **Melindungi arsip penting:** Jika sebuah tiket (misalnya surat resmi/inventaris bernilai tinggi) tidak boleh pernah dihapus atau dianonimkan oleh pembersihan otomatis, aktifkan saklar **Tahan Data (Kecualikan dari Retensi)** di bagian bawah detail tiket.
 
@@ -135,10 +136,11 @@ Notifikasi Telegram bersifat **opsional per layanan**. Jika sedang dimatikan ata
 4. Masuk ke setiap topik di grup Telegram dan kirim perintah `/id`. Bot akan membalas **Chat ID** (contoh `-1002345678901`) dan **Thread ID** (contoh `4`).
 5. Salin angka tersebut ke kolom layanan terkait di `/admin/telegram`, centang **Aktifkan notifikasi Telegram**, klik **Kirim Pesan Uji**, lalu klik **Simpan Pengaturan Routing**.
 
-### 4.3 Transfer Kepemilikan Bot Saat Ganti Kabinet
+### 4.3 Transfer Kepemilikan Bot & Pergantian Anggota Grup CP
 
 1. Pengurus lama membuka `@BotFather` di Telegram → kirim `/mybots`.
 2. Pilih bot Portal E-BIO → klik **Transfer Ownership** → masukkan username Telegram pengurus inti periode baru.
+3. **Keluarkan anggota CP lama dari grup Telegram CP:** Karena setiap pesan notifikasi tiket di grup CP memuat tautan pelacakan bertoken, seluruh anggota aktif grup Telegram CP dapat melihat semua tautan pelacakan di topik grup. Segera keluarkan anggota yang sudah tidak bertugas dari grup CP, dan gunakan tombol **Buat tautan lacak baru** (khusus Admin Penuh di `/admin/tiket/[id]`) untuk merotasi tautan tiket aktif yang sensitif apabila diperlukan.
 
 ---
 
@@ -219,6 +221,44 @@ Wajib selesaikan seluruh daftar ini sebelum membuka portal produksi untuk anggot
 - [ ] **Terapkan skema & RLS di produksi:** Jalankan `npm run db:migrate`, `npm run db:rls`, dan `npm run db:verify` terhadap database produksi (pastikan 13 tabel RLS aktif, 0 kebocoran `anon`, dan bucket Storage sesuai).
 - [ ] **Pasang backup berkala & pemantau uptime:** Siapkan jadwal backup/ekspor rutin yang **sudah pernah diuji pemulihannya** di proyek kosong, serta pasang pemantau gratis (mis. UptimeRobot / Cron-job.org) ke `GET /api/health` dengan notifikasi ke Telegram pengurus.
 - [ ] **Tinjau dry-run lalu matikan Mode Laporan Saja:** Buka `/admin/pengaturan` → tab **Shortener & Retensi**, jalankan dan baca hasil **Simulasi Dry-Run Retensi** terlebih dahulu. Setelah angka dan daftar arsip _Tahan Data_ dipastikan aman, matikan saklar **Mode Laporan Saja (Dry-Run Only)** (dan pastikan `RETENTION_DRY_RUN_ONLY` di Vercel tidak disetel `true`).
+
+### 7.1 Panduan Uji Vercel Preview (Menggunakan Proyek Supabase Dev)
+
+Sebelum menggabungkan perbaikan ke produksi, jalankan uji langsung pada URL **Vercel Preview** (dari branch `fix/audit-fase2`) dengan memastikan seluruh **Preview Environment Variables** di Vercel menunjuk **khusus ke proyek Supabase Dev** (bukan produksi) dan bot Telegram dev (atau kosong). Ganti `<PREVIEW_URL>` dengan URL deploy Preview (mis. `https://portal-ebio-v2-git-fix-audit-fase2-....vercel.app`):
+
+1. **Siapkan 1 tiket uji di Preview:** Ajukan 1 Permintaan Surat di `<PREVIEW_URL>/sop/surat`, lalu catat kode pendek (mis. `SRT-0001`) dan kode lacak lengkap bertoken (mis. `SRT-0001-k7m2x9q4`).
+2. **Verifikasi header & halaman lacak sah (`200`):**
+   ```bash
+   curl -i -s "<PREVIEW_URL>/lacak/SRT-0001-<TOKEN_ASLI>" | head -n 30
+   ```
+   Pastikan:
+   - Status **`HTTP/2 200`**.
+   - Header mengandung **`cache-control: no-store, private`**, **`referrer-policy: no-referrer`**, dan **`x-robots-tag: noindex, nofollow`**.
+   - Di HTML, `<title>` generik (`Lacak Status Tiket | Portal E-BIO PENS`) dan tidak memuat nama/NRP/nomor WA peminta.
+3. **Verifikasi `404` murni & keseragaman body (kode pendek vs tidak ada vs token salah):**
+   ```bash
+   curl -i -s "<PREVIEW_URL>/lacak/SRT-0001" | head -n 20
+   curl -s -o /tmp/r1.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001"
+   curl -s -o /tmp/r2.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-9999"
+   curl -s -o /tmp/r3.html -w "status=%{http_code} size=%{size_download}\n" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh"
+   sha256sum /tmp/r1.html /tmp/r2.html /tmp/r3.html
+   ```
+   Pastikan ketiganya mengembalikan **`status=404`** (bukan `200`), memiliki header `no-store` / `no-referrer` / `noindex`, dan **nilai `sha256sum` ketiganya 100% identik**.
+4. **Verifikasi rate limit tidak bisa di-bypass dengan memalsukan `X-Forwarded-For`:**
+   Kirim 31 permintaan tebakan salah dari koneksi yang sama sambil mengganti-ganti nilai `X-Forwarded-For`:
+   ```bash
+   for i in $(seq 1 31); do
+     code=$(curl -s -o /dev/null -w "%{http_code}" -H "X-Forwarded-For: 203.0.113.$i" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh")
+     echo "req #$i (fake XFF 203.0.113.$i) -> HTTP $code"
+   done
+   ```
+   Pastikan permintaan `#1`–`#30` (atau lebih cepat jika sudah ada percobaan gagal sebelumnya dalam 5 menit) mengembalikan `404`, dan **permintaan ke-31 mengembalikan `429`** (membuktikan Vercel menggunakan IP asli dari `x-vercel-forwarded-for`, bukan `X-Forwarded-For` palsu klien). Periksa juga isi respons `429` menampilkan pesan ramah beserta lama tunggu dan header `retry-after`.
+5. **Verifikasi `x-vercel-forwarded-for` ditimpa oleh Edge Vercel (tidak bisa dipalsukan klien):**
+   Ulangi setelah jendela 5 menit (atau langsung saat masih terkena `429` dengan mencoba mengirim header palsu):
+   ```bash
+   curl -i -s -H "x-vercel-forwarded-for: 198.51.100.77" "<PREVIEW_URL>/lacak/SRT-0001-abcdefgh" | head -n 25
+   ```
+   Jika masih dalam jendela lockout dari langkah 4, respons **wajib tetap `429`** (membuktikan Vercel Edge menimpa `x-vercel-forwarded-for` kiriman klien dengan IP koneksi asli). Jika diuji dari awal dengan loop 31 kali sambil mengganti `x-vercel-forwarded-for: 198.51.100.$i`, permintaan ke-31 tetap harus terkena **`429`**.
 
 ---
 

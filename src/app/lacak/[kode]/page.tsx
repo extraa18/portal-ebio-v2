@@ -15,6 +15,7 @@ import { CopyUrlButton } from "@/components/shortener/copy-url-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { safeDecodeURIComponent } from "@/lib/date-utils";
 import { formatHumanDateId } from "@/modules/tickets/message-template";
 import { getPublicTicketByCode } from "@/modules/tickets/service";
 import type { ServiceType } from "@/types";
@@ -52,8 +53,9 @@ interface TrackTicketPageProps {
 
 export default async function TrackTicketPage({ params }: TrackTicketPageProps) {
   const { kode } = await params;
-  const normalizedCode = decodeURIComponent(kode).trim().toUpperCase();
-  const ticket = await getPublicTicketByCode(normalizedCode);
+  const decoded = safeDecodeURIComponent(kode);
+  const normalizedCode = decoded ? decoded.trim().toUpperCase() : "";
+  const ticket = normalizedCode ? await getPublicTicketByCode(normalizedCode) : null;
 
   if (!ticket) {
     return (

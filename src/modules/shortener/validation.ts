@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { z } from "zod";
 import { SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
+import { isValidCalendarDate } from "@/lib/date-utils";
 
 export const SLUG_MIN_LENGTH = 2;
 export const SLUG_MAX_LENGTH = 64;
@@ -296,8 +297,13 @@ export function validateExpiresAt(
     return { valid: true, date: null };
   }
 
-  // If caller passes YYYY-MM-DD (date input), treat expiration as end of that day in WIB (+07:00)
+  // If caller passes YYYY-MM-DD (date input), validate real calendar date first so e.g. 2027-02-31
+  // does not silently roll over to March 3, then treat expiration as end of that day in WIB (+07:00).
   const trimmed = rawExpiresAt.trim();
+  const isoDatePrefixMatch = /^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/.exec(trimmed);
+  if (isoDatePrefixMatch && !isValidCalendarDate(isoDatePrefixMatch[1]!)) {
+    return { valid: false, message: "Tanggal kedaluwarsa tidak valid di kalender." };
+  }
   const normalizedIso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T23:59:59+07:00` : trimmed;
 
   const parsed = new Date(normalizedIso);

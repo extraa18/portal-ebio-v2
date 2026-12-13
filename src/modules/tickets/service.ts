@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ticketCounters, ticketEvents, tickets, type TicketRow } from "@/db/schema";
 import { getSettingValue } from "@/lib/settings";
+import { isValidCalendarDate } from "@/lib/date-utils";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import type { DynamicOptionsMap, FormOptionItem, ServiceFormConfig } from "@/modules/forms/types";
 import { extractPublicSummaryFields } from "@/modules/forms/validators";
@@ -323,7 +324,7 @@ export async function getPublicTicketByCode(rawCode: string): Promise<PublicTick
     if (config) {
       publicHighlights = extractPublicSummaryFields(config, ticket.payload ?? {}).map((item) => ({
         label: item.label,
-        value: /^\d{4}-\d{2}-\d{2}$/.test(item.value) ? formatHumanDateId(item.value) : item.value,
+        value: isValidCalendarDate(item.value) ? formatHumanDateId(item.value) : item.value,
       }));
     }
   }

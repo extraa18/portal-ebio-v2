@@ -73,6 +73,38 @@ describe("inventory Zod validation schemas", () => {
       items: [],
     });
     expect(emptyItems.success).toBe(false);
+
+    // F-30: impossible calendar dates must fail Zod validation cleanly (never reach Postgres)
+    for (const [b, d] of [
+      ["2026-99-99", "2026-99-99"],
+      ["2026-02-29", "2026-03-01"],
+      ["2026-04-31", "2026-05-01"],
+      ["2026-13-01", "2026-13-02"],
+    ]) {
+      const badDate = createLoanSchema.safeParse({
+        department: "MEDFO",
+        purpose: "Uji Tanggal Mustahil",
+        borrowDate: b,
+        dueDate: d,
+        borrowerName: "Rina",
+        borrowerContact: "081234567890",
+        items: [{ itemId: 1, qty: 1 }],
+      });
+      expect(badDate.success, `must reject ${b}..${d}`).toBe(false);
+    }
+
+    // Valid leap-year date must still pass
+    expect(
+      createLoanSchema.safeParse({
+        department: "MEDFO",
+        purpose: "Tahun Kabisat",
+        borrowDate: "2028-02-29",
+        dueDate: "2028-03-02",
+        borrowerName: "Rina",
+        borrowerContact: "081234567890",
+        items: [{ itemId: 1, qty: 1 }],
+      }).success,
+    ).toBe(true);
   });
 
   it("validates catalog items and rejects negative stock", () => {

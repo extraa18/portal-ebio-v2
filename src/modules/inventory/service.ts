@@ -11,6 +11,7 @@ import {
   ticketEvents,
   tickets,
 } from "@/db/schema";
+import { isValidCalendarDate } from "@/lib/date-utils";
 import { getSettingValue, setSettingValue } from "@/lib/settings";
 import {
   getTodayWibDateString,
@@ -111,11 +112,9 @@ export async function listCatalogWithAvailability(params?: {
   const db = getDb();
   const todayWib = getTodayWibDateString();
   const rangeStart =
-    params?.borrowDate && /^\d{4}-\d{2}-\d{2}$/.test(params.borrowDate)
-      ? params.borrowDate
-      : todayWib;
+    params?.borrowDate && isValidCalendarDate(params.borrowDate) ? params.borrowDate : todayWib;
   const rangeEnd =
-    params?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(params.dueDate) && params.dueDate >= rangeStart
+    params?.dueDate && isValidCalendarDate(params.dueDate) && params.dueDate >= rangeStart
       ? params.dueDate
       : rangeStart;
 

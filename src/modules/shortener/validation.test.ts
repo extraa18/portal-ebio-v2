@@ -252,6 +252,11 @@ describe("expiration date validation", () => {
 
     const exactNow = validateExpiresAt("2026-12-12T10:00:00.000Z", now);
     expect(exactNow.valid).toBe(false);
+
+    // F-30: impossible calendar dates must not silently roll over to March
+    expect(validateExpiresAt("2027-02-31", now).valid).toBe(false);
+    expect(validateExpiresAt("2027-02-29", now).valid).toBe(false);
+    expect(validateExpiresAt("2027-99-99", now).valid).toBe(false);
   });
 });
 

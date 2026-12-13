@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidCalendarDate } from "@/lib/date-utils";
 import type { ItemCondition, LoanStatus } from "@/types";
 
 export type EffectiveLoanStatus = LoanStatus | "overdue";
@@ -44,12 +45,21 @@ export const loanItemInputSchema = z.object({
   qty: z.number().int().min(1, "Jumlah minimal 1.").max(999),
 });
 
+const calendarDateSchema = (label: string) =>
+  z
+    .string()
+    .regex(ISO_DATE_RE, `Format ${label} tidak valid.`)
+    .refine(
+      isValidCalendarDate,
+      `${label.charAt(0).toUpperCase()}${label.slice(1)} tidak valid di kalender.`,
+    );
+
 export const createLoanSchema = z
   .object({
     department: z.string().trim().min(1, "Departemen pengaju wajib dipilih.").max(60),
     purpose: z.string().trim().min(3, "Keperluan proker wajib diisi.").max(200),
-    borrowDate: z.string().regex(ISO_DATE_RE, "Format tanggal pinjam tidak valid."),
-    dueDate: z.string().regex(ISO_DATE_RE, "Format tanggal kembali tidak valid."),
+    borrowDate: calendarDateSchema("tanggal pinjam"),
+    dueDate: calendarDateSchema("tanggal kembali"),
     borrowerName: z.string().trim().min(2, "Nama PJ wajib diisi.").max(100),
     borrowerContact: z.string().trim().min(8, "Nomor WhatsApp PJ wajib diisi.").max(20),
     note: z.string().trim().max(400).optional().default(""),

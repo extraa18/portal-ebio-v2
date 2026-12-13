@@ -5,6 +5,7 @@ import { getPgErrorCode } from "@/db/errors";
 import { SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
 import { admins, links, loans, ticketEvents, tickets, type AdminRow } from "@/db/schema";
 import { invalidateAdminWhitelistCache } from "@/lib/auth/admin";
+import { isValidCalendarDate } from "@/lib/date-utils";
 import { getSettingValue, setSettingValuesBatch } from "@/lib/settings";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import { isTerminalTicketStatus, isTicketTransitionAllowed } from "@/modules/tickets/status";
@@ -174,10 +175,10 @@ export async function listAdminTickets(filters?: {
   if (filters?.department && filters.department !== "all") {
     conditions.push(eq(tickets.department, filters.department));
   }
-  if (filters?.from && /^\d{4}-\d{2}-\d{2}$/.test(filters.from)) {
+  if (filters?.from && isValidCalendarDate(filters.from)) {
     conditions.push(gte(tickets.createdAt, new Date(`${filters.from}T00:00:00+07:00`)));
   }
-  if (filters?.to && /^\d{4}-\d{2}-\d{2}$/.test(filters.to)) {
+  if (filters?.to && isValidCalendarDate(filters.to)) {
     conditions.push(lte(tickets.createdAt, new Date(`${filters.to}T23:59:59+07:00`)));
   }
 

@@ -75,6 +75,24 @@ export async function saveInventoryPolicy(
 }
 
 /**
+ * Builds the SQL overlap predicate for active stock reservations:
+ * - Active `borrowed` and `pending_approval` loans reserve `[borrow_date, due_date]`.
+ * - Overdue unreturned `borrowed` loans (`due_date < todayWib`) remain open-ended and
+ *   keep reserving stock for all dates `>= borrow_date` until returned or cancelled.
+ */
+function buildActiveReservationOverlapCondition(params: {
+  rangeStart: string;
+  rangeEnd: string;
+  todayWib: string;
+}) {
+  return and(
+    inArray(loans.status, ["borrowed", "pending_approval"]),
+    sql`${loans.borrowDate} <= ${params.rangeEnd}::date`,
+    sql`(${loans.dueDate} >= ${params.rangeStart}::date or (${loans.status} = 'borrowed' and ${loans.dueDate} < ${params.todayWib}::date))`,
+  );
+}
+
+/**
  * Lists catalog items along with dynamically calculated reserved/available stock
  * for the requested `[borrowDate, dueDate]` range.
  */
@@ -102,7 +120,7 @@ export async function listCatalogWithAvailability(params?: {
 
   if (items.length === 0) return [];
 
-  // Aggregate active/pending overlapping reservations across all items in one query
+  // Aggregate active/pending overlapping reservations (including overdue unreturned loans)
   const overlappingRows = await db
     .select({
       itemId: loanItems.itemId,
@@ -110,13 +128,7 @@ export async function listCatalogWithAvailability(params?: {
     })
     .from(loanItems)
     .innerJoin(loans, eq(loanItems.loanId, loans.id))
-    .where(
-      and(
-        inArray(loans.status, ["borrowed", "pending_approval"]),
-        sql`${loans.borrowDate} <= ${rangeEnd}::date`,
-        sql`${loans.dueDate} >= ${rangeStart}::date`,
-      ),
-    )
+    .where(buildActiveReservationOverlapCondition({ rangeStart, rangeEnd, todayWib }))
     .groupBy(loanItems.itemId);
 
   const reservedByItem = new Map<number, number>();
@@ -425,7 +437,8 @@ export async function createInventoryLoan(params: {
       }
     }
 
-    // 2. Compute overlapping active/pending reservations while holding locks
+    // 2. Compute overlapping active/pending reservations (including overdue unreturned loans) while holding locks
+    const todayWib = getTodayWibDateString();
     const overlapRows = await tx
       .select({
         itemId: loanItems.itemId,
@@ -436,9 +449,11 @@ export async function createInventoryLoan(params: {
       .where(
         and(
           inArray(loanItems.itemId, sortedItemIds),
-          inArray(loans.status, ["borrowed", "pending_approval"]),
-          sql`${loans.borrowDate} <= ${params.dueDate}::date`,
-          sql`${loans.dueDate} >= ${params.borrowDate}::date`,
+          buildActiveReservationOverlapCondition({
+            rangeStart: params.borrowDate,
+            rangeEnd: params.dueDate,
+            todayWib,
+          }),
         ),
       )
       .groupBy(loanItems.itemId);

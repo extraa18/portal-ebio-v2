@@ -42,6 +42,7 @@ export const KONSUL_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Konsultasi",
       messageLabel: "Departemen",
+      isPii: false,
       publicSummary: true,
     },
     {
@@ -55,6 +56,8 @@ export const KONSUL_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 1,
       messageSection: "Detail Konsultasi",
       messageLabel: "Kegiatan",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "temaKegiatan",
@@ -67,6 +70,7 @@ export const KONSUL_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 1,
       messageSection: "Detail Konsultasi",
       messageLabel: "Tema",
+      isPii: false,
       publicSummary: true,
     },
     {
@@ -81,6 +85,8 @@ export const KONSUL_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Konsultasi",
       messageLabel: "Tujuan Konsul",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "linkDesain",
@@ -94,6 +100,8 @@ export const KONSUL_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Konsultasi",
       messageLabel: "Link Draft",
+      isPii: true,
+      publicSummary: false,
     },
 
     // Step 1: Kontak Pengaju (PII, auto-prefilled from browser profile)
@@ -106,6 +114,7 @@ export const KONSUL_FORM_CONFIG: ServiceFormConfig = {
       placeholder: "Contoh: Rina Kartika",
       autoComplete: "name",
       isPii: true,
+      publicSummary: false,
       rememberKey: "pjName",
       maxLength: 100,
       colSpan: 1,
@@ -122,6 +131,7 @@ export const KONSUL_FORM_CONFIG: ServiceFormConfig = {
       hint: "Hanya terlihat oleh tim MEDFO untuk membalas konsultasi — tidak tampil di pelacakan publik.",
       autoComplete: "tel",
       isPii: true,
+      publicSummary: false,
       rememberKey: "pjWhatsapp",
       maxLength: 20,
       colSpan: 1,

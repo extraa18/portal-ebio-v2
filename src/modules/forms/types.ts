@@ -30,10 +30,10 @@ export interface FormFieldConfig {
   /** Settings key in `public.settings` supplying dynamic options (editable in Admin Panel) */
   dynamicOptionsKey?: string;
   staticOptions?: FormOptionItem[];
-  /** Explicit PII marker for Stage 7 6-month payload anonymization (DEC-009) */
-  isPii?: boolean;
-  /** Non-PII metadata safe to surface on public /lacak/[code] summary */
-  publicSummary?: boolean;
+  /** Mandatory explicit PII marker for 6-month payload anonymization (DEC-009 / F-11) */
+  isPii: boolean;
+  /** Mandatory explicit decision whether non-PII metadata is safe on public /lacak/[code] (F-11) */
+  publicSummary: boolean;
   /** Cross-form browser memory key (localStorage) for faster repeat submissions */
   rememberKey?: string;
   dateRule?: "not-past" | "any";

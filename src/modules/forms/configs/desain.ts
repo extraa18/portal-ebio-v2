@@ -47,6 +47,7 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Konsep Kegiatan",
       messageLabel: "Departemen",
+      isPii: false,
       publicSummary: true,
     },
     {
@@ -60,6 +61,8 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Konsep Kegiatan",
       messageLabel: "Kegiatan",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "temaKegiatan",
@@ -72,6 +75,8 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 1,
       messageSection: "Konsep Kegiatan",
       messageLabel: "Tema",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "taglineKegiatan",
@@ -84,6 +89,8 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 1,
       messageSection: "Konsep Kegiatan",
       messageLabel: "Tagline",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "tujuanKegiatan",
@@ -98,6 +105,8 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Konsep Kegiatan",
       messageLabel: "Tujuan",
+      isPii: false,
+      publicSummary: false,
     },
 
     // Step 1: Format, Publikasi & Referensi
@@ -112,6 +121,7 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Desain",
       messageLabel: "Jenis Desain",
+      isPii: false,
       publicSummary: true,
     },
     {
@@ -125,6 +135,7 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Desain",
       messageLabel: "Platform Publikasi",
+      isPii: false,
       publicSummary: true,
     },
     {
@@ -141,6 +152,8 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Desain",
       messageLabel: "Tanggal Publikasi",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "referensiDesain",
@@ -153,6 +166,8 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Referensi & Publikasi",
       messageLabel: "Link Referensi",
+      isPii: true,
+      publicSummary: false,
     },
     {
       name: "caption",
@@ -165,6 +180,8 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Referensi & Publikasi",
       messageLabel: "Caption",
+      isPii: true,
+      publicSummary: false,
     },
 
     // Step 2: Penanggung Jawab
@@ -177,6 +194,7 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       placeholder: "Contoh: Rina Kartika",
       autoComplete: "name",
       isPii: true,
+      publicSummary: false,
       rememberKey: "pjName",
       maxLength: 100,
       colSpan: 1,
@@ -192,6 +210,7 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       placeholder: "Contoh: 2122600001",
       hint: "8–12 digit angka tanpa spasi.",
       isPii: true,
+      publicSummary: false,
       rememberKey: "pjNrp",
       maxLength: 12,
       colSpan: 1,
@@ -208,6 +227,7 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       hint: "Dipakai tim MEDFO untuk mengirim preview desain dan koordinasi revisi.",
       autoComplete: "tel",
       isPii: true,
+      publicSummary: false,
       rememberKey: "pjWhatsapp",
       maxLength: 20,
       colSpan: 2,
@@ -222,6 +242,7 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       required: true,
       placeholder: "Contoh: Dimas Pratama",
       isPii: true,
+      publicSummary: false,
       maxLength: 100,
       colSpan: 1,
       messageSection: "Penanggung Jawab",
@@ -236,6 +257,7 @@ export const DESAIN_FORM_CONFIG: ServiceFormConfig = {
       placeholder: "Contoh: 2122600042",
       hint: "8–12 digit angka tanpa spasi.",
       isPii: true,
+      publicSummary: false,
       maxLength: 12,
       colSpan: 1,
       messageSection: "Penanggung Jawab",

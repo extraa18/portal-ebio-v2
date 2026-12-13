@@ -42,6 +42,12 @@ const FALLBACK_PII_KEYS = [
   "penanggungJawab",
   "ketuaPelaksana",
   "contactPerson",
+  "ditujukanUntuk",
+  "keteranganTambahan",
+  "referensiDesain",
+  "caption",
+  "linkDesain",
+  "note",
 ] as const;
 
 export async function getRetentionPolicy(): Promise<RetentionPolicy> {
@@ -309,6 +315,8 @@ export async function runDataRetentionCleanup(
           .set({
             borrowerName: null,
             borrowerContact: null,
+            note: null,
+            returnConditionNote: null,
             updatedAt: sql`now()`,
           })
           .where(eq(loans.ticketId, row.id));

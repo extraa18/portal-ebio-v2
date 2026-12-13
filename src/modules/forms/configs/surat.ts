@@ -47,6 +47,7 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Pengajuan",
       messageLabel: "Departemen",
+      isPii: false,
       publicSummary: true,
     },
     {
@@ -59,6 +60,7 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Pengajuan",
       messageLabel: "Jenis Surat",
+      isPii: false,
       publicSummary: true,
     },
     {
@@ -72,6 +74,8 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Pengajuan",
       messageLabel: "Kegiatan",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "ditujukanUntuk",
@@ -85,6 +89,8 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Detail Pengajuan",
       messageLabel: "Ditujukan Kepada",
+      isPii: true,
+      publicSummary: false,
     },
 
     // Step 1: Jadwal, Lokasi & Deadline
@@ -98,6 +104,7 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 1,
       messageSection: "Jadwal & Lokasi",
       messageLabel: "Tanggal Acara",
+      isPii: false,
       publicSummary: true,
     },
     {
@@ -111,6 +118,8 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 1,
       messageSection: "Jadwal & Lokasi",
       messageLabel: "Tempat",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "tanpaJamKhusus",
@@ -121,6 +130,8 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       required: false,
       colSpan: 2,
       hideInMessage: true,
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "jamMulai",
@@ -132,6 +143,8 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 1,
       messageSection: "Jadwal & Lokasi",
       messageLabel: "Jam Mulai",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "jamSelesai",
@@ -143,6 +156,8 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 1,
       messageSection: "Jadwal & Lokasi",
       messageLabel: "Jam Selesai",
+      isPii: false,
+      publicSummary: false,
     },
     {
       name: "deadlineSurat",
@@ -158,6 +173,8 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Jadwal & Lokasi",
       messageLabel: "Deadline Surat",
+      isPii: false,
+      publicSummary: false,
     },
 
     // Step 2: Penanggung Jawab & Catatan
@@ -170,6 +187,7 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       placeholder: "Contoh: Rina Kartika",
       autoComplete: "name",
       isPii: true,
+      publicSummary: false,
       rememberKey: "pjName",
       maxLength: 100,
       colSpan: 1,
@@ -185,6 +203,7 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       placeholder: "Contoh: 2122600001",
       hint: "8–12 digit angka tanpa spasi.",
       isPii: true,
+      publicSummary: false,
       rememberKey: "pjNrp",
       maxLength: 12,
       colSpan: 1,
@@ -201,6 +220,7 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       hint: "Dipakai Sekretaris untuk mengirim file surat atau konfirmasi revisi.",
       autoComplete: "tel",
       isPii: true,
+      publicSummary: false,
       rememberKey: "pjWhatsapp",
       maxLength: 20,
       colSpan: 2,
@@ -215,6 +235,7 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       required: true,
       placeholder: "Contoh: Dimas Pratama",
       isPii: true,
+      publicSummary: false,
       maxLength: 100,
       colSpan: 1,
       messageSection: "Penanggung Jawab",
@@ -229,6 +250,7 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       placeholder: "Contoh: 2122600042",
       hint: "8–12 digit angka tanpa spasi.",
       isPii: true,
+      publicSummary: false,
       maxLength: 12,
       colSpan: 1,
       messageSection: "Penanggung Jawab",
@@ -245,6 +267,8 @@ export const SURAT_FORM_CONFIG: ServiceFormConfig = {
       colSpan: 2,
       messageSection: "Catatan",
       messageLabel: "Keterangan",
+      isPii: true,
+      publicSummary: false,
     },
   ],
 };

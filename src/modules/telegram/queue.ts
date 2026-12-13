@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { telegramNotifications, tickets, type TicketRow } from "@/db/schema";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -162,7 +162,18 @@ export async function processTelegramRetryQueue(options?: {
   const limit = Math.min(Math.max(options?.limit ?? 15, 1), 50);
   const groupPaceLimit = getTelegramGroupPaceLimit();
 
-  // 1. Recover stale `processing` rows older than 5 minutes (DEC-009)
+  // 1a. Mark stale `processing` rows that already reached `max_attempts` directly as `failed` (F-36 / DEC-009)
+  await db.execute(sql`
+    update public.telegram_notifications
+    set status = 'failed',
+        last_error = coalesce(last_error, 'Marked failed after stale processing reached max_attempts'),
+        updated_at = now()
+    where status = 'processing'
+      and updated_at < now() - interval '5 minutes'
+      and attempts >= max_attempts
+  `);
+
+  // 1b. Recover ONLY stale `processing` rows that still have remaining attempts (`attempts < max_attempts`)
   await db.execute(sql`
     update public.telegram_notifications
     set status = 'pending',
@@ -171,6 +182,7 @@ export async function processTelegramRetryQueue(options?: {
         updated_at = now()
     where status = 'processing'
       and updated_at < now() - interval '5 minutes'
+      and attempts < max_attempts
   `);
 
   // 2. Atomically claim due pending rows without double-delivery across concurrent invocations
@@ -180,6 +192,7 @@ export async function processTelegramRetryQueue(options?: {
         set status = 'processing', updated_at = now()
         where id = ${options.onlyId}
           and status = 'pending'
+          and attempts < max_attempts
         returning id, chat_id, thread_id, payload_html, reply_markup, attempts, max_attempts
       `)
     : await db.execute(sql`
@@ -188,6 +201,7 @@ export async function processTelegramRetryQueue(options?: {
           from public.telegram_notifications
           where status = 'pending'
             and next_retry_at <= now()
+            and attempts < max_attempts
           order by next_retry_at asc
           limit ${limit}
           for update skip locked
@@ -336,8 +350,26 @@ export async function resetNotificationForManualRetry(notificationId: number): P
       lastError: null,
       updatedAt: sql`now()`,
     })
-    .where(eq(telegramNotifications.id, notificationId))
+    .where(
+      and(
+        eq(telegramNotifications.id, notificationId),
+        // F-36: Never reset rows that are already `sent` or actively `processing`
+        inArray(telegramNotifications.status, ["failed", "pending"]),
+      ),
+    )
     .returning({ id: telegramNotifications.id });
 
   return Boolean(updated);
+}
+
+export async function getTelegramNotificationStatus(
+  notificationId: number,
+): Promise<"pending" | "processing" | "sent" | "failed" | null> {
+  const db = getDb();
+  const [row] = await db
+    .select({ status: telegramNotifications.status })
+    .from(telegramNotifications)
+    .where(eq(telegramNotifications.id, notificationId))
+    .limit(1);
+  return row?.status ?? null;
 }

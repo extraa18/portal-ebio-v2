@@ -12,6 +12,7 @@ import {
 import { escapeTelegramHtml } from "@/modules/telegram/formatter";
 import {
   getConfiguredPortalOrigin,
+  getTelegramNotificationStatus,
   getTelegramRouting,
   listRecentTelegramNotifications,
   processTelegramRetryQueue,
@@ -228,7 +229,29 @@ export async function POST(request: NextRequest) {
   }
 
   if (data.notificationId) {
-    await resetNotificationForManualRetry(data.notificationId);
+    const resetOk = await resetNotificationForManualRetry(data.notificationId);
+    if (!resetOk) {
+      const currentStatus = await getTelegramNotificationStatus(data.notificationId);
+      if (currentStatus === "sent") {
+        return NextResponse.json(
+          {
+            ok: false,
+            message: "Notifikasi ini sudah terkirim sehingga tidak dapat dikirim ulang.",
+          },
+          { status: 409 },
+        );
+      }
+      if (currentStatus === "processing") {
+        return NextResponse.json(
+          { ok: false, message: "Notifikasi sedang dalam proses pengiriman." },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json(
+        { ok: false, message: "Baris notifikasi tidak ditemukan." },
+        { status: 404 },
+      );
+    }
   }
 
   const summary = await processTelegramRetryQueue({

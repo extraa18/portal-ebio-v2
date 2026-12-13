@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
+import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import { createShortlink } from "@/modules/shortener/service";
 import { createShortlinkPayloadSchema } from "@/modules/shortener/validation";
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
     }
 
     const globalQuota = await checkGlobalHourlyQuota("shortener");
+    scheduleGlobalQuotaAlertIfNeeded("shortener", globalQuota);
     if (!globalQuota.allowed) {
       return NextResponse.json(
         { ok: false, message: globalQuota.message },

@@ -9,12 +9,14 @@ import {
   links,
   loanItems,
   loans,
+  rateLimits,
   telegramNotifications,
   tickets,
 } from "@/db/schema";
+import { setSettingValue } from "@/lib/settings";
 import { processTelegramRetryQueue, saveTelegramRouting } from "@/modules/telegram/queue";
 import { resetAndSeedTestDb } from "../helpers/db";
-import { createNextRequest, invokeRouteHandler } from "../helpers/http";
+import { createNextRequest, flushAfterCallbacks, invokeRouteHandler } from "../helpers/http";
 import { testFetchMocks } from "../helpers/mocks/fetch-router";
 
 function getFutureDateIso(daysAhead: number): string {
@@ -279,5 +281,99 @@ describe("F-16: non-spoofable IP extraction, global hourly quotas, and Telegram 
       .where(eq(telegramNotifications.status, "pending"));
     expect(remaining).toHaveLength(2);
     expect(remaining.every((row) => row.attempts === 0)).toBe(true);
+  });
+
+  it("evaluates per-IP limit BEFORE global quota so a single-IP flood cannot burn the global counter", async () => {
+    process.env.GLOBAL_TICKETS_PER_HOUR_LIMIT = "120";
+    const db = getDb();
+
+    // Send 13 requests from the SAME IP (per-IP limit is 10 / 10 min)
+    const sameIpStatuses: number[] = [];
+    for (let i = 1; i <= 13; i++) {
+      const res = await invokeRouteHandler(
+        postSurat,
+        createNextRequest("/api/tickets/surat", {
+          method: "POST",
+          headers: { "x-vercel-forwarded-for": "198.51.100.200" },
+          body: makeSuratBody(i),
+        }),
+      );
+      sameIpStatuses.push(res.status);
+    }
+
+    expect(sameIpStatuses.slice(0, 10).every((s) => s === 201)).toBe(true);
+    expect(sameIpStatuses.slice(10).every((s) => s === 429)).toBe(true);
+
+    // Global counter MUST be exactly 10 (NOT 13) because requests 11..13 were blocked per-IP first
+    const [globalRow] = await db
+      .select({ count: rateLimits.count })
+      .from(rateLimits)
+      .where(eq(rateLimits.key, "global:tickets:hour:all"))
+      .limit(1);
+    expect(globalRow?.count).toBe(10);
+  });
+
+  it("sends exactly ONE Telegram warning to admin when global hourly quota reaches 70%", async () => {
+    process.env.GLOBAL_SHORTENER_PER_HOUR_LIMIT = "10";
+
+    await setSettingValue({
+      key: "support_contact",
+      value: {
+        name: "Admin Support E-BIO",
+        whatsapp: "6281234567890",
+        telegramChatId: "-100900800700",
+        telegramThreadId: 9,
+      },
+      updatedByAdminId: adminId,
+    });
+
+    // Requests 1..6 (60%) -> NO alert yet
+    for (let i = 1; i <= 6; i++) {
+      const res = await invokeRouteHandler(
+        postShortenerCreate,
+        createNextRequest("/api/shortener/create", {
+          method: "POST",
+          headers: { "x-vercel-forwarded-for": `198.51.101.${i}` },
+          body: { targetUrl: `https://example.org/p${i}`, customSlug: `warn-s${i}` },
+        }),
+        { flushAfter: true },
+      );
+      expect(res.status).toBe(201);
+    }
+    expect(testFetchMocks.telegram.calls.filter((c) => c.method === "sendMessage")).toHaveLength(0);
+
+    // Request 7 (70%) -> sends Telegram warning to admin support chat
+    const r7 = await invokeRouteHandler(
+      postShortenerCreate,
+      createNextRequest("/api/shortener/create", {
+        method: "POST",
+        headers: { "x-vercel-forwarded-for": "198.51.101.7" },
+        body: { targetUrl: "https://example.org/p7", customSlug: "warn-s7" },
+      }),
+      { flushAfter: true },
+    );
+    expect(r7.status).toBe(201);
+    await flushAfterCallbacks();
+
+    const alertCalls = testFetchMocks.telegram.calls.filter((c) => c.method === "sendMessage");
+    expect(alertCalls).toHaveLength(1);
+    expect(String(alertCalls[0]?.body.chat_id)).toBe("-100900800700");
+    expect(Number(alertCalls[0]?.body.message_thread_id)).toBe(9);
+    expect(String(alertCalls[0]?.body.text)).toContain("70%");
+
+    // Requests 8 & 9 (80%, 90%) -> deduplicated, NO duplicate Telegram warning in the same hour
+    for (let i = 8; i <= 9; i++) {
+      const res = await invokeRouteHandler(
+        postShortenerCreate,
+        createNextRequest("/api/shortener/create", {
+          method: "POST",
+          headers: { "x-vercel-forwarded-for": `198.51.101.${i}` },
+          body: { targetUrl: `https://example.org/p${i}`, customSlug: `warn-s${i}` },
+        }),
+        { flushAfter: true },
+      );
+      expect(res.status).toBe(201);
+    }
+    expect(testFetchMocks.telegram.calls.filter((c) => c.method === "sendMessage")).toHaveLength(1);
   });
 });

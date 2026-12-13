@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
+import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit, getRateLimitStatus } from "@/lib/rate-limit";
 import { sanitizeUserText } from "@/lib/text-sanitize";
 import {
@@ -170,6 +171,7 @@ export async function POST(request: NextRequest) {
 
     // 4. Enforce global hourly upload quota ONLY for ownership-verified uploads (prevents unauthenticated DoS of global quota, F-16)
     const globalQuota = await checkGlobalHourlyQuota("uploads");
+    scheduleGlobalQuotaAlertIfNeeded("uploads", globalQuota);
     if (!globalQuota.allowed) {
       return NextResponse.json(
         { ok: false, message: globalQuota.message },

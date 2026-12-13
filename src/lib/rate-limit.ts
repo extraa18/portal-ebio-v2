@@ -15,6 +15,7 @@ export interface RateLimitOptions {
 
 export interface RateLimitResult {
   allowed: boolean;
+  count: number;
   limit: number;
   remaining: number;
   resetAt: Date;
@@ -59,6 +60,7 @@ export async function checkRateLimit(options: RateLimitOptions): Promise<RateLim
 
   return {
     allowed,
+    count,
     limit,
     remaining,
     resetAt,
@@ -87,6 +89,7 @@ export async function getRateLimitStatus(options: RateLimitOptions): Promise<Rat
   if (!row) {
     return {
       allowed: true,
+      count: 0,
       limit,
       remaining: limit,
       resetAt: new Date(Date.now() + windowSeconds * 1000),
@@ -102,6 +105,7 @@ export async function getRateLimitStatus(options: RateLimitOptions): Promise<Rat
 
   return {
     allowed,
+    count: row.count,
     limit,
     remaining,
     resetAt: row.resetAt,
@@ -145,13 +149,22 @@ function parsePositiveIntEnv(envKey: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+export const GLOBAL_QUOTA_WARNING_RATIO = 0.7;
+
+export interface GlobalHourlyQuotaResult extends RateLimitResult {
+  message: string;
+  warningThresholdReached: boolean;
+  usagePercent: number;
+}
+
 /**
  * Enforces a portal-wide global hourly quota across ALL visitor IPs (F-16) so distributed
  * multi-IP floods cannot exhaust Supabase/Storage/Telegram quotas.
+ * MUST be invoked AFTER per-IP rate limiting so single-IP abuse cannot burn the global counter.
  */
 export async function checkGlobalHourlyQuota(
   kind: GlobalHourlyQuotaKind,
-): Promise<RateLimitResult & { message: string }> {
+): Promise<GlobalHourlyQuotaResult> {
   const cfg = GLOBAL_HOURLY_QUOTA_CONFIG[kind];
   const limit = parsePositiveIntEnv(cfg.envKey, cfg.defaultLimit);
   const result = await checkRateLimit({
@@ -161,8 +174,13 @@ export async function checkGlobalHourlyQuota(
     windowSeconds: 3600,
   });
 
+  const warningAt = Math.ceil(limit * GLOBAL_QUOTA_WARNING_RATIO);
+  const usagePercent = Math.min(100, Math.round((result.count / limit) * 100));
+
   return {
     ...result,
     message: cfg.friendlyMessage,
+    warningThresholdReached: result.count >= warningAt,
+    usagePercent,
   };
 }

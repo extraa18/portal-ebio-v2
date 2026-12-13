@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
+import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import { getSettingValue } from "@/lib/settings";
 import type { FormOptionItem } from "@/modules/forms/types";
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
     }
 
     const globalQuota = await checkGlobalHourlyQuota("tickets");
+    scheduleGlobalQuotaAlertIfNeeded("tickets", globalQuota);
     if (!globalQuota.allowed) {
       return NextResponse.json(
         { ok: false, message: globalQuota.message },

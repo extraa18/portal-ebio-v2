@@ -3,7 +3,7 @@ import { revalidateTag, unstable_cache } from "next/cache";
 import { getDb } from "@/db";
 import { linkClicks, linkDailyStats, links, type LinkRow } from "@/db/schema";
 import { type ClickDevice } from "@/lib/ip";
-import { getBlockedDomains, getReservedSlugs } from "@/lib/settings";
+import { getAllowedPunycodeDomains, getBlockedDomains, getReservedSlugs } from "@/lib/settings";
 import {
   generateReadableSlug,
   normalizeSlug,
@@ -15,13 +15,15 @@ import {
 export interface ShortenerPolicy {
   reservedSlugs: string[];
   blockedDomains: string[];
+  allowedPunycodeDomains: string[];
   ownHosts: string[];
 }
 
 export async function getShortenerPolicy(requestHost?: string | null): Promise<ShortenerPolicy> {
-  const [reservedSlugs, blockedDomains] = await Promise.all([
+  const [reservedSlugs, blockedDomains, allowedPunycodeDomains] = await Promise.all([
     getReservedSlugs(),
     getBlockedDomains(),
+    getAllowedPunycodeDomains(),
   ]);
 
   const ownHosts: string[] = [];
@@ -40,6 +42,7 @@ export async function getShortenerPolicy(requestHost?: string | null): Promise<S
   return {
     reservedSlugs,
     blockedDomains,
+    allowedPunycodeDomains,
     ownHosts: [...new Set(ownHosts)],
   };
 }
@@ -111,6 +114,7 @@ export async function createShortlink(
   const urlCheck = validateTargetUrl(params.targetUrl, {
     blockedDomains: policy.blockedDomains,
     ownHosts: policy.ownHosts,
+    allowedPunycodeDomains: policy.allowedPunycodeDomains,
   });
   if (!urlCheck.valid) {
     return { ok: false, status: 400, field: "targetUrl", message: urlCheck.message };

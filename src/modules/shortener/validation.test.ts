@@ -189,6 +189,50 @@ describe("shortener target URL validation", () => {
       code: "REDIRECT_LOOP",
     });
   });
+
+  it("rejects IDN homograph / punycode (xn--) URLs by default unless explicitly allowed (F-33)", () => {
+    const prodOptions = {
+      blockedDomains: ["bit.ly"],
+      ownHosts: ["ebio.my.id"],
+    };
+
+    // Cyrillic 'е' (U+0435) homograph of ebio.my.id -> xn--bio-qdd.my.id
+    expect(validateTargetUrl("https://\u0435bio.my.id/login", prodOptions)).toMatchObject({
+      valid: false,
+      code: "PUNYCODE_NOT_ALLOWED",
+    });
+    // Direct punycode label on root or subdomain
+    expect(validateTargetUrl("https://xn--pple-43d.com/verify", prodOptions)).toMatchObject({
+      valid: false,
+      code: "PUNYCODE_NOT_ALLOWED",
+    });
+    expect(validateTargetUrl("https://xn--sub-0qa.example.org/x", prodOptions)).toMatchObject({
+      valid: false,
+      code: "PUNYCODE_NOT_ALLOWED",
+    });
+
+    // Explicitly allowed via allowedPunycodeDomains
+    expect(
+      validateTargetUrl("https://xn--bcher-kva.example/doc", {
+        ...prodOptions,
+        allowedPunycodeDomains: ["xn--bcher-kva.example"],
+      }),
+    ).toMatchObject({
+      valid: true,
+      hostname: "xn--bcher-kva.example",
+    });
+
+    // Non-matching punycode domain stays rejected even if another punycode domain is allowed
+    expect(
+      validateTargetUrl("https://\u0435bio.my.id/login", {
+        ...prodOptions,
+        allowedPunycodeDomains: ["xn--bcher-kva.example"],
+      }),
+    ).toMatchObject({
+      valid: false,
+      code: "PUNYCODE_NOT_ALLOWED",
+    });
+  });
 });
 
 describe("expiration date validation", () => {

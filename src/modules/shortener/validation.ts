@@ -22,7 +22,13 @@ export type UrlValidationResult =
   | { valid: true; url: string; hostname: string }
   | {
       valid: false;
-      code: "EMPTY" | "INVALID_URL" | "INVALID_SCHEME" | "BLOCKED_DOMAIN" | "REDIRECT_LOOP";
+      code:
+        | "EMPTY"
+        | "INVALID_URL"
+        | "INVALID_SCHEME"
+        | "BLOCKED_DOMAIN"
+        | "REDIRECT_LOOP"
+        | "PUNYCODE_NOT_ALLOWED";
       message: string;
     };
 
@@ -138,16 +144,45 @@ function isIpOrInternalHost(rawHostname: string): boolean {
   return INTERNAL_HOST_SUFFIXES.some((suffix) => unbracketed.endsWith(suffix));
 }
 
+function hasPunycodeLabel(hostname: string): boolean {
+  return hostname
+    .trim()
+    .toLowerCase()
+    .replace(/\.+$/, "")
+    .split(".")
+    .some((label) => label.startsWith("xn--"));
+}
+
+function isPunycodeHostAllowed(hostname: string, allowedList: readonly string[]): boolean {
+  for (const rawAllowed of allowedList) {
+    const trimmed = rawAllowed.trim().toLowerCase();
+    if (!trimmed) continue;
+    if (trimmed === "*") return true;
+
+    let normalizedAllowed = normalizeHostname(trimmed);
+    try {
+      normalizedAllowed = normalizeHostname(new URL(`https://${trimmed}`).hostname);
+    } catch {
+      // Keep direct normalized fallback
+    }
+    if (matchesDomainOrSubdomain(hostname, normalizedAllowed)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Validates destination URL scheme (`http:` / `https:`), rejects embedded credentials,
- * localhost, IP literals (including private/cloud metadata ranges), blocked domains,
- * and redirect loops back to the portal's own host or subdomains.
+ * localhost, IP literals (including private/cloud metadata ranges), punycode/IDN homographs
+ * (unless explicitly whitelisted), blocked domains, and redirect loops back to own hosts.
  */
 export function validateTargetUrl(
   rawUrl: string,
   options: {
     blockedDomains?: readonly string[];
     ownHosts?: readonly string[];
+    allowedPunycodeDomains?: readonly string[];
   } = {},
 ): UrlValidationResult {
   const trimmed = rawUrl.trim();
@@ -217,6 +252,18 @@ export function validateTargetUrl(
       valid: false,
       code: "INVALID_URL",
       message: "Domain tujuan pada URL tidak valid.",
+    };
+  }
+
+  if (
+    hasPunycodeLabel(rawHostnameNoDot) &&
+    !isPunycodeHostAllowed(hostname, options.allowedPunycodeDomains ?? [])
+  ) {
+    return {
+      valid: false,
+      code: "PUNYCODE_NOT_ALLOWED",
+      message:
+        "Domain internasional (IDN/punycode) tidak diizinkan untuk mencegah peniruan domain (phishing).",
     };
   }
 

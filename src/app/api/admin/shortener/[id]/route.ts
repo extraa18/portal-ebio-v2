@@ -92,6 +92,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   const urlCheck = validateTargetUrl(parsed.data.targetUrl, {
     blockedDomains: policy.blockedDomains,
     ownHosts: policy.ownHosts,
+    allowedPunycodeDomains: policy.allowedPunycodeDomains,
   });
   if (!urlCheck.valid) {
     return NextResponse.json({ ok: false, message: urlCheck.message }, { status: 400 });

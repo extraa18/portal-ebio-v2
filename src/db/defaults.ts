@@ -184,6 +184,12 @@ export const DEFAULT_SETTINGS: readonly DefaultSettingEntry[] = [
     value: ["bit.ly", "tinyurl.com", "grabify.link", "iplogger.org", "shorturl.at"],
   },
   {
+    key: "allowed_punycode_domains",
+    description:
+      "Daftar domain IDN/punycode (xn--) yang diizinkan secara eksplisit oleh URL Shortener. Default kosong untuk mencegah phishing homograph.",
+    value: [],
+  },
+  {
     key: "message_templates",
     description:
       "Konfigurasi opsional catatan pembuka/penutup untuk pesan terformat WhatsApp dan Telegram per layanan.",

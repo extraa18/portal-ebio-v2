@@ -176,3 +176,16 @@ export async function getBlockedDomains(): Promise<string[]> {
         .replace(/^(?:www\.)+/, ""),
     );
 }
+
+/**
+ * Returns the normalized list of explicitly allowed punycode/IDN domains from
+ * `settings.allowed_punycode_domains` (default empty to block IDN homographs, F-33).
+ */
+export async function getAllowedPunycodeDomains(): Promise<string[]> {
+  const raw = await getSettingValue<unknown>("allowed_punycode_domains", []);
+  if (!Array.isArray(raw)) return [];
+
+  return raw
+    .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    .map((domain) => domain.trim().toLowerCase().replace(/\.+$/, ""));
+}

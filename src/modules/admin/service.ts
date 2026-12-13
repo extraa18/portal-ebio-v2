@@ -657,6 +657,7 @@ export interface EditablePortalSettings {
   message_templates: Record<ServiceType, { intro: string }>;
   reserved_slugs: string[];
   blocked_domains: string[];
+  allowed_punycode_domains?: string[];
   inventory_policy: InventoryPolicy;
   retention_policy: RetentionPolicy;
 }
@@ -706,6 +707,7 @@ export const editablePortalSettingsSchema = z.object({
   }),
   reserved_slugs: z.array(z.string().trim().min(1).max(60)),
   blocked_domains: z.array(z.string().trim().min(1).max(120)),
+  allowed_punycode_domains: z.array(z.string().trim().min(1).max(120)).optional(),
   inventory_policy: inventoryPolicySchema,
   retention_policy: z
     .object({
@@ -735,6 +737,7 @@ export async function getAllEditableSettings(): Promise<EditablePortalSettings> 
     message_templates,
     reserved_slugs,
     blocked_domains,
+    allowed_punycode_domains,
     inventory_policy,
     retention_policy,
   ] = await Promise.all([
@@ -760,6 +763,7 @@ export async function getAllEditableSettings(): Promise<EditablePortalSettings> 
     }),
     getSettingValue<string[]>("reserved_slugs", [...SYSTEM_RESERVED_SLUGS]),
     getSettingValue<string[]>("blocked_domains", []),
+    getSettingValue<string[]>("allowed_punycode_domains", []),
     getInventoryPolicy(),
     getRetentionPolicy(),
   ]);
@@ -774,6 +778,7 @@ export async function getAllEditableSettings(): Promise<EditablePortalSettings> 
     message_templates,
     reserved_slugs,
     blocked_domains,
+    allowed_punycode_domains,
     inventory_policy,
     retention_policy,
   };
@@ -799,17 +804,39 @@ export async function saveAllEditableSettings(
               .trim()
               .toLowerCase()
               .replace(/^https?:\/\//, "")
-              .replace(/^www\./, "")
+              .replace(/\.+$/, "")
+              .replace(/^(?:www\.)+/, "")
               .split("/")[0] ?? "",
         )
         .filter(Boolean),
     ),
   ];
 
+  const cleanedAllowedPunycode = Array.isArray(next.allowed_punycode_domains)
+    ? [
+        ...new Set(
+          next.allowed_punycode_domains
+            .map(
+              (d) =>
+                d
+                  .trim()
+                  .toLowerCase()
+                  .replace(/^https?:\/\//, "")
+                  .replace(/\.+$/, "")
+                  .split("/")[0] ?? "",
+            )
+            .filter(Boolean),
+        ),
+      ]
+    : undefined;
+
   const finalSettings: EditablePortalSettings = {
     ...next,
     reserved_slugs: mergedReserved,
     blocked_domains: cleanedBlocked,
+    ...(cleanedAllowedPunycode !== undefined
+      ? { allowed_punycode_domains: cleanedAllowedPunycode }
+      : {}),
   };
 
   // Single atomic SQL batch upsert (avoids 11 parallel PgBouncer writes that stalled/timed out)

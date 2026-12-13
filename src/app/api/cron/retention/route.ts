@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { logSafeError } from "@/lib/safe-log";
+import { getValidatedCronSecret, pingHealthcheckUrl } from "@/lib/secrets";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { runDataRetentionCleanup } from "@/modules/admin/retention";
 import { verifySecretToken } from "@/modules/telegram/webhook";
 
 function isAuthorizedCron(request: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET?.trim() ?? null;
+  const secret = getValidatedCronSecret();
+  if (!secret) return false;
   const authHeader = request.headers.get("authorization");
   if (!authHeader?.startsWith("Bearer ")) return false;
   const token = authHeader.slice("Bearer ".length).trim();
@@ -43,8 +46,10 @@ async function handleRetention(request: NextRequest) {
       const { error } = await supabase.from("settings").select("key").limit(1);
       supabaseApiKeepAlive = !error;
     } catch (pingErr) {
-      console.error("[cron/retention] Supabase REST keep-alive ping failed:", pingErr);
+      logSafeError("[cron/retention] Supabase REST keep-alive ping failed:", pingErr);
     }
+
+    const healthcheckPinged = await pingHealthcheckUrl(process.env.HEALTHCHECK_RETENTION_PING_URL);
 
     return NextResponse.json({
       ok: true,
@@ -52,9 +57,10 @@ async function handleRetention(request: NextRequest) {
       dryRunOnlyActive: summary.dryRunOnlyEnforced,
       summary,
       supabaseApiKeepAlive,
+      healthcheckPinged,
     });
   } catch (err) {
-    console.error("[cron/retention] Failed:", err);
+    logSafeError("[cron/retention] Failed:", err);
     return NextResponse.json(
       { ok: false, message: "Cron retensi data gagal dijalankan." },
       { status: 500 },

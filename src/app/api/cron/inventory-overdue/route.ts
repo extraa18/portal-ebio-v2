@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logSafeError } from "@/lib/safe-log";
+import { getValidatedCronSecret, pingHealthcheckUrl } from "@/lib/secrets";
 import { sendOverdueInventoryReminders } from "@/modules/inventory/service";
 import { getConfiguredPortalOrigin, processTelegramRetryQueue } from "@/modules/telegram/queue";
 import { verifySecretToken } from "@/modules/telegram/webhook";
 
 function isAuthorizedCron(request: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET?.trim() ?? null;
+  const secret = getValidatedCronSecret();
+  if (!secret) return false;
   const authHeader = request.headers.get("authorization");
   if (!authHeader?.startsWith("Bearer ")) return false;
   const token = authHeader.slice("Bearer ".length).trim();
@@ -30,7 +32,9 @@ async function handleOverdue(request: NextRequest) {
       logSafeError("[cron/inventory-overdue] Piggyback Telegram retry failed:", retryErr);
     }
 
-    return NextResponse.json({ ok: true, ...summary, telegramRetry });
+    const healthcheckPinged = await pingHealthcheckUrl(process.env.HEALTHCHECK_OVERDUE_PING_URL);
+
+    return NextResponse.json({ ok: true, ...summary, telegramRetry, healthcheckPinged });
   } catch (err) {
     logSafeError("[cron/inventory-overdue] Failed:", err);
     return NextResponse.json(

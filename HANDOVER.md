@@ -239,6 +239,26 @@ Jika portal awalnya memakai alamat bawaan `portal-ebio-v2.vercel.app` lalu suatu
    - _(Catatan: Selama `CRON_SECRET` terisi di Vercel, cron harian pukul 08:00 & 09:00 WIB otomatis menjaga Supabase tetap aktif 365 hari setahun.)_
 3. Jika halaman `/api/health` sendiri tidak bisa diakses, buka **Vercel Dashboard → Deployments** dan cek apakah ada pemberitahuan batas kuota gratis atau gangguan layanan di `vercel-status.com`.
 
+### 6.1 Pemantauan Uptime & Cron Gratis (`[TINDAKAN MANUSIA]`)
+
+Agar pengurus langsung mendapat peringatan bila situs mati, database Supabase tertidur, atau cron harian berhenti bekerja (misalnya karena `CRON_SECRET` terhapus atau masih berisi teks contoh), pasang dua pemantau gratis berikut menggunakan **email resmi organisasi E-BIO**:
+
+1. **Pemantau Uptime Situs (`/api/health`) — UptimeRobot Free / Better Stack Free:**
+   - Buat akun gratis di [UptimeRobot](https://uptimerobot.com/) atau [Better Stack](https://betterstack.com/) memakai email resmi E-BIO.
+   - Tambah monitor **HTTP(S)** baru ke alamat `https://<DOMAIN_PORTAL>/api/health` dengan interval **5 menit** (status sehat: `HTTP 200` + kata kunci `"connected"`).
+   - Sambungkan kanal notifikasi ke **Email resmi E-BIO** dan **Telegram pengurus/grup admin** (gunakan integrasi Telegram/webhook bawaan UptimeRobot), lalu kirim 1 notifikasi uji untuk memastikan pesan masuk.
+2. **Pemantau Cron Harian (_Dead-Man's Switch_) — Healthchecks.io Free:**
+   - Buat akun gratis di [Healthchecks.io](https://healthchecks.io/) memakai email resmi E-BIO.
+   - Buat **2 Check terpisah** dengan periode **1 hari (24 jam)** dan _grace time_ **2 jam**:
+     - `Portal E-BIO — Cron Pengingat Inventaris (08:00 WIB)` → salin URL ping `https://hc-ping.com/<uuid-1>`.
+     - `Portal E-BIO — Cron Retensi & Keep-Alive (09:00 WIB)` → salin URL ping `https://hc-ping.com/<uuid-2>`.
+   - Tambahkan kedua URL tersebut di **Vercel → Settings → Environment Variables** sebagai:
+     - `HEALTHCHECK_OVERDUE_PING_URL=https://hc-ping.com/<uuid-1>`
+     - `HEALTHCHECK_RETENTION_PING_URL=https://hc-ping.com/<uuid-2>`
+       lalu klik **Redeploy**.
+   - Di Healthchecks.io, hubungkan integrasi **Telegram** + **Email E-BIO**. Jika salah satu cron gagal (`401`/`500`) atau tidak berjalan > 26 jam, Healthchecks.io otomatis mengirim peringatan sebelum Supabase mencapai batas tidur 7 hari.
+3. **Aturan Rahasia Server (`CRON_SECRET` & `IP_HASH_SALT`):** Sistem secara otomatis menolak `CRON_SECRET` dan `IP_HASH_SALT` yang kosong, kurang dari 16 karakter, atau masih berisi teks placeholder contoh (`.env.example`). Selalu buat nilainya dengan `openssl rand -hex 32` sebelum menyimpannya di Vercel.
+
 ### Pengurus baru tidak bisa login ke Admin Panel
 
 - **Muncul halaman "Akun belum terdaftar sebagai pengurus":** Email Google yang dipilih belum ditambahkan di **Admin Panel → Pengaturan → Whitelist Admin**, atau status akunnya masih _Nonaktif_. Pastikan ejaan email persis sama.

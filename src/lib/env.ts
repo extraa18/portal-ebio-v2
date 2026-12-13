@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isWeakOrPlaceholderSecret } from "./secrets";
 
 const publicEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.url().default("http://localhost:3000"),
@@ -10,10 +11,22 @@ const serverEnvSchema = publicEnvSchema.extend({
   DATABASE_URL: z.string().min(1),
   DIRECT_URL: z.string().min(1).optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
-  IP_HASH_SALT: z.string().min(16),
-  CRON_SECRET: z.string().min(16),
+  IP_HASH_SALT: z
+    .string()
+    .min(16)
+    .refine((v) => !isWeakOrPlaceholderSecret(v), {
+      message: "IP_HASH_SALT tidak boleh memakai nilai placeholder.",
+    }),
+  CRON_SECRET: z
+    .string()
+    .min(16)
+    .refine((v) => !isWeakOrPlaceholderSecret(v), {
+      message: "CRON_SECRET tidak boleh memakai nilai placeholder.",
+    }),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
+  HEALTHCHECK_RETENTION_PING_URL: z.string().optional(),
+  HEALTHCHECK_OVERDUE_PING_URL: z.string().optional(),
 });
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;

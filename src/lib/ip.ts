@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getValidatedIpHashSalt } from "./secrets";
 
 export type ClickDevice = "mobile" | "desktop" | "tablet" | "bot" | "unknown";
 
@@ -40,11 +41,13 @@ export function extractClientIp(headers: Headers): string {
 
 /**
  * Computes a salted SHA-256 hash of an IP address for privacy-safe analytics and rate limiting.
+ * Requires a valid non-placeholder `IP_HASH_SALT` (no static fallback — F-22 / F-43).
  */
-export function hashIp(
-  rawIp: string,
-  salt = process.env.IP_HASH_SALT ?? "dev-fallback-salt",
-): string {
+export function hashIp(rawIp: string, explicitSalt?: string): string {
+  const salt = explicitSalt !== undefined ? explicitSalt.trim() : getValidatedIpHashSalt();
+  if (!salt) {
+    throw new Error("IP_HASH_SALT tidak boleh kosong.");
+  }
   return createHash("sha256").update(`${salt}:${rawIp.trim()}`).digest("hex");
 }
 

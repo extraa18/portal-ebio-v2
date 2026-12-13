@@ -33,7 +33,8 @@ function sanitizeErrorText(raw: string, token: string): string {
 }
 
 export type TelegramApiResult<T> =
-  { ok: true; result: T } | { ok: false; error: string; errorCode?: number };
+  | { ok: true; result: T }
+  | { ok: false; error: string; errorCode?: number; retryAfterSeconds?: number };
 
 async function telegramApiRequest<T>(
   method: string,
@@ -61,13 +62,30 @@ async function telegramApiRequest<T>(
       result?: T;
       description?: string;
       error_code?: number;
+      parameters?: {
+        retry_after?: number;
+      };
     };
 
     if (!response.ok || !data.ok || data.result === undefined) {
+      const errorCode = data.error_code ?? response.status;
+      const bodyRetryAfter = data.parameters?.retry_after;
+      const headerRetryAfterRaw = response.headers.get("retry-after");
+      const headerRetryAfter = headerRetryAfterRaw
+        ? Number.parseInt(headerRetryAfterRaw, 10)
+        : Number.NaN;
+      const retryAfterSeconds =
+        typeof bodyRetryAfter === "number" && Number.isFinite(bodyRetryAfter) && bodyRetryAfter > 0
+          ? Math.ceil(bodyRetryAfter)
+          : Number.isFinite(headerRetryAfter) && headerRetryAfter > 0
+            ? Math.ceil(headerRetryAfter)
+            : undefined;
+
       return {
         ok: false,
         error: sanitizeErrorText(data.description ?? `Telegram API HTTP ${response.status}`, token),
-        errorCode: data.error_code ?? response.status,
+        errorCode,
+        retryAfterSeconds,
       };
     }
 

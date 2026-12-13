@@ -251,7 +251,13 @@ export async function processTelegramRetryQueue(options?: {
     } else {
       failed += 1;
       const exhausted = nextAttempt >= Number(row.max_attempts);
-      const delaySec = getRetryDelaySeconds(nextAttempt);
+      // Honor Telegram 429 `parameters.retry_after` strictly instead of fixed backoff (F-16)
+      const delaySec =
+        delivery.errorCode === 429 &&
+        typeof delivery.retryAfterSeconds === "number" &&
+        delivery.retryAfterSeconds > 0
+          ? Math.min(Math.max(Math.ceil(delivery.retryAfterSeconds), 1), 86_400)
+          : getRetryDelaySeconds(nextAttempt);
 
       await db
         .update(telegramNotifications)

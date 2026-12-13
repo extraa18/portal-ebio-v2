@@ -40,14 +40,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const globalQuota = await checkGlobalHourlyQuota("uploads");
-    if (!globalQuota.allowed) {
-      return NextResponse.json(
-        { ok: false, message: globalQuota.message },
-        { status: 429, headers: { "Retry-After": String(globalQuota.retryAfterSeconds) } },
-      );
-    }
-
     let formData: FormData;
     try {
       formData = await request.formData();
@@ -176,7 +168,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Upload validated image buffer to private Storage bucket ONLY after ownership verification
+    // 4. Enforce global hourly upload quota ONLY for ownership-verified uploads (prevents unauthenticated DoS of global quota, F-16)
+    const globalQuota = await checkGlobalHourlyQuota("uploads");
+    if (!globalQuota.allowed) {
+      return NextResponse.json(
+        { ok: false, message: globalQuota.message },
+        { status: 429, headers: { "Retry-After": String(globalQuota.retryAfterSeconds) } },
+      );
+    }
+
+    // 5. Upload validated image buffer to private Storage bucket ONLY after ownership & quota checks
     const uploaded = await uploadValidatedReturnProofBuffer(eligibility.loanId, validatedPhoto);
     if (!uploaded.ok) {
       return NextResponse.json({ ok: false, message: uploaded.message }, { status: 400 });

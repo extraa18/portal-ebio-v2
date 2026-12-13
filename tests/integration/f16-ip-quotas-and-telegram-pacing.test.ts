@@ -4,7 +4,14 @@ import { POST as postInventoryReturns } from "@/app/api/inventory/returns/route"
 import { POST as postShortenerCreate } from "@/app/api/shortener/create/route";
 import { POST as postSurat } from "@/app/api/tickets/surat/route";
 import { getDb } from "@/db";
-import { links, telegramNotifications, tickets } from "@/db/schema";
+import {
+  inventoryItems,
+  links,
+  loanItems,
+  loans,
+  telegramNotifications,
+  tickets,
+} from "@/db/schema";
 import { processTelegramRetryQueue, saveTelegramRouting } from "@/modules/telegram/queue";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { createNextRequest, invokeRouteHandler } from "../helpers/http";
@@ -142,43 +149,96 @@ describe("F-16: non-spoofable IP extraction, global hourly quotas, and Telegram 
     expect(linkRow?.total).toBe(2);
   });
 
-  it("enforces global hourly upload quota on /api/inventory/returns across distinct IPs", async () => {
+  it("enforces global hourly upload quota on /api/inventory/returns across distinct IPs without leaking Storage uploads", async () => {
     process.env.GLOBAL_UPLOADS_PER_HOUR_LIMIT = "1";
 
-    const makeReturnForm = () => {
+    const db = getDb();
+    const [item] = await db
+      .insert(inventoryItems)
+      .values({ name: "Proyektor F16", category: "Elektronik", stockTotal: 3, active: true })
+      .returning();
+
+    const seedLoan = async (code: string) => {
+      const [t] = await db
+        .insert(tickets)
+        .values({
+          code,
+          service: "inventaris",
+          status: "diproses",
+          title: `Pinjam ${code}`,
+          requesterName: "Peminjam F16",
+          requesterContact: "6281234561234",
+          payload: {},
+        })
+        .returning();
+      const [l] = await db
+        .insert(loans)
+        .values({
+          ticketId: t!.id,
+          borrowerName: "Peminjam F16",
+          borrowerContact: "6281234561234",
+          purpose: `Acara ${code}`,
+          borrowDate: "2026-12-10",
+          dueDate: "2026-12-15",
+          status: "borrowed",
+        })
+        .returning();
+      await db.insert(loanItems).values({ loanId: l!.id, itemId: item!.id, qty: 1 });
+    };
+
+    await seedLoan("INV-8001");
+    await seedLoan("INV-8002");
+
+    // 1x1 valid minimal PNG bytes so F-04 magic-byte + sharp re-encode passes
+    const validPngBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
+      "base64",
+    );
+
+    const makeReturnForm = (ticketCode: string) => {
       const fd = new FormData();
-      fd.set("ticketCode", "INV-9999");
+      fd.set("ticketCode", ticketCode);
       fd.set("phoneLast4", "1234");
-      fd.set(
-        "photo",
-        new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "p.jpg", { type: "image/jpeg" }),
-      );
+      fd.set("photo", new File([validPngBytes], "proof.png", { type: "image/png" }));
       return fd;
     };
 
-    // First attempt passes global upload quota (reaches D2 validation -> 400/404, not 429)
+    // Unauthenticated bogus code does NOT burn global upload quota
+    const bogus = await invokeRouteHandler(
+      postInventoryReturns,
+      createNextRequest("/api/inventory/returns", {
+        method: "POST",
+        headers: { "x-vercel-forwarded-for": "198.51.100.30" },
+        formData: makeReturnForm("INV-9999"),
+      }),
+    );
+    expect(bogus.status).toBe(400);
+
+    // First ownership-verified upload succeeds (200)
     const r1 = await invokeRouteHandler(
       postInventoryReturns,
       createNextRequest("/api/inventory/returns", {
         method: "POST",
         headers: { "x-vercel-forwarded-for": "198.51.100.31" },
-        formData: makeReturnForm(),
+        formData: makeReturnForm("INV-8001"),
       }),
     );
-    expect(r1.status).not.toBe(429);
+    expect(r1.status).toBe(200);
+    expect(testFetchMocks.storage.uploadCalls).toHaveLength(1);
 
-    // Second attempt from different IP hits global hourly upload quota -> 429
+    // Second ownership-verified upload from different IP hits global hourly upload quota -> 429 & 0 extra Storage uploads
     const r2 = await invokeRouteHandler(
       postInventoryReturns,
       createNextRequest("/api/inventory/returns", {
         method: "POST",
         headers: { "x-vercel-forwarded-for": "198.51.100.32" },
-        formData: makeReturnForm(),
+        formData: makeReturnForm("INV-8002"),
       }),
     );
     expect(r2.status).toBe(429);
     const body2 = (await r2.json()) as { ok: boolean; message: string };
     expect(body2.message.toLowerCase()).toContain("coba lagi nanti");
+    expect(testFetchMocks.storage.uploadCalls).toHaveLength(1);
   });
 
   it("paces Telegram queue delivery strictly below per-group rate limit and defers excess without burning attempts", async () => {

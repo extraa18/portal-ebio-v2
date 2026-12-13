@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { PATCH as adminLoanPatch } from "@/app/api/admin/inventory/loans/[id]/route";
 import { POST as publicReturnPost } from "@/app/api/inventory/returns/route";
 import { getDb } from "@/db";
-import { inventoryItems, loanItems, loans, ticketEvents, tickets } from "@/db/schema";
+import { inventoryItems, loanItems, loans, rateLimits, ticketEvents, tickets } from "@/db/schema";
 import { adminUpdateLoanStatus } from "@/modules/inventory/service";
 import { PROOFS_BUCKET } from "@/modules/inventory/storage";
 import { asAdmin } from "../helpers/auth";
@@ -294,6 +294,8 @@ describe("F-03 — Return Owner Verification (D2), No-Leak Errors, Zero Orphans 
 
     for (let round = 1; round <= 20; round++) {
       testFetchMocks.storage.reset();
+      // Reset hourly global upload bucket between synthetic stress rounds (20 rounds x 10 = 200 calls > 60/hr F-16 default)
+      await db.delete(rateLimits).where(eq(rateLimits.key, "global:uploads:hour:all"));
       const code = `INV-${String(1000 + round).padStart(4, "0")}`;
       const seeded = await seedBorrowedLoan({ code, contact: "6281234567890" });
 

@@ -151,6 +151,62 @@ describe("working days & WIB deadline checks", () => {
       expect(farFuture.fieldErrors.deadlineSurat).toBeDefined();
     }
   });
+
+  it("matches reference day-by-day loop oracle on 5,000 random date pairs (forward, backward, same-day, leap years; F-29)", () => {
+    // Deterministic Mulberry32 PRNG for reproducible CI property testing
+    let seed = 0xeb102026;
+    const nextRand = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const referenceLoopWorkingDays = (fromIso: string, toIso: string): number => {
+      const [y1, m1, d1] = fromIso.split("-").map(Number);
+      const [y2, m2, d2] = toIso.split("-").map(Number);
+      const start = new Date(Date.UTC(y1!, m1! - 1, d1!));
+      const end = new Date(Date.UTC(y2!, m2! - 1, d2!));
+      if (start.getTime() === end.getTime()) return 0;
+      const dir = end.getTime() > start.getTime() ? 1 : -1;
+      let count = 0;
+      const cursor = new Date(start.getTime());
+      while (cursor.getTime() !== end.getTime()) {
+        cursor.setUTCDate(cursor.getUTCDate() + dir);
+        const dow = cursor.getUTCDay();
+        if (dow !== 0 && dow !== 6) count += dir;
+      }
+      return count;
+    };
+
+    const MS_PER_DAY = 86_400_000;
+    // Span covers 1998..2105 (includes 2000 leap century, 2024/2028 leap years, and 2100 non-leap century)
+    const minDayIndex = Math.floor(Date.UTC(1998, 0, 1) / MS_PER_DAY);
+    const maxDayIndex = Math.floor(Date.UTC(2105, 11, 31) / MS_PER_DAY);
+    const spanDays = maxDayIndex - minDayIndex;
+
+    const toIso = (dayIndex: number) => new Date(dayIndex * MS_PER_DAY).toISOString().slice(0, 10);
+
+    const PAIRS = 5_000;
+    for (let i = 0; i < PAIRS; i++) {
+      const aIndex = minDayIndex + Math.floor(nextRand() * spanDays);
+      // Mix short spans (-30..+30 days) and wider spans (-1200..+1200 days)
+      const deltaRange = i % 2 === 0 ? 60 : 2400;
+      const delta = Math.floor(nextRand() * (deltaRange + 1)) - Math.floor(deltaRange / 2);
+      const bIndex = Math.min(maxDayIndex, Math.max(minDayIndex, aIndex + delta));
+
+      const fromIso = toIso(aIndex);
+      const toIsoDate = toIso(bIndex);
+
+      const expected = referenceLoopWorkingDays(fromIso, toIsoDate);
+      const actual = countWorkingDaysBetween(fromIso, toIsoDate);
+      if (actual !== expected) {
+        throw new Error(
+          `Mismatch on pair #${i} (${fromIso} -> ${toIsoDate}): expected ${expected}, got ${actual}`,
+        );
+      }
+    }
+  });
 });
 
 describe("validateFormSubmission on SURAT_FORM_CONFIG", () => {

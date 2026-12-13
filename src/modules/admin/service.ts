@@ -457,6 +457,9 @@ export async function updateAdminTicket(params: {
         .where(eq(tickets.id, ticketId));
     }
 
+    // F-19: Emit each orthogonal audit event independently (no mutually exclusive `else if`).
+    // System status/assignment milestones are always neutral & public (`isPublic: true`) and NEVER
+    // embed free-form admin notes; admin notes live in their own event honoring `isPublicNote === true`.
     if (statusChanged) {
       await tx.insert(ticketEvents).values({
         ticketId,
@@ -466,27 +469,31 @@ export async function updateAdminTicket(params: {
         actorType: "admin",
         actorAdminId: params.admin.id,
         actorName: params.admin.name,
-        note: trimmedNote || `Status diubah menjadi ${nextStatus} oleh ${params.admin.name}.`,
-        isPublic: params.isPublicNote ?? true,
+        note: `Status diubah menjadi ${nextStatus} oleh ${params.admin.name}.`,
+        isPublic: true,
       });
-    } else if (assignChanged) {
+    }
+
+    if (assignChanged) {
       await tx.insert(ticketEvents).values({
         ticketId,
         type: "assigned",
-        fromStatus: existing.status,
-        toStatus: existing.status,
+        fromStatus: nextStatus,
+        toStatus: nextStatus,
         actorType: "admin",
         actorAdminId: params.admin.id,
         actorName: params.admin.name,
-        note: trimmedNote || `Tiket diambil alih oleh ${params.admin.name}.`,
+        note: `Tiket diambil alih oleh ${params.admin.name}.`,
         isPublic: true,
       });
-    } else if (retainChanged) {
+    }
+
+    if (retainChanged) {
       await tx.insert(ticketEvents).values({
         ticketId,
         type: "retention_hold_toggled",
-        fromStatus: existing.status,
-        toStatus: existing.status,
+        fromStatus: nextStatus,
+        toStatus: nextStatus,
         actorType: "admin",
         actorAdminId: params.admin.id,
         actorName: params.admin.name,
@@ -495,17 +502,19 @@ export async function updateAdminTicket(params: {
           : `Tahan data dinonaktifkan oleh ${params.admin.name}.`,
         isPublic: false,
       });
-    } else if (trimmedNote) {
+    }
+
+    if (trimmedNote) {
       await tx.insert(ticketEvents).values({
         ticketId,
         type: "internal_note",
-        fromStatus: existing.status,
-        toStatus: existing.status,
+        fromStatus: nextStatus,
+        toStatus: nextStatus,
         actorType: "admin",
         actorAdminId: params.admin.id,
         actorName: params.admin.name,
         note: trimmedNote,
-        isPublic: Boolean(params.isPublicNote),
+        isPublic: params.isPublicNote === true,
       });
     }
 

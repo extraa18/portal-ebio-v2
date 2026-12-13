@@ -1,0 +1,64 @@
+import { getPgErrorCode } from "@/db/errors";
+
+const TELEGRAM_BOT_TOKEN_RE = /\b(?:bot)?\d{5,12}:[A-Za-z0-9_-]{10,}\b/g;
+const TRACKING_TOKEN_RE = /\b(SRT|DSN|KSL|INV)-(\d{4,6})-[a-z0-9]{8}\b/gi;
+const SUPERGROUP_CHAT_ID_RE = /-100\d{5,}/g;
+const LABELED_CHAT_ID_RE = /(chat_id\s*[:=]\s*["']?)-?\d+(["']?)/gi;
+const ID_PHONE_RE = /\b(?:08|628)\d{7,12}\b/g;
+const HTML_TAG_RE = /<[^>]{1,160}>/g;
+
+function scrubSensitiveText(raw: string): string {
+  let text = raw;
+
+  // Replace configured runtime secrets if they ever appear in error text
+  for (const envKey of [
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_WEBHOOK_SECRET",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "CRON_SECRET",
+  ]) {
+    const val = process.env[envKey]?.trim();
+    if (val && val.length >= 6) {
+      text = text.replaceAll(val, "[REDACTED]");
+    }
+  }
+
+  // Never dump Drizzle's full `Failed query: ... params: [...]` payload into server logs
+  if (/^\s*Failed query:/i.test(text)) {
+    text = "Database query failed";
+  }
+
+  text = text
+    .replace(TELEGRAM_BOT_TOKEN_RE, "[REDACTED_TOKEN]")
+    .replace(TRACKING_TOKEN_RE, "$1-$2-[REDACTED_TOKEN]")
+    .replace(LABELED_CHAT_ID_RE, "$1[REDACTED_CHAT_ID]$2")
+    .replace(SUPERGROUP_CHAT_ID_RE, "[REDACTED_CHAT_ID]")
+    .replace(ID_PHONE_RE, "[REDACTED_PHONE]")
+    .replace(HTML_TAG_RE, "[REDACTED_HTML]")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return text.length > 240 ? `${text.slice(0, 237)}...` : text;
+}
+
+/**
+ * Formats an error into a compact single-line string safe for Vercel/server logs (F-38).
+ * Strips raw Drizzle query params, Telegram `chat_id`, HTML payloads, bot tokens, and tracking tokens.
+ */
+export function sanitizeForLog(error: unknown): string {
+  const pgCode = getPgErrorCode(error);
+  const name = error instanceof Error && error.name ? error.name : typeof error;
+  const rawMessage =
+    error instanceof Error ? error.message : typeof error === "string" ? error : "Unexpected error";
+
+  const scrubbed = scrubSensitiveText(rawMessage);
+  return pgCode ? `${name} (pgCode=${pgCode}): ${scrubbed}` : `${name}: ${scrubbed}`;
+}
+
+/**
+ * Logs a sanitized error string to `console.error` without ever passing raw error objects
+ * (`DrizzleQueryError.params`, Telegram payloads, `chat_id`, or tokens).
+ */
+export function logSafeError(context: string, error: unknown): void {
+  console.error(`${context} ${sanitizeForLog(error)}`);
+}

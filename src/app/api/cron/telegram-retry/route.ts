@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { logSafeError } from "@/lib/safe-log";
 import { processTelegramRetryQueue } from "@/modules/telegram/queue";
 import { verifySecretToken } from "@/modules/telegram/webhook";
 
@@ -19,7 +20,7 @@ async function handleRetry(request: NextRequest) {
     const summary = await processTelegramRetryQueue({ limit: 25 });
     return NextResponse.json({ ok: true, ...summary });
   } catch (err) {
-    console.error("[cron/telegram-retry] Failed:", err);
+    logSafeError("[cron/telegram-retry] Failed:", err);
     return NextResponse.json(
       { ok: false, message: "Cron antrean Telegram gagal dijalankan." },
       { status: 500 },

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { logSafeError } from "@/lib/safe-log";
 import type { TelegramUpdate } from "@/modules/telegram/types";
 import {
   processTelegramWebhookUpdate,
@@ -26,8 +27,8 @@ export async function POST(request: NextRequest) {
   try {
     await processTelegramWebhookUpdate(update, request.nextUrl.origin);
   } catch (error) {
-    // Log error but return HTTP 200 so Telegram does not infinitely redeliver a poison update
-    console.error("[POST /api/telegram/webhook] Error handling update:", error);
+    // Log sanitized error (zero chat_id/payload/token) and return HTTP 200 so Telegram stops redelivering poison updates
+    logSafeError("[POST /api/telegram/webhook] Error handling update:", error);
   }
 
   return NextResponse.json({ ok: true });

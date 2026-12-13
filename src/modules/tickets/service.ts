@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { getPgErrorCode } from "@/db/errors";
 import { ticketCounters, ticketEvents, tickets, type TicketRow } from "@/db/schema";
 import { getSettingValue } from "@/lib/settings";
+import { logSafeError } from "@/lib/safe-log";
 import { isValidCalendarDate } from "@/lib/date-utils";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import type { DynamicOptionsMap, FormOptionItem, ServiceFormConfig } from "@/modules/forms/types";
@@ -237,7 +238,7 @@ export async function createServiceTicket(params: {
       telegramNotificationId = queued.notificationId;
     }
   } catch (err) {
-    console.error("[createServiceTicket] Failed to enqueue Telegram notification:", err);
+    logSafeError("[createServiceTicket] Failed to enqueue Telegram notification:", err);
   }
 
   return {

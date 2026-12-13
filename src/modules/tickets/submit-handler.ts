@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
+import { logSafeError } from "@/lib/safe-log";
 import type { ServiceFormConfig } from "@/modules/forms/types";
 import { validateFormSubmission } from "@/modules/forms/validators";
 import { processTelegramOpportunisticAfterSubmit } from "@/modules/telegram/queue";
@@ -112,7 +113,7 @@ export async function handleServiceTicketPost(
       try {
         await processTelegramOpportunisticAfterSubmit(notifId);
       } catch (err) {
-        console.error(`[POST /api/tickets/${config.slug}] Async Telegram send failed:`, err);
+        logSafeError(`[POST /api/tickets/${config.slug}] Async Telegram send failed:`, err);
       }
     });
 
@@ -125,7 +126,7 @@ export async function handleServiceTicketPost(
       { status: 201 },
     );
   } catch (error) {
-    console.error(`[POST /api/tickets/${config.slug}] Failed to create ticket:`, error);
+    logSafeError(`[POST /api/tickets/${config.slug}] Failed to create ticket:`, error);
     return NextResponse.json(
       {
         ok: false,

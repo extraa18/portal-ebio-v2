@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { logSafeError } from "@/lib/safe-log";
 import { sendOverdueInventoryReminders } from "@/modules/inventory/service";
 import { getConfiguredPortalOrigin, processTelegramRetryQueue } from "@/modules/telegram/queue";
 import { verifySecretToken } from "@/modules/telegram/webhook";
@@ -26,12 +27,12 @@ async function handleOverdue(request: NextRequest) {
     try {
       telegramRetry = await processTelegramRetryQueue({ limit: 25 });
     } catch (retryErr) {
-      console.error("[cron/inventory-overdue] Piggyback Telegram retry failed:", retryErr);
+      logSafeError("[cron/inventory-overdue] Piggyback Telegram retry failed:", retryErr);
     }
 
     return NextResponse.json({ ok: true, ...summary, telegramRetry });
   } catch (err) {
-    console.error("[cron/inventory-overdue] Failed:", err);
+    logSafeError("[cron/inventory-overdue] Failed:", err);
     return NextResponse.json(
       { ok: false, message: "Cron pengingat inventaris gagal dijalankan." },
       { status: 500 },

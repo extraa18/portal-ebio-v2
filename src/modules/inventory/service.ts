@@ -13,6 +13,7 @@ import {
   type TicketRow,
 } from "@/db/schema";
 import { isValidCalendarDate } from "@/lib/date-utils";
+import { logSafeError } from "@/lib/safe-log";
 import { getSettingValue, setSettingValue } from "@/lib/settings";
 import {
   getTodayWibDateString,
@@ -676,7 +677,7 @@ export async function createInventoryLoan(params: {
       telegramNotificationId = queued.notificationId;
     }
   } catch (err) {
-    console.error("[createInventoryLoan] Failed to enqueue Telegram notification:", err);
+    logSafeError("[createInventoryLoan] Failed to enqueue Telegram notification:", err);
   }
 
   return {

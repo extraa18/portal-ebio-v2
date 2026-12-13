@@ -5,6 +5,7 @@ import { admins, telegramNotifications, ticketEvents, tickets, type TicketRow } 
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getPublicTicketByTrackingCode } from "@/modules/tickets/service";
 import { buildPublicTrackingPath } from "@/modules/tickets/tracking-token";
+import type { TicketStatus } from "@/types";
 import {
   answerTelegramCallbackQuery,
   editTelegramMessage,
@@ -28,6 +29,23 @@ import type {
   TelegramRoutingMap,
   TelegramUpdate,
 } from "./types";
+
+const STATUS_PROGRESS_RANK: Record<TicketStatus, number> = {
+  baru: 0,
+  diproses: 1,
+  selesai: 2,
+  ditolak: 2,
+  dibatalkan: 2,
+};
+
+function isStrictlyNewerTicketState(candidate: TicketRow, baseline: TicketRow): boolean {
+  const candidateRank = STATUS_PROGRESS_RANK[candidate.status];
+  const baselineRank = STATUS_PROGRESS_RANK[baseline.status];
+  if (candidateRank !== baselineRank) {
+    return candidateRank > baselineRank;
+  }
+  return candidate.updatedAt.getTime() > baseline.updatedAt.getTime();
+}
 
 const ACTIVE_MEMBER_STATUSES = new Set(["creator", "administrator", "member"]);
 const TELEGRAM_COMMAND_RATE_LIMIT = 15;
@@ -414,46 +432,97 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
     return;
   }
 
-  const syncTelegramMessage = async (ticket: TicketRow) => {
-    const trackingUrl = `${origin}${buildPublicTrackingPath(ticket.code, ticket.publicToken)}`;
-    const adminUrl = `${origin}/admin/tiket/${ticket.id}`;
-    const inventoryAdminUrl =
-      ticket.service === "inventaris" ? buildInventoryAdminUrl(origin, ticket.status) : undefined;
-    const nextHtml = formatTelegramTicketHtml({
-      ticket,
-      trackingUrl,
-      adminUrl,
-      inventoryAdminUrl,
-    });
-    const nextMarkup = buildTicketInlineKeyboard({
-      ticketId: ticket.id,
-      status: ticket.status,
-      adminUrl,
-      trackingUrl,
-      service: ticket.service,
-      inventoryAdminUrl,
-    });
+  const syncTelegramMessage = async (initialTicket: TicketRow) => {
+    let targetTicket = initialTicket;
 
-    await editTelegramMessage({
-      chatId,
-      messageId,
-      html: nextHtml,
-      replyMarkup: nextMarkup,
-    });
+    // Two-phase monotonic guard against out-of-order `editMessageText` races (F-38):
+    // - Pass 0 skips immediately if a strictly newer ticket state already committed before we edit.
+    // - After `editTelegramMessage` returns, re-checks the locked ticket row; if a newer transition
+    //   committed while our HTTP edit was in flight, refuses to downgrade `telegram_notifications`
+    //   and issues one catch-up edit with the latest ticket state so Telegram & DB stay monotonic.
+    for (let pass = 0; pass < 2; pass++) {
+      const [latestBefore] = await db
+        .select()
+        .from(tickets)
+        .where(eq(tickets.id, targetTicket.id))
+        .limit(1);
 
-    await db
-      .update(telegramNotifications)
-      .set({
-        payloadHtml: nextHtml,
-        replyMarkup: nextMarkup as Record<string, unknown> | null,
-        updatedAt: sql`now()`,
-      })
-      .where(
-        and(
-          eq(telegramNotifications.chatId, String(chatId)),
-          eq(telegramNotifications.messageId, messageId),
-        ),
-      );
+      if (!latestBefore) return;
+
+      if (pass === 0 && isStrictlyNewerTicketState(latestBefore, targetTicket)) {
+        // A newer callback already committed and owns updating the Telegram message
+        return;
+      }
+
+      const renderedTicket = pass === 0 ? targetTicket : latestBefore;
+      const trackingUrl = `${origin}${buildPublicTrackingPath(renderedTicket.code, renderedTicket.publicToken)}`;
+      const adminUrl = `${origin}/admin/tiket/${renderedTicket.id}`;
+      const inventoryAdminUrl =
+        renderedTicket.service === "inventaris"
+          ? buildInventoryAdminUrl(origin, renderedTicket.status)
+          : undefined;
+      const nextHtml = formatTelegramTicketHtml({
+        ticket: renderedTicket,
+        trackingUrl,
+        adminUrl,
+        inventoryAdminUrl,
+      });
+      const nextMarkup = buildTicketInlineKeyboard({
+        ticketId: renderedTicket.id,
+        status: renderedTicket.status,
+        adminUrl,
+        trackingUrl,
+        service: renderedTicket.service,
+        inventoryAdminUrl,
+      });
+
+      await editTelegramMessage({
+        chatId,
+        messageId,
+        html: nextHtml,
+        replyMarkup: nextMarkup,
+      });
+
+      const postCheck = await db.transaction(async (tx) => {
+        const [freshTicket] = await tx
+          .select()
+          .from(tickets)
+          .where(eq(tickets.id, renderedTicket.id))
+          .for("update")
+          .limit(1);
+
+        if (!freshTicket) {
+          return { stale: false as const };
+        }
+
+        if (isStrictlyNewerTicketState(freshTicket, renderedTicket)) {
+          return { stale: true as const, newerTicket: freshTicket };
+        }
+
+        await tx
+          .update(telegramNotifications)
+          .set({
+            payloadHtml: nextHtml,
+            replyMarkup: nextMarkup as Record<string, unknown> | null,
+            updatedAt: sql`now()`,
+          })
+          .where(
+            and(
+              eq(telegramNotifications.chatId, String(chatId)),
+              eq(telegramNotifications.messageId, messageId),
+            ),
+          );
+
+        return { stale: false as const };
+      });
+
+      if (!postCheck.stale) {
+        return;
+      }
+
+      // A newer status committed while our slow edit was in flight -> send catch-up edit with latest state
+      targetTicket = postCheck.newerTicket;
+    }
   };
 
   if (txOutcome.kind === "inventory_managed_in_admin") {

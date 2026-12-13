@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
+import { logSafeError } from "@/lib/safe-log";
 import { getSettingValue } from "@/lib/settings";
 import type { FormOptionItem } from "@/modules/forms/types";
 import { createInventoryLoan } from "@/modules/inventory/service";
@@ -102,13 +103,13 @@ export async function POST(request: NextRequest) {
       try {
         await processTelegramOpportunisticAfterSubmit(notifId);
       } catch (err) {
-        console.error("[POST /api/inventory/loans] Async Telegram delivery failed:", err);
+        logSafeError("[POST /api/inventory/loans] Async Telegram delivery failed:", err);
       }
     });
 
     return NextResponse.json({ ok: true, result: outcome.result }, { status: 201 });
   } catch (err) {
-    console.error("[POST /api/inventory/loans] Unexpected error:", err);
+    logSafeError("[POST /api/inventory/loans] Unexpected error:", err);
     return NextResponse.json(
       { ok: false, message: "Terjadi kendala saat menyimpan peminjaman. Coba beberapa saat lagi." },
       { status: 500 },

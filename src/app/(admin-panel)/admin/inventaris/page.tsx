@@ -15,8 +15,34 @@ export const metadata: Metadata = {
     "Kelola katalog perlengkapan, transaksi peminjaman, foto bukti privat, dan kebijakan.",
 };
 
-export default async function AdminInventarisPage() {
+interface AdminInventarisPageProps {
+  searchParams?: Promise<{ tab?: string; status?: string }>;
+}
+
+const VALID_TABS = new Set(["catalog", "loans", "policy"] as const);
+const VALID_LOAN_FILTERS = new Set([
+  "all",
+  "pending_approval",
+  "borrowed",
+  "overdue",
+  "returned",
+  "cancelled",
+]);
+
+export default async function AdminInventarisPage({ searchParams }: AdminInventarisPageProps) {
   const { admin } = await requireAdminPage();
+  const resolvedParams = searchParams ? await searchParams : {};
+
+  const initialTab =
+    resolvedParams.tab && VALID_TABS.has(resolvedParams.tab as "catalog" | "loans" | "policy")
+      ? (resolvedParams.tab as "catalog" | "loans" | "policy")
+      : resolvedParams.status && VALID_LOAN_FILTERS.has(resolvedParams.status)
+        ? "loans"
+        : "catalog";
+  const initialLoanFilter =
+    resolvedParams.status && VALID_LOAN_FILTERS.has(resolvedParams.status)
+      ? resolvedParams.status
+      : "all";
 
   const [items, loans, policy] = await Promise.all([
     listCatalogWithAvailability({ includeInactive: true }),
@@ -44,6 +70,8 @@ export default async function AdminInventarisPage() {
         initialLoans={loans}
         initialPolicy={policy}
         isSuperAdmin={admin.role === "admin"}
+        initialTab={initialTab}
+        initialLoanFilter={initialLoanFilter}
       />
     </div>
   );

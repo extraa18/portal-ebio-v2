@@ -6,6 +6,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import { getPiiFieldNames } from "@/modules/forms/validators";
 import { PROOFS_BUCKET } from "@/modules/inventory/storage";
+import { TERMINAL_TICKET_STATUSES } from "@/modules/tickets/status";
 import type { ServiceType } from "@/types";
 
 export interface RetentionPolicy {
@@ -115,7 +116,7 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
   const clickCutoff = new Date(now - policy.rawClickRetentionDays * 86_400_000);
   const ticketCutoff = new Date(now - policy.ticketRetentionDays * 86_400_000);
 
-  // 1. Anonymize PII on eligible completed tickets + linked loans
+  // 1. Anonymize PII strictly on terminal completed tickets + linked loans (DEC-021: skips reopened `diproses`)
   const ticketsToAnonymize = await db
     .select({
       id: tickets.id,
@@ -125,6 +126,7 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
     .from(tickets)
     .where(
       and(
+        inArray(tickets.status, [...TERMINAL_TICKET_STATUSES]),
         eq(tickets.retainPermanently, false),
         isNull(tickets.contactAnonymizedAt),
         isNotNull(tickets.completedAt),
@@ -160,7 +162,7 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
     anonymizedTickets += 1;
   }
 
-  // 2. Delete private return proof photos older than retention policy (respecting retainPermanently)
+  // 2. Delete private return proof photos older than retention policy strictly on terminal tickets (DEC-021)
   const loansWithOldPhotos = await db
     .select({
       loanId: loans.id,
@@ -170,6 +172,8 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
     .innerJoin(tickets, eq(loans.ticketId, tickets.id))
     .where(
       and(
+        inArray(tickets.status, [...TERMINAL_TICKET_STATUSES]),
+        eq(loans.status, "returned"),
         eq(tickets.retainPermanently, false),
         isNotNull(loans.returnPhotoPath),
         isNull(loans.returnPhotoDeletedAt),
@@ -256,10 +260,16 @@ export async function runDataRetentionCleanup(): Promise<RetentionRunSummary> {
     return totalRolled;
   });
 
-  // 4. Purge expired tickets (> ticketRetentionDays, unless retainPermanently = true)
+  // 4. Purge expired terminal tickets (> ticketRetentionDays, unless retainPermanently = true; DEC-021)
   const purgedTicketRows = await db
     .delete(tickets)
-    .where(and(eq(tickets.retainPermanently, false), lt(tickets.createdAt, ticketCutoff)))
+    .where(
+      and(
+        inArray(tickets.status, [...TERMINAL_TICKET_STATUSES]),
+        eq(tickets.retainPermanently, false),
+        lt(tickets.createdAt, ticketCutoff),
+      ),
+    )
     .returning({ id: tickets.id });
 
   // 5. Purge expired rate limit buckets

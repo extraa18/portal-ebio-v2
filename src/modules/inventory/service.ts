@@ -27,7 +27,13 @@ import {
   getServiceContact,
   getServiceMessageIntro,
 } from "@/modules/tickets/service";
-import { SERVICE_PREFIX_MAP, type ItemCondition, type LoanStatus } from "@/types";
+import { getTicketStatusForLoanStatus } from "@/modules/tickets/status";
+import {
+  SERVICE_PREFIX_MAP,
+  type ItemCondition,
+  type LoanStatus,
+  type TicketStatus,
+} from "@/types";
 import {
   computeAvailableStock,
   computeEffectiveLoanStatus,
@@ -390,7 +396,7 @@ export async function createInventoryLoan(params: {
 
   const db = getDb();
   const loanStatus: LoanStatus = policy.requireApproval ? "pending_approval" : "borrowed";
-  const ticketStatus = policy.requireApproval ? "baru" : "diproses";
+  const ticketStatus = getTicketStatusForLoanStatus(loanStatus) as "baru" | "diproses";
 
   type LockedItemRow = {
     id: number;
@@ -795,10 +801,11 @@ export async function completeInventoryReturn(params: {
       };
     }
 
+    const syncedTicketStatus = getTicketStatusForLoanStatus("returned");
     await tx
       .update(tickets)
       .set({
-        status: "selesai",
+        status: syncedTicketStatus,
         completedAt: sql`now()`,
         updatedAt: sql`now()`,
       })
@@ -808,7 +815,7 @@ export async function completeInventoryReturn(params: {
       ticketId,
       type: "status_changed",
       fromStatus: loanRow.ticket_status,
-      toStatus: "selesai",
+      toStatus: syncedTicketStatus,
       actorType: "requester",
       actorName: "Peminta",
       note: params.returnConditionNote?.trim()
@@ -883,10 +890,11 @@ export async function adminUpdateLoanStatus(params: {
         };
       }
 
+      const approvedTicketStatus = getTicketStatusForLoanStatus("borrowed");
       await tx
         .update(tickets)
         .set({
-          status: "diproses",
+          status: approvedTicketStatus,
           assignedTo: params.adminId,
           assignedName: params.adminName,
           updatedAt: sql`now()`,
@@ -896,7 +904,7 @@ export async function adminUpdateLoanStatus(params: {
         ticketId,
         type: "status_changed",
         fromStatus: loanRow.ticket_status,
-        toStatus: "diproses",
+        toStatus: approvedTicketStatus,
         actorType: "admin",
         actorAdminId: params.adminId,
         actorName: params.adminName,
@@ -933,10 +941,11 @@ export async function adminUpdateLoanStatus(params: {
         };
       }
 
+      const returnedTicketStatus = getTicketStatusForLoanStatus("returned");
       await tx
         .update(tickets)
         .set({
-          status: "selesai",
+          status: returnedTicketStatus,
           assignedTo: params.adminId,
           assignedName: params.adminName,
           completedAt: sql`now()`,
@@ -947,7 +956,7 @@ export async function adminUpdateLoanStatus(params: {
         ticketId,
         type: "status_changed",
         fromStatus: loanRow.ticket_status,
-        toStatus: "selesai",
+        toStatus: returnedTicketStatus,
         actorType: "admin",
         actorAdminId: params.adminId,
         actorName: params.adminName,
@@ -979,10 +988,11 @@ export async function adminUpdateLoanStatus(params: {
       };
     }
 
+    const cancelledTicketStatus = getTicketStatusForLoanStatus("cancelled");
     await tx
       .update(tickets)
       .set({
-        status: "dibatalkan",
+        status: cancelledTicketStatus,
         assignedTo: params.adminId,
         assignedName: params.adminName,
         completedAt: sql`now()`,
@@ -993,7 +1003,7 @@ export async function adminUpdateLoanStatus(params: {
       ticketId,
       type: "status_changed",
       fromStatus: loanRow.ticket_status,
-      toStatus: "dibatalkan",
+      toStatus: cancelledTicketStatus,
       actorType: "admin",
       actorAdminId: params.adminId,
       actorName: params.adminName,
@@ -1173,6 +1183,57 @@ export async function listAdminLoans(options?: {
       }
       return true;
     });
+}
+
+export interface DesyncedInventoryRow {
+  ticketId: number;
+  code: string;
+  ticketStatus: TicketStatus;
+  loanId: number | null;
+  loanStatus: LoanStatus | null;
+}
+
+/**
+ * Strictly read-only diagnostic query detecting any `INV-*` tickets whose status is out of sync
+ * with their linked `loans` row (or missing a `loans` row altogether) per DEC-021.
+ */
+export async function findDesyncedInventoryTickets(): Promise<DesyncedInventoryRow[]> {
+  const db = getDb();
+  const rows = (await db.execute(sql`
+    select
+      t.id as ticket_id,
+      t.code,
+      t.status as ticket_status,
+      l.id as loan_id,
+      l.status as loan_status
+    from public.tickets t
+    left join public.loans l on l.ticket_id = t.id
+    where t.service = 'inventaris'
+      and (
+        l.id is null
+        or not (
+          (t.status = 'baru' and l.status = 'pending_approval')
+          or (t.status = 'diproses' and l.status = 'borrowed')
+          or (t.status = 'selesai' and l.status = 'returned')
+          or (t.status = 'dibatalkan' and l.status = 'cancelled')
+        )
+      )
+    order by t.id asc
+  `)) as unknown as Array<{
+    ticket_id: number | string;
+    code: string;
+    ticket_status: TicketStatus;
+    loan_id: number | string | null;
+    loan_status: LoanStatus | null;
+  }>;
+
+  return rows.map((r) => ({
+    ticketId: Number(r.ticket_id),
+    code: r.code,
+    ticketStatus: r.ticket_status,
+    loanId: r.loan_id !== null ? Number(r.loan_id) : null,
+    loanStatus: r.loan_status,
+  }));
 }
 
 export async function getLoanProofPathById(loanId: number): Promise<string | null> {

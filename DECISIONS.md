@@ -409,6 +409,42 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-021 — Sinkronisasi Tunggal Status Inventaris (`INV` ↔ `loans`), Matriks Transisi Tiket & Penjaga Retensi Tiket Dibuka Kembali
+
+- **Tanggal:** 2026-12-13
+- **Tahap:** Fase 2 Perbaikan — Tahap R3 (`F-09`)
+- **Status:** Ditetapkan (disetujui pemilik produk)
+- **Akar Masalah:**
+  - Mengubah status tiket `INV-*` melalui `/admin/tiket/[id]` atau tombol inline Telegram `Ambil`/`Selesai` tidak memperbarui tabel `loans`, sehingga stok dan status peminjaman menyimpang dari status tiket.
+  - Perubahan status tiket non-inventaris belum memiliki matriks transisi yang sah (`selesai -> baru` lolos) dan menghapus `completed_at` menjadi `null` saat dibuka kembali.
+- **Keputusan:**
+  1. **Opsi (a) — Single Source of Truth Inventaris & Pemetaan 1-to-1 (`src/modules/tickets/status.ts`):**
+     - Status tiket `INV-*` **hanya** boleh berubah melalui alur Inventaris (`/admin/inventaris` & pengembalian publik `/sop/inventaris`). `PATCH /api/admin/tickets/[id]` menolak perubahan `status` untuk `service = 'inventaris'` dengan HTTP `400` (catatan internal/publik, ambil alih, dan `Tahan Data` tetap diizinkan).
+     - Seluruh mutasi inventaris menegakkan tabel pemetaan kanonik tunggal berikut melalui `getTicketStatusForLoanStatus()`:
+
+       | `loans.status`     | `tickets.status` (`INV-*`) | Keterangan                                                    |
+       | ------------------ | -------------------------- | ------------------------------------------------------------- |
+       | `pending_approval` | `baru`                     | Menunggu persetujuan PJ Inventaris (`requireApproval = true`) |
+       | `borrowed`         | `diproses`                 | Barang sedang dipinjam aktif                                  |
+       | `returned`         | `selesai`                  | Barang telah dikembalikan & stok dilepas                      |
+       | `cancelled`        | `dibatalkan`               | Peminjaman dibatalkan & stok dilepas                          |
+
+  2. **Telegram Khusus `INV-*` (`src/modules/telegram/formatter.ts`, `queue.ts`, `webhook.ts`):**
+     - Tombol inline `✋ Ambil` dan `✅ Selesai` disembunyikan untuk tiket `INV-*`.
+     - Saat `requireApproval` aktif (`status = 'baru'`), pesan & tombol Telegram menyertakan tautan langsung ke layar persetujuan `/admin/inventaris?tab=loans&status=pending_approval`.
+     - Callback lama Telegram (`ticket:claim:*` atau `ticket:complete:*` untuk tiket `INV-*`) tidak boleh gagal diam-diam: webhook menjawab dengan alert singkat yang mengarahkan pengurus ke **Admin > Inventaris** dan menyegarkan tombol pesan tanpa mengubah status DB.
+  3. **Matriks Transisi Status Tiket Non-Inventaris & Pelestarian `completed_at` (`src/modules/tickets/status.ts`, `src/modules/admin/service.ts`):**
+     - `baru` → `diproses`, `selesai`, `ditolak`, `dibatalkan`
+     - `diproses` → `selesai`, `ditolak`, `dibatalkan` _(tidak kembali ke `baru`)_
+     - `selesai` → `diproses` _(re-open terbatas non-INV; `completed_at` dipertahankan)_
+     - `ditolak` → `diproses` _(re-open terbatas non-INV; `completed_at` dipertahankan)_
+     - `dibatalkan` → _(terminal murni — tidak dapat diubah lagi)_
+     - `completed_at` diisi saat masuk status terminal (`selesai`, `ditolak`, `dibatalkan`) dan **tidak pernah dihapus (`null`)** saat tiket dibuka kembali ke `diproses`.
+  4. **Penjaga Status Terminal pada Cron Retensi (`src/modules/admin/retention.ts`):**
+     - Karena `completed_at` tetap tersimpan saat tiket dibuka kembali ke `diproses`, seluruh langkah retensi tiket & foto (anonimisasi kontak, hapus foto bukti pengembalian, dan hapus tiket kedaluwarsa) **wajib** menyaring `tickets.status IN ('selesai', 'ditolak', 'dibatalkan')` (serta `loans.status = 'returned'` untuk foto bukti) agar tiket yang sedang dibuka kembali tidak pernah diproses retensi.
+
+---
+
 ## Ringkasan Status Seluruh Tahap
 
 - **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**

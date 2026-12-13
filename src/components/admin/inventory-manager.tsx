@@ -41,6 +41,8 @@ interface InventoryManagerProps {
   initialLoans: AdminLoanView[];
   initialPolicy: InventoryPolicy;
   isSuperAdmin?: boolean;
+  initialTab?: "catalog" | "loans" | "policy";
+  initialLoanFilter?: string;
 }
 
 function mapLoanStatus(status: EffectiveLoanStatus): BadgeStatusKey {
@@ -63,8 +65,10 @@ export function InventoryManager({
   initialLoans,
   initialPolicy,
   isSuperAdmin = false,
+  initialTab = "catalog",
+  initialLoanFilter = "all",
 }: InventoryManagerProps) {
-  const [tab, setTab] = useState<"catalog" | "loans" | "policy">("catalog");
+  const [tab, setTab] = useState<"catalog" | "loans" | "policy">(initialTab);
   const [items, setItems] = useState<CatalogItemView[]>(initialItems);
   const [loans, setLoans] = useState<AdminLoanView[]>(initialLoans);
   const [policy, setPolicy] = useState<InventoryPolicy>(initialPolicy);
@@ -87,7 +91,7 @@ export function InventoryManager({
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   // Loan filters & proof lightbox state
-  const [loanFilter, setLoanFilter] = useState("all");
+  const [loanFilter, setLoanFilter] = useState(initialLoanFilter);
   const [loanQuery, setLoanQuery] = useState("");
   const [confirmCancelLoanId, setConfirmCancelLoanId] = useState<number | null>(null);
   const [proofModal, setProofModal] = useState<{ code: string; url: string } | null>(null);

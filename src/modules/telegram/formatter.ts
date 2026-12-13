@@ -66,15 +66,48 @@ export function formatTelegramActorName(user: TelegramUser): string {
   return `Pengurus #${user.id}`;
 }
 
+/**
+ * Builds the direct `/admin/inventaris` URL for an `INV-*` ticket.
+ * When `status === "baru"` (meaning `requireApproval` is active / `pending_approval`),
+ * links directly to the pending approval screen in Admin > Inventaris (DEC-021).
+ */
+export function buildInventoryAdminUrl(origin: string, ticketStatus: TicketStatus): string {
+  const cleanOrigin = origin.replace(/\/$/, "");
+  return ticketStatus === "baru"
+    ? `${cleanOrigin}/admin/inventaris?tab=loans&status=pending_approval`
+    : `${cleanOrigin}/admin/inventaris?tab=loans`;
+}
+
 export function buildTicketInlineKeyboard(params: {
   ticketId: number;
   status: TicketStatus;
   adminUrl: string;
   trackingUrl: string;
+  service?: ServiceType;
+  inventoryAdminUrl?: string;
 }): TelegramInlineKeyboardMarkup | null {
   const rows: TelegramInlineKeyboardButton[][] = [];
   const canUseAdminUrl = isTelegramButtonUrlSafe(params.adminUrl);
   const canUseTrackingUrl = isTelegramButtonUrlSafe(params.trackingUrl);
+
+  // DEC-021 (Option a): INV-* tickets never expose Telegram claim/complete buttons;
+  // all inventory status mutations occur through Admin > Inventaris to preserve stock sync.
+  if (params.service === "inventaris") {
+    const targetAdminUrl = params.inventoryAdminUrl ?? params.adminUrl;
+    const canUseInventoryUrl = isTelegramButtonUrlSafe(targetAdminUrl);
+    const row: TelegramInlineKeyboardButton[] = [];
+    if (canUseInventoryUrl) {
+      row.push({
+        text: params.status === "baru" ? "✅ Tinjau Persetujuan" : "📦 Buka Admin Inventaris",
+        url: targetAdminUrl,
+      });
+    }
+    if (canUseTrackingUrl) {
+      row.push({ text: "🔎 Lacak Publik", url: params.trackingUrl });
+    }
+    if (row.length > 0) rows.push(row);
+    return rows.length > 0 ? { inline_keyboard: rows } : null;
+  }
 
   if (params.status === "baru") {
     rows.push([
@@ -125,6 +158,7 @@ export function formatTelegramTicketHtml(params: {
   >;
   trackingUrl: string;
   adminUrl: string;
+  inventoryAdminUrl?: string;
 }): string {
   const { ticket, trackingUrl } = params;
   const serviceTitle = SERVICE_LABEL_MAP[ticket.service];
@@ -278,6 +312,14 @@ export function formatTelegramTicketHtml(params: {
     }
     if (typeof payload.note === "string" && payload.note.trim()) {
       lines.push(`• <b>Catatan:</b> ${escapeTelegramHtml(truncateText(payload.note.trim(), 300))}`);
+    }
+    if (ticket.status === "baru" || payload.requireApproval === true) {
+      const approvalUrl =
+        params.inventoryAdminUrl ??
+        `${params.adminUrl.replace(/\/admin\/tiket\/\d+$/, "")}/admin/inventaris?tab=loans&status=pending_approval`;
+      lines.push(
+        `• <b>Persetujuan:</b> <a href="${escapeTelegramHtml(approvalUrl)}">Buka Admin &gt; Inventaris (Menunggu Persetujuan)</a>`,
+      );
     }
     lines.push("");
   }

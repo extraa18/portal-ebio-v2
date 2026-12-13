@@ -4,7 +4,11 @@ import { telegramNotifications, tickets, type TicketRow } from "@/db/schema";
 import { getSettingValue, setSettingValue } from "@/lib/settings";
 import type { ServiceType } from "@/types";
 import { isTelegramConfigured, sendTelegramMessage } from "./client";
-import { buildTicketInlineKeyboard, formatTelegramTicketHtml } from "./formatter";
+import {
+  buildInventoryAdminUrl,
+  buildTicketInlineKeyboard,
+  formatTelegramTicketHtml,
+} from "./formatter";
 import {
   DEFAULT_TELEGRAM_ROUTING,
   type TelegramInlineKeyboardMarkup,
@@ -70,17 +74,24 @@ export async function enqueueNewTicketTelegramNotification(params: {
   const cleanOrigin = params.origin.replace(/\/$/, "");
   const trackingUrl = `${cleanOrigin}/lacak/${params.ticket.code}`;
   const adminUrl = `${cleanOrigin}/admin/tiket/${params.ticket.id}`;
+  const inventoryAdminUrl =
+    params.ticket.service === "inventaris"
+      ? buildInventoryAdminUrl(cleanOrigin, params.ticket.status)
+      : undefined;
 
   const payloadHtml = formatTelegramTicketHtml({
     ticket: params.ticket,
     trackingUrl,
     adminUrl,
+    inventoryAdminUrl,
   });
   const replyMarkup = buildTicketInlineKeyboard({
     ticketId: params.ticket.id,
     status: params.ticket.status,
     adminUrl,
     trackingUrl,
+    service: params.ticket.service,
+    inventoryAdminUrl,
   });
 
   const db = getDb();

@@ -22,7 +22,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { AdminTicketDetail } from "@/modules/admin/service";
 import { formatHumanDateId, formatPhoneForDisplay } from "@/modules/tickets/message-template";
+import { getAllowedNextTicketStatuses } from "@/modules/tickets/status";
 import type { TicketStatus } from "@/types";
+
+const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+  baru: "Baru",
+  diproses: "Diproses",
+  selesai: "Selesai",
+  ditolak: "Ditolak",
+  dibatalkan: "Dibatalkan",
+};
 
 interface TicketDetailViewProps {
   initialDetail: AdminTicketDetail;
@@ -87,11 +96,20 @@ export function TicketDetailView({ initialDetail }: TicketDetailViewProps) {
     }
   }
 
+  const isInventoryTicket = detail.service === "inventaris";
+  const allowedStatusOptions: TicketStatus[] = isInventoryTicket
+    ? [detail.status]
+    : [detail.status, ...getAllowedNextTicketStatuses(detail.status)];
+  const inventoryManageHref =
+    detail.status === "baru"
+      ? "/admin/inventaris?tab=loans&status=pending_approval"
+      : "/admin/inventaris?tab=loans";
+
   function handleSaveUpdate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     void patchTicket({
-      status,
-      assignToSelf: status === "diproses" && !detail.assignedName,
+      ...(!isInventoryTicket ? { status } : {}),
+      assignToSelf: !isInventoryTicket && status === "diproses" && !detail.assignedName,
       note: note.trim() || undefined,
       isPublicNote,
     });
@@ -317,18 +335,39 @@ export function TicketDetailView({ initialDetail }: TicketDetailViewProps) {
                   >
                     Status Tiket
                   </label>
-                  <select
-                    id="detail-status"
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as TicketStatus)}
-                    className="border-border-strong bg-surface text-foreground flex min-h-11 w-full rounded-[10px] border px-3 text-sm font-semibold"
-                  >
-                    <option value="baru">Baru</option>
-                    <option value="diproses">Diproses</option>
-                    <option value="selesai">Selesai</option>
-                    <option value="ditolak">Ditolak</option>
-                    <option value="dibatalkan">Dibatalkan</option>
-                  </select>
+                  {isInventoryTicket ? (
+                    <div className="border-border bg-surface-subtle/60 space-y-2 rounded-xl border p-3 text-xs">
+                      <p className="text-foreground font-semibold">
+                        Status saat ini: {TICKET_STATUS_LABELS[detail.status]} (dikunci di menu
+                        Tiket)
+                      </p>
+                      <p className="text-foreground-muted">
+                        Status tiket inventaris hanya diubah melalui Admin &gt; Inventaris agar stok
+                        dan data peminjaman tetap sinkron.
+                      </p>
+                      <Link
+                        href={inventoryManageHref}
+                        className="text-navy-700 inline-flex items-center gap-1 font-bold hover:underline"
+                      >
+                        <span>Kelola di Admin &gt; Inventaris</span>
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  ) : (
+                    <select
+                      id="detail-status"
+                      value={status}
+                      onChange={(e) => setStatus(e.target.value as TicketStatus)}
+                      disabled={allowedStatusOptions.length <= 1}
+                      className="border-border-strong bg-surface text-foreground flex min-h-11 w-full rounded-[10px] border px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {allowedStatusOptions.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {TICKET_STATUS_LABELS[opt]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">

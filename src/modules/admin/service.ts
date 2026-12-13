@@ -6,6 +6,7 @@ import { admins, links, loans, ticketEvents, tickets, type AdminRow } from "@/db
 import { invalidateAdminWhitelistCache } from "@/lib/auth/admin";
 import { getSettingValue, setSettingValuesBatch } from "@/lib/settings";
 import { getServiceFormConfig } from "@/modules/forms/registry";
+import { isTerminalTicketStatus, isTicketTransitionAllowed } from "@/modules/tickets/status";
 import type { FormOptionItem } from "@/modules/forms/types";
 import { getTodayWibDateString } from "@/modules/forms/validators";
 import { getInventoryPolicy } from "@/modules/inventory/service";
@@ -353,7 +354,13 @@ export async function getAdminTicketDetail(ticketId: number): Promise<AdminTicke
   };
 }
 
-const TERMINAL_STATUSES = new Set<TicketStatus>(["selesai", "ditolak", "dibatalkan"]);
+interface LockedTicketRow {
+  id: number | string;
+  service: ServiceType;
+  status: TicketStatus;
+  assigned_to: number | null;
+  retain_permanently: boolean;
+}
 
 export async function updateAdminTicket(params: {
   ticketId: number;
@@ -368,27 +375,49 @@ export async function updateAdminTicket(params: {
 > {
   const db = getDb();
 
-  const updated = await db.transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(tickets)
-      .where(eq(tickets.id, params.ticketId))
-      .limit(1);
+  const txOutcome = await db.transaction(async (tx) => {
+    const lockedRows = (await tx.execute(sql`
+      select id, service, status, assigned_to, retain_permanently
+      from public.tickets
+      where id = ${params.ticketId}
+      for update
+    `)) as unknown as LockedTicketRow[];
 
-    if (!existing) return null;
+    const existing = lockedRows[0];
+    if (!existing) {
+      return { ok: false as const, status: 404, message: "Tiket tidak ditemukan." };
+    }
 
+    const ticketId = Number(existing.id);
     const nextStatus = params.status ?? existing.status;
     const statusChanged = nextStatus !== existing.status;
-    const assignChanged = Boolean(params.assignToSelf) && existing.assignedTo !== params.admin.id;
+
+    // DEC-021 (Option a): INV-* status may ONLY be mutated via Inventory flows (`/admin/inventaris` or return flow)
+    if (existing.service === "inventaris" && statusChanged) {
+      return {
+        ok: false as const,
+        status: 400,
+        message:
+          "Status tiket inventaris hanya dapat diubah melalui menu Admin > Inventaris agar stok dan status peminjaman tetap sinkron.",
+      };
+    }
+
+    // DEC-021: Enforce valid ticket status transition matrix (no rollback to `baru`, `dibatalkan` is pure terminal)
+    if (statusChanged && !isTicketTransitionAllowed(existing.status, nextStatus)) {
+      return {
+        ok: false as const,
+        status: 400,
+        message: `Perubahan status dari "${existing.status}" ke "${nextStatus}" tidak diizinkan.`,
+      };
+    }
+
+    const assignChanged = Boolean(params.assignToSelf) && existing.assigned_to !== params.admin.id;
     const retainChanged =
       typeof params.retainPermanently === "boolean" &&
-      params.retainPermanently !== existing.retainPermanently;
+      params.retainPermanently !== existing.retain_permanently;
 
-    // DEC-009: populate `completedAt` on all terminal statuses (`selesai`, `ditolak`, `dibatalkan`)
-    let completedAtExpr: ReturnType<typeof sql> | null | undefined;
-    if (statusChanged) {
-      completedAtExpr = TERMINAL_STATUSES.has(nextStatus) ? sql`now()` : null;
-    }
+    // DEC-009 & DEC-021: populate `completedAt` on terminal statuses, NEVER clear `completedAt` on limited re-open
+    const shouldStampCompletedAt = statusChanged && isTerminalTicketStatus(nextStatus);
 
     if (statusChanged || assignChanged || retainChanged) {
       await tx
@@ -401,17 +430,17 @@ export async function updateAdminTicket(params: {
           ...(typeof params.retainPermanently === "boolean"
             ? { retainPermanently: params.retainPermanently }
             : {}),
-          ...(completedAtExpr !== undefined ? { completedAt: completedAtExpr } : {}),
+          ...(shouldStampCompletedAt ? { completedAt: sql`now()` } : {}),
           updatedAt: sql`now()`,
         })
-        .where(eq(tickets.id, existing.id));
+        .where(eq(tickets.id, ticketId));
     }
 
     const trimmedNote = params.note?.trim() ?? "";
 
     if (statusChanged) {
       await tx.insert(ticketEvents).values({
-        ticketId: existing.id,
+        ticketId,
         type: "status_changed",
         fromStatus: existing.status,
         toStatus: nextStatus,
@@ -423,7 +452,7 @@ export async function updateAdminTicket(params: {
       });
     } else if (assignChanged) {
       await tx.insert(ticketEvents).values({
-        ticketId: existing.id,
+        ticketId,
         type: "assigned",
         fromStatus: existing.status,
         toStatus: existing.status,
@@ -435,7 +464,7 @@ export async function updateAdminTicket(params: {
       });
     } else if (retainChanged) {
       await tx.insert(ticketEvents).values({
-        ticketId: existing.id,
+        ticketId,
         type: "retention_hold_toggled",
         fromStatus: existing.status,
         toStatus: existing.status,
@@ -449,7 +478,7 @@ export async function updateAdminTicket(params: {
       });
     } else if (trimmedNote) {
       await tx.insert(ticketEvents).values({
-        ticketId: existing.id,
+        ticketId,
         type: "internal_note",
         fromStatus: existing.status,
         toStatus: existing.status,
@@ -461,14 +490,14 @@ export async function updateAdminTicket(params: {
       });
     }
 
-    return existing.id;
+    return { ok: true as const, ticketId };
   });
 
-  if (!updated) {
-    return { ok: false, status: 404, message: "Tiket tidak ditemukan." };
+  if (!txOutcome.ok) {
+    return txOutcome;
   }
 
-  const detail = await getAdminTicketDetail(updated);
+  const detail = await getAdminTicketDetail(txOutcome.ticketId);
   if (!detail) {
     return { ok: false, status: 404, message: "Tiket tidak ditemukan." };
   }

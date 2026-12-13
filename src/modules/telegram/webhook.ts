@@ -11,6 +11,7 @@ import {
   sendTelegramMessage,
 } from "./client";
 import {
+  buildInventoryAdminUrl,
   buildTicketInlineKeyboard,
   escapeTelegramHtml,
   formatHelpCommandReplyHtml,
@@ -237,6 +238,11 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
       return { kind: "wrong_service_chat" as const };
     }
 
+    // 4. DEC-021 (Option a): INV-* tickets are managed exclusively via Admin > Inventaris
+    if (existing.service === "inventaris") {
+      return { kind: "inventory_managed_in_admin" as const, ticket: existing };
+    }
+
     if (parsed.action === "claim") {
       if (existing.status === "diproses") {
         return {
@@ -346,12 +352,21 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
   const syncTelegramMessage = async (ticket: TicketRow) => {
     const trackingUrl = `${origin}/lacak/${ticket.code}`;
     const adminUrl = `${origin}/admin/tiket/${ticket.id}`;
-    const nextHtml = formatTelegramTicketHtml({ ticket, trackingUrl, adminUrl });
+    const inventoryAdminUrl =
+      ticket.service === "inventaris" ? buildInventoryAdminUrl(origin, ticket.status) : undefined;
+    const nextHtml = formatTelegramTicketHtml({
+      ticket,
+      trackingUrl,
+      adminUrl,
+      inventoryAdminUrl,
+    });
     const nextMarkup = buildTicketInlineKeyboard({
       ticketId: ticket.id,
       status: ticket.status,
       adminUrl,
       trackingUrl,
+      service: ticket.service,
+      inventoryAdminUrl,
     });
 
     await editTelegramMessage({
@@ -375,6 +390,16 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
         ),
       );
   };
+
+  if (txOutcome.kind === "inventory_managed_in_admin") {
+    await syncTelegramMessage(txOutcome.ticket);
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Status tiket inventaris dikelola di menu Admin > Inventaris agar peminjaman dan stok tetap sinkron.",
+      showAlert: true,
+    });
+    return;
+  }
 
   if (txOutcome.kind === "already_claimed") {
     await syncTelegramMessage(txOutcome.ticket);

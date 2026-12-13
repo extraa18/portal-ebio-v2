@@ -20,7 +20,12 @@ import {
   formatTelegramTicketHtml,
 } from "./formatter";
 import { getConfiguredPortalOrigin, getTelegramRouting } from "./queue";
-import type { TelegramCallbackQuery, TelegramMessage, TelegramUpdate } from "./types";
+import type {
+  TelegramCallbackQuery,
+  TelegramMessage,
+  TelegramRoutingMap,
+  TelegramUpdate,
+} from "./types";
 
 const ACTIVE_MEMBER_STATUSES = new Set(["creator", "administrator", "member"]);
 
@@ -86,10 +91,18 @@ export function parseTicketCallbackData(rawData: string | undefined): ParsedTick
   return { action, ticketId };
 }
 
-async function isConfiguredCpChat(chatId: number): Promise<boolean> {
+function isEnabledCpChat(routing: TelegramRoutingMap, chatId: number): boolean {
   const chatIdStr = String(chatId);
-  const routing = await getTelegramRouting();
-  return Object.values(routing).some((entry) => entry.chatId.trim() === chatIdStr);
+  return Object.values(routing).some((entry) => entry.enabled && entry.chatId.trim() === chatIdStr);
+}
+
+function isAuthorizedChatForService(
+  routing: TelegramRoutingMap,
+  service: TicketRow["service"],
+  chatId: number,
+): boolean {
+  const target = routing[service];
+  return Boolean(target?.enabled && target.chatId.trim() === String(chatId));
 }
 
 async function handleBotCommand(message: TelegramMessage, origin: string): Promise<void> {
@@ -183,12 +196,12 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
   const chatId = msg.chat.id;
   const messageId = msg.message_id;
 
-  // 1. Verify the callback originates from a configured CP Telegram group
-  const chatAllowed = await isConfiguredCpChat(chatId);
-  if (!chatAllowed) {
+  // 1. Verify the callback originates from an active (enabled=true) configured CP Telegram group
+  const routing = await getTelegramRouting();
+  if (!isEnabledCpChat(routing, chatId)) {
     await answerTelegramCallbackQuery({
       callbackQueryId: callback.id,
-      text: "Grup ini tidak terdaftar sebagai grup CP resmi di pengaturan portal.",
+      text: "Grup ini tidak aktif atau tidak terdaftar sebagai grup CP resmi di pengaturan portal.",
       showAlert: true,
     });
     return;
@@ -217,6 +230,11 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
 
     if (!existing) {
       return { kind: "not_found" as const };
+    }
+
+    // 3. Verify this chat is explicitly enabled and routed for this ticket's service
+    if (!isAuthorizedChatForService(routing, existing.service, chatId)) {
+      return { kind: "wrong_service_chat" as const };
     }
 
     if (parsed.action === "claim") {
@@ -303,6 +321,15 @@ async function handleCallbackQuery(callback: TelegramCallbackQuery, origin: stri
     await answerTelegramCallbackQuery({
       callbackQueryId: callback.id,
       text: "Tiket sudah tidak ada di database.",
+      showAlert: true,
+    });
+    return;
+  }
+
+  if (txOutcome.kind === "wrong_service_chat") {
+    await answerTelegramCallbackQuery({
+      callbackQueryId: callback.id,
+      text: "Grup ini tidak berwenang mengelola layanan tiket tersebut atau routing layanan sedang nonaktif.",
       showAlert: true,
     });
     return;

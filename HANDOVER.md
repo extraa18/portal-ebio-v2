@@ -10,18 +10,18 @@ Panduan ini ditulis khusus untuk **pengurus non-teknis** (Kadep MEDFO, Sekretari
 
 Portal E-BIO menyatukan layanan pemendek tautan dan seluruh layanan SOP E-BIO PENS di satu alamat:
 
-| Halaman                  | Alamat (Path)     | Siapa yang Memakai  | Fungsi Utama                                                                        |
-| ------------------------ | ----------------- | ------------------- | ----------------------------------------------------------------------------------- |
-| **Beranda Hub**          | `/`               | Umum / Panitia      | Pintu masuk seluruh layanan + kotak **Lacak Tiket** cepat                           |
-| **Pemendek Tautan**      | `/pendekkan`      | Umum / Panitia      | Buat shortlink langsung di akar domain + QR Code PNG/SVG                            |
-| **Permintaan Surat**     | `/sop/surat`      | Pengurus / Panitia  | Ajukan surat ke Sekretaris (kode `SRT-...`)                                         |
-| **Request Desain**       | `/sop/desain`     | Pengurus / Panitia  | Ajukan brief desain ke MEDFO (kode `DSN-...`)                                       |
-| **Konsul Desain**        | `/sop/konsul`     | Pengurus / Panitia  | Jadwalkan konsultasi konsep/draft desain MEDFO (kode `KSL-...`)                     |
-| **Inventaris E-BIO**     | `/sop/inventaris` | Pengurus / Panitia  | Cek stok per tanggal, pinjam barang, unggah foto pengembalian (`INV-...`)           |
-| **Pelacakan Publik**     | `/lacak/[KODE]`   | Umum / Panitia      | Cek progres tiket tanpa login (tanpa membocorkan nama/NRP/WA)                       |
-| **Kebijakan Privasi**    | `/privasi`        | Umum / Google OAuth | Penjelasan privasi data, Google Sign-In admin, dan retensi otomatis                 |
-| **Admin Panel**          | `/admin`          | Khusus Pengurus     | Dashboard KPI, kelola tiket, inventaris, shortener, Telegram, rekap CSV, pengaturan |
-| **Cek Kesehatan Server** | `/api/health`     | Pengurus / Pantauan | Cek cepat apakah server portal & database Supabase sedang sehat                     |
+| Halaman                  | Alamat (Path)           | Siapa yang Memakai  | Fungsi Utama                                                                                        |
+| ------------------------ | ----------------------- | ------------------- | --------------------------------------------------------------------------------------------------- |
+| **Beranda Hub**          | `/`                     | Umum / Panitia      | Pintu masuk seluruh layanan + kotak **Lacak Tiket** cepat                                           |
+| **Pemendek Tautan**      | `/pendekkan`            | Umum / Panitia      | Buat shortlink langsung di akar domain + QR Code PNG/SVG                                            |
+| **Permintaan Surat**     | `/sop/surat`            | Pengurus / Panitia  | Ajukan surat ke Sekretaris (kode `SRT-...`)                                                         |
+| **Request Desain**       | `/sop/desain`           | Pengurus / Panitia  | Ajukan brief desain ke MEDFO (kode `DSN-...`)                                                       |
+| **Konsul Desain**        | `/sop/konsul`           | Pengurus / Panitia  | Jadwalkan konsultasi konsep/draft desain MEDFO (kode `KSL-...`)                                     |
+| **Inventaris E-BIO**     | `/sop/inventaris`       | Pengurus / Panitia  | Cek stok per tanggal, pinjam barang, unggah foto pengembalian (`INV-...`)                           |
+| **Pelacakan Publik**     | `/lacak/[KODE]-[TOKEN]` | Umum / Panitia      | Cek progres tiket tanpa login memakai kode bertoken acak 8 karakter (tanpa membocorkan nama/NRP/WA) |
+| **Kebijakan Privasi**    | `/privasi`              | Umum / Google OAuth | Penjelasan privasi data, Google Sign-In admin, dan retensi otomatis                                 |
+| **Admin Panel**          | `/admin`                | Khusus Pengurus     | Dashboard KPI, kelola tiket, inventaris, shortener, Telegram, rekap CSV, pengaturan                 |
+| **Cek Kesehatan Server** | `/api/health`           | Pengurus / Pantauan | Cek cepat apakah server portal & database Supabase sedang sehat                                     |
 
 ---
 
@@ -76,9 +76,13 @@ Portal E-BIO menyatukan layanan pemendek tautan dan seluruh layanan SOP E-BIO PE
 1. Buka **Admin Panel → Tiket** (`/admin/tiket`). Kamu bisa memfilter berdasarkan layanan, status, departemen, tanggal, atau kata kunci.
 2. Klik salah satu tiket untuk membuka detail lengkapnya (termasuk nama PJ, NRP, dan tombol **Balas via WhatsApp**).
 3. Ubah status tiket (**Baru → Diproses → Selesai / Ditolak / Dibatalkan**), lalu tulis catatan:
-   - Centang **Tampilkan di halaman pelacakan publik** jika ingin peminta membaca catatan tersebut di `/lacak/[KODE]` (misalnya: _"Surat sudah jadi, silakan ambil di sekretariat"_).
+   - Centang **Tampilkan di halaman pelacakan publik** jika ingin peminta membaca catatan tersebut di halaman lacak bertoken `/lacak/[KODE]-[TOKEN]` (misalnya: _"Surat sudah jadi, silakan ambil di sekretariat"_).
    - Jangan centang jika catatan hanya untuk internal pengurus.
-4. **Melindungi arsip penting:** Jika sebuah tiket (misalnya surat resmi/inventaris bernilai tinggi) tidak boleh pernah dihapus atau dianonimkan oleh pembersihan otomatis, aktifkan saklar **Tahan Data (Kecualikan dari Retensi)** di bagian bawah detail tiket.
+4. **Menyalin atau merotasi tautan lacak publik:**
+   - Gunakan tombol **Salin Tautan Lacak** di header detail tiket untuk mengirimkan ulang tautan pelacakan lengkap kepada peminta bila hilang.
+   - Jika tautan lacak tidak sengaja tersebar ke pihak yang tidak berhak, **Admin Penuh** dapat menekan tombol **Buat tautan lacak baru** di detail tiket. Tautan lama langsung tidak dapat dibuka lagi, tautan baru langsung aktif, dan aktivitas dicatat otomatis di riwayat internal tanpa menyimpan isi token.
+   - _(Catatan log akses hosting)_: Permintaan HTTP ke `/lacak/[KODE]-[TOKEN]` dapat tercatat sementara pada log akses platform Vercel sesuai masa simpan log Vercel. Hindari menempelkan tautan lacak ke grup publik; bila terlanjur tersebar, segera lakukan rotasi tautan melalui Admin Panel.
+5. **Melindungi arsip penting:** Jika sebuah tiket (misalnya surat resmi/inventaris bernilai tinggi) tidak boleh pernah dihapus atau dianonimkan oleh pembersihan otomatis, aktifkan saklar **Tahan Data (Kecualikan dari Retensi)** di bagian bawah detail tiket.
 
 ### 3.6 Mengelola Katalog Inventaris & Foto Bukti Pengembalian
 
@@ -204,7 +208,21 @@ Jika portal awalnya memakai alamat bawaan `portal-ebio-v2.vercel.app` lalu suatu
 
 ---
 
-## 7. Checklist Serah Terima Kepengurusan Baru
+## 7. Sebelum Rilis Resmi (Checklist Go-Live)
+
+Wajib selesaikan seluruh daftar ini sebelum membuka portal produksi untuk anggota/panitia E-BIO PENS:
+
+- [ ] **Hapus seluruh data uji:** Pastikan tidak ada tiket uji, peminjaman uji, klik uji, foto bukti uji, maupun tautan pendek uji yang tersisa di database & Storage produksi.
+- [ ] **Reset `ticket_counters`:** Kembalikan `last_number` pada tabel `public.ticket_counters` ke `0` untuk keempat layanan (`surat`, `desain`, `konsul`, `inventaris`) agar nomor tiket resmi dimulai dari `0001`.
+- [ ] **Hapus barang sampel inventaris:** Hapus barang contoh bertanda `(Sampel)` di `/admin/inventaris` dan masukkan katalog barang asli beserta stok dan foto hasil _stock opname_.
+- [ ] **Cek Whitelist Admin:** Periksa `/admin/pengaturan` → tab **Whitelist Admin**; pastikan hanya email pengurus aktif yang terdaftar, peran `Admin Penuh` vs `Operator / CP` tepat, dan akun uji sudah dihapus.
+- [ ] **Terapkan skema & RLS di produksi:** Jalankan `npm run db:migrate`, `npm run db:rls`, dan `npm run db:verify` terhadap database produksi (pastikan 13 tabel RLS aktif, 0 kebocoran `anon`, dan bucket Storage sesuai).
+- [ ] **Pasang backup berkala & pemantau uptime:** Siapkan jadwal backup/ekspor rutin yang **sudah pernah diuji pemulihannya** di proyek kosong, serta pasang pemantau gratis (mis. UptimeRobot / Cron-job.org) ke `GET /api/health` dengan notifikasi ke Telegram pengurus.
+- [ ] **Tinjau dry-run lalu matikan Mode Laporan Saja:** Buka `/admin/pengaturan` → tab **Shortener & Retensi**, jalankan dan baca hasil **Simulasi Dry-Run Retensi** terlebih dahulu. Setelah angka dan daftar arsip _Tahan Data_ dipastikan aman, matikan saklar **Mode Laporan Saja (Dry-Run Only)** (dan pastikan `RETENTION_DRY_RUN_ONLY` di Vercel tidak disetel `true`).
+
+---
+
+## 8. Checklist Serah Terima Kepengurusan Baru
 
 Gunakan daftar ini saat rapat serah terima jabatan (Sertijab) kabinet baru:
 
@@ -220,7 +238,7 @@ Gunakan daftar ini saat rapat serah terima jabatan (Sertijab) kabinet baru:
 
 ---
 
-## 8. Melanjutkan Pengembangan dengan AI Agent
+## 9. Melanjutkan Pengembangan dengan AI Agent
 
 Jika di periode berikutnya pengurus ingin menambah layanan baru, mengubah desain, atau memperbaiki bug menggunakan AI coding agent (seperti Antigravity, Cursor, atau Claude Code), cukup buka repositori ini dan berikan instruksi pembuka berikut:
 

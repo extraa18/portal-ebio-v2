@@ -22,7 +22,7 @@ Baca [`PRD.md`](./PRD.md) dan [`RINGKASAN.md`](./RINGKASAN.md) terlebih dahulu s
 ## 2. Prinsip Kerja
 
 1. **Bertahap & terverifikasi:** Kerjakan satu tahap atau sub-tahap sekali. Setelah selesai, ringkas apa yang dibuat, keputusan penting, dan hal yang masih perlu konfirmasi.
-2. **REVIEW GATE WAJIB (Database):** Sebelum menjalankan migrasi database ke Supabase atau mengubah struktur tabel inti, **wajib tampilkan rancangan skema (tabel, kolom, relasi, indeks, dan kebijakan RLS) dan tunggu persetujuan pengguna terlebih dahulu**.
+2. **REVIEW GATE WAJIB (Database):** Sebelum menjalankan migrasi database ke Supabase atau mengubah struktur tabel inti, **wajib tampilkan rancangan skema (tabel, kolom, relasi, indeks, dan kebijakan RLS) dan tunggu persetujuan pengguna terlebih dahulu**. Mulai hari rilis pertama, migrasi destruktif memakai pola expand/contract dan wajib didahului backup.
 3. **Batas kebebasan:**
    - **Tetap (jangan diubah tanpa persetujuan):** Tujuan produk, data yang dikumpulkan, alur tiket, keamanan, privasi data, dan stack utama.
    - **Bebas berkreasi:** Desain visual, struktur halaman, copywriting, animasi, urutan field, komponen UI, dan arsitektur internal.

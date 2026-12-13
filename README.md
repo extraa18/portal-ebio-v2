@@ -33,6 +33,7 @@ Portal layanan operasional dan pemendek tautan resmi **Organisasi E-BIO PENS** (
    npm run db:seed
    npm run db:verify
    ```
+   > **Catatan migrasi `0001_add_ticket_public_token.sql` (database uji lama):** Migrasi `0001` menambahkan kolom `public_token text NOT NULL` + constraint format dan indeks unik secara langsung. Pada database kosong atau CI migrasi berjalan otomatis; namun jika database dev/uji lama masih berisi baris tiket uji dari versi sebelum R5b, kosongkan tiket uji terlebih dahulu dengan menjalankan `TRUNCATE public.tickets CASCADE;` di SQL Editor sebelum menjalankan `npm run db:migrate`.
 3. Jalankan server pengembangan:
    ```bash
    npm run dev

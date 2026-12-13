@@ -5,9 +5,17 @@ import { extractClientIp, hashIp } from "@/lib/ip";
 import { checkRateLimit, getRateLimitStatuses } from "@/lib/rate-limit";
 import { doesPublicTrackingTicketExist } from "@/modules/tickets/service";
 
-const TRACK_NOT_FOUND_LIMIT = 10; // Strict cap against enumeration (DEC-023 / DEC-024)
+const TRACK_NOT_FOUND_LIMIT = 30; // Campus Wi-Fi / CGNAT friendly anti-enumeration cap (DEC-023 / DEC-024)
 const TRACK_OK_LIMIT = 60; // Generous cap for legitimate CGNAT / campus Wi-Fi lookups
 const TRACK_WINDOW_SECONDS = 300; // 5 minutes
+
+function formatWaitDurationId(seconds: number): string {
+  if (seconds >= 60) {
+    const mins = Math.ceil(seconds / 60);
+    return `sekitar ${mins} menit (${seconds} detik)`;
+  }
+  return `${seconds} detik`;
+}
 
 const TRACK_PRIVACY_HEADERS: Record<string, string> = {
   "Cache-Control": "no-store, private",
@@ -60,9 +68,10 @@ async function handlePublicTrackProxy(request: NextRequest): Promise<NextRespons
       okStatus?.retryAfterSeconds ?? 0,
       1,
     );
+    const waitText = formatWaitDurationId(retryAfter);
     return applyTrackPrivacyHeaders(
       new NextResponse(
-        "Terlalu banyak percobaan pelacakan dalam waktu singkat. Silakan coba lagi beberapa menit lagi.",
+        `Terlalu banyak percobaan pelacakan dari jaringan ini dalam waktu singkat. Silakan coba lagi dalam ${waitText}. Pastikan kamu membuka tautan lacak lengkap dari pesan WhatsApp.`,
         {
           status: 429,
           headers: {

@@ -17,13 +17,7 @@ import { POST as postTelegramWebhook } from "@/app/api/telegram/webhook/route";
 import { POST as postSurat } from "@/app/api/tickets/surat/route";
 import { getDb } from "@/db";
 import { getPgErrorCode } from "@/db/errors";
-import {
-  inventoryItems,
-  rateLimits,
-  telegramNotifications,
-  ticketEvents,
-  tickets,
-} from "@/db/schema";
+import { inventoryItems, rateLimits, telegramNotifications, ticketEvents } from "@/db/schema";
 import { getTodayWibDateString } from "@/modules/forms/validators";
 import { processTelegramRetryQueue, saveTelegramRouting } from "@/modules/telegram/queue";
 import { getPublicTicketByTrackingCode } from "@/modules/tickets/service";

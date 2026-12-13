@@ -258,9 +258,9 @@ describe("F-15 — Real HTTP (next build + next start) /lacak 1,000-Guess Unifor
     expect(tokDeltaMs).toBeLessThan(25);
   }, 120_000);
 
-  it("enforces split rate limits on /lacak/* (10/5m strict not_found -> 429 on 11th vs 60/5m valid ok -> 15 consecutive 200s)", async () => {
+  it("enforces split rate limits on /lacak/* (30/5m not_found -> friendly 429 with wait time on 31st vs 60/5m valid ok -> 35 consecutive 200s)", async () => {
     const attackerIp = "198.51.100.201";
-    for (let i = 1; i <= 10; i++) {
+    for (let i = 1; i <= 30; i++) {
       const res = await fetch(`${baseUrl}/lacak/SRT-0001-abcdefgh`, {
         redirect: "manual",
         headers: { "x-vercel-forwarded-for": attackerIp },
@@ -268,21 +268,25 @@ describe("F-15 — Real HTTP (next build + next start) /lacak 1,000-Guess Unifor
       expect(res.status, `miss #${i} should be 404`).toBe(404);
     }
 
-    // 11th request from same IP must be blocked with HTTP 429 + Retry-After + privacy headers
+    // 31st request from same IP must be blocked with HTTP 429 + Retry-After + friendly wait message + privacy headers
     const blockedRes = await fetch(`${baseUrl}/lacak/SRT-0001-abcdefgh`, {
       redirect: "manual",
       headers: { "x-vercel-forwarded-for": attackerIp },
     });
     expect(blockedRes.status).toBe(429);
-    expect(Number(blockedRes.headers.get("retry-after") ?? "0")).toBeGreaterThan(0);
+    const retryAfter = Number(blockedRes.headers.get("retry-after") ?? "0");
+    expect(retryAfter).toBeGreaterThan(0);
     expect(blockedRes.headers.get("cache-control")?.toLowerCase()).toContain("no-store");
     expect(blockedRes.headers.get("referrer-policy")?.toLowerCase()).toBe("no-referrer");
     expect(blockedRes.headers.get("x-robots-tag")?.toLowerCase()).toContain("noindex");
+    const blockedBody = await blockedRes.text();
+    expect(blockedBody).toMatch(/menit|detik/i);
+    expect(blockedBody).toContain(String(retryAfter));
 
-    // Meanwhile, valid lookups from a campus NAT IP use the separate 60/5m counter (>10 succeeds!)
+    // Meanwhile, valid lookups from a campus NAT IP use the separate 60/5m counter (>30 succeeds!)
     const campusIp = "198.51.100.202";
     const target = seededTickets[0]!;
-    for (let i = 1; i <= 15; i++) {
+    for (let i = 1; i <= 35; i++) {
       const res = await fetch(`${baseUrl}/lacak/${target.code}-${target.token}`, {
         redirect: "manual",
         headers: { "x-vercel-forwarded-for": campusIp },

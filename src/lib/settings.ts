@@ -172,6 +172,7 @@ export async function getBlockedDomains(): Promise<string[]> {
       domain
         .trim()
         .toLowerCase()
-        .replace(/^www\./, ""),
+        .replace(/\.+$/, "")
+        .replace(/^(?:www\.)+/, ""),
     );
 }

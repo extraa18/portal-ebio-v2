@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 import { z } from "zod";
 import { SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
 
@@ -100,23 +101,47 @@ export function validateSlug(
 }
 
 function normalizeHostname(rawHost: string): string {
-  return rawHost
-    .trim()
-    .toLowerCase()
-    .replace(/^www\./, "")
-    .replace(/:\d+$/, "");
+  const trimmed = rawHost.trim().toLowerCase();
+  const withoutPort = trimmed.startsWith("[")
+    ? trimmed.replace(/\]:\d+$/, "]")
+    : trimmed.replace(/:\d+$/, "");
+  return withoutPort.replace(/\.+$/, "").replace(/^(?:www\.)+/, "");
 }
 
-function matchesDomainOrSubdomain(hostname: string, blocked: string): boolean {
+function matchesDomainOrSubdomain(hostname: string, targetDomain: string): boolean {
   const cleanHost = normalizeHostname(hostname);
-  const cleanBlocked = normalizeHostname(blocked);
-  if (!cleanBlocked) return false;
-  return cleanHost === cleanBlocked || cleanHost.endsWith(`.${cleanBlocked}`);
+  const cleanTarget = normalizeHostname(targetDomain);
+  if (!cleanTarget) return false;
+  return cleanHost === cleanTarget || cleanHost.endsWith(`.${cleanTarget}`);
+}
+
+const INTERNAL_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".localdomain", ".arpa"];
+
+function isIpOrInternalHost(rawHostname: string): boolean {
+  const noTrailingDot = rawHostname.trim().toLowerCase().replace(/\.+$/, "");
+  if (!noTrailingDot) return true;
+
+  const unbracketed =
+    noTrailingDot.startsWith("[") && noTrailingDot.endsWith("]")
+      ? noTrailingDot.slice(1, -1)
+      : noTrailingDot;
+
+  // Node's `new URL()` already canonicalizes decimal/octal/hex IPv4 into dotted IPv4 and wraps IPv6 in []
+  if (isIP(unbracketed) !== 0 || unbracketed.includes(":") || /^\d+$/.test(unbracketed)) {
+    return true;
+  }
+
+  if (unbracketed === "localhost") {
+    return true;
+  }
+
+  return INTERNAL_HOST_SUFFIXES.some((suffix) => unbracketed.endsWith(suffix));
 }
 
 /**
- * Validates destination URL scheme (`http:` / `https:`), rejects blocked domains,
- * and prevents redirect loops back to the portal's own host.
+ * Validates destination URL scheme (`http:` / `https:`), rejects embedded credentials,
+ * localhost, IP literals (including private/cloud metadata ranges), blocked domains,
+ * and redirect loops back to the portal's own host or subdomains.
  */
 export function validateTargetUrl(
   rawUrl: string,
@@ -149,8 +174,18 @@ export function validateTargetUrl(
     };
   }
 
+  if (parsed.username || parsed.password) {
+    return {
+      valid: false,
+      code: "INVALID_URL",
+      message: "URL tujuan tidak boleh menyertakan kredensial (user@host).",
+    };
+  }
+
+  const rawHostnameNoDot = parsed.hostname.trim().toLowerCase().replace(/\.+$/, "");
   const hostname = normalizeHostname(parsed.hostname);
-  if (!hostname || (!hostname.includes(".") && hostname !== "localhost")) {
+
+  if (!hostname) {
     return {
       valid: false,
       code: "INVALID_URL",
@@ -160,13 +195,29 @@ export function validateTargetUrl(
 
   const ownHosts = (options.ownHosts ?? []).map(normalizeHostname).filter(Boolean);
   for (const ownHost of ownHosts) {
-    if (hostname === ownHost) {
+    if (matchesDomainOrSubdomain(hostname, ownHost)) {
       return {
         valid: false,
         code: "REDIRECT_LOOP",
         message: "URL tujuan tidak boleh mengarah ke domain portal ini sendiri.",
       };
     }
+  }
+
+  if (isIpOrInternalHost(rawHostnameNoDot)) {
+    return {
+      valid: false,
+      code: "INVALID_URL",
+      message: "URL tujuan harus berupa domain publik yang valid, bukan localhost atau alamat IP.",
+    };
+  }
+
+  if (!hostname.includes(".") || hostname.split(".").some((label) => label.length === 0)) {
+    return {
+      valid: false,
+      code: "INVALID_URL",
+      message: "Domain tujuan pada URL tidak valid.",
+    };
   }
 
   const blockedDomains = options.blockedDomains ?? [];

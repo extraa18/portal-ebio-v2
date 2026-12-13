@@ -42,6 +42,10 @@ describe("shortener slug validation & normalization", () => {
     expect(validateSlug("pendekkan")).toMatchObject({ valid: false, code: "RESERVED" });
     expect(validateSlug("lacak")).toMatchObject({ valid: false, code: "RESERVED" });
     expect(validateSlug("api")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("akses-ditolak")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("AKSES-DITOLAK")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("opengraph-image")).toMatchObject({ valid: false, code: "RESERVED" });
+    expect(validateSlug("icon")).toMatchObject({ valid: false, code: "RESERVED" });
     expect(validateSlug("kabinet-khusus", ["kabinet-khusus"])).toMatchObject({
       valid: false,
       code: "RESERVED",
@@ -118,6 +122,71 @@ describe("shortener target URL validation", () => {
     expect(validateTargetUrl("not-a-url", options)).toMatchObject({
       valid: false,
       code: "INVALID_URL",
+    });
+  });
+
+  it("rejects credentials, localhost, all IP literals, private/metadata IPs, trailing dots, double www, and own subdomains (F-14)", () => {
+    const prodOptions = {
+      blockedDomains: ["bit.ly", "grabify.link"],
+      ownHosts: ["ebio.my.id"],
+    };
+
+    // Embedded credentials (phishing user:pass@host)
+    expect(validateTargetUrl("https://ebio.my.id@evil.example/login", prodOptions).valid).toBe(
+      false,
+    );
+    expect(validateTargetUrl("https://user:pass@example.org/", prodOptions).valid).toBe(false);
+
+    // Localhost & internal TLDs
+    expect(validateTargetUrl("http://localhost/admin", prodOptions).valid).toBe(false);
+    expect(validateTargetUrl("http://sub.localhost:3000/", prodOptions).valid).toBe(false);
+    expect(validateTargetUrl("http://printer.local/", prodOptions).valid).toBe(false);
+    expect(validateTargetUrl("http://metadata.internal/", prodOptions).valid).toBe(false);
+
+    // All IP literals (loopback, private, cloud metadata, public IPv4/IPv6, decimal/hex/octal)
+    for (const ipUrl of [
+      "http://127.0.0.1/secret",
+      "http://10.0.0.1/router",
+      "http://172.16.0.1/",
+      "http://192.168.1.1/",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://8.8.8.8/",
+      "http://[::1]/",
+      "http://[fe80::1]/",
+      "http://[::ffff:127.0.0.1]/",
+      "http://2130706433/",
+      "http://0x7f000001/",
+      "http://0177.0.0.1/",
+    ]) {
+      expect(validateTargetUrl(ipUrl, prodOptions).valid, `must reject ${ipUrl}`).toBe(false);
+    }
+
+    // Trailing FQDN dots & repeated www prefixes on blocked domains
+    expect(validateTargetUrl("https://bit.ly./abc", prodOptions)).toMatchObject({
+      valid: false,
+      code: "BLOCKED_DOMAIN",
+    });
+    expect(validateTargetUrl("https://www.www.bit.ly/abc", prodOptions)).toMatchObject({
+      valid: false,
+      code: "BLOCKED_DOMAIN",
+    });
+    expect(validateTargetUrl("https://sub.bit.ly./abc", prodOptions)).toMatchObject({
+      valid: false,
+      code: "BLOCKED_DOMAIN",
+    });
+
+    // Trailing FQDN dots, repeated www prefixes, and subdomains on own portal host
+    expect(validateTargetUrl("https://ebio.my.id./webinar", prodOptions)).toMatchObject({
+      valid: false,
+      code: "REDIRECT_LOOP",
+    });
+    expect(validateTargetUrl("https://www.www.ebio.my.id/webinar", prodOptions)).toMatchObject({
+      valid: false,
+      code: "REDIRECT_LOOP",
+    });
+    expect(validateTargetUrl("https://sub.ebio.my.id/webinar", prodOptions)).toMatchObject({
+      valid: false,
+      code: "REDIRECT_LOOP",
     });
   });
 });

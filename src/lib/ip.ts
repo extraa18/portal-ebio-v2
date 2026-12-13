@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 export type ClickDevice = "mobile" | "desktop" | "tablet" | "bot" | "unknown";
 
 /**
- * Extracts the client IP address prioritizing non-spoofable edge proxy headers.
+ * Extracts the client IP address prioritizing non-spoofable edge proxy headers (DEC-022).
  * Precedence:
  * 1. `x-vercel-forwarded-for` (overwritten by Vercel Edge Network; cannot be spoofed by clients)
- * 2. `x-real-ip` (overwritten by Vercel / trusted reverse proxies)
- * 3. `cf-connecting-ip` (Cloudflare edge single client IP)
- * 4. Rightmost entry of `x-forwarded-for` (proxy-appended peer IP, ignoring client-prepended values)
+ * 2. `x-real-ip` (overwritten by Vercel / trusted single-hop reverse proxy)
+ * 3. Rightmost entry of `x-forwarded-for` (proxy-appended peer IP, ignoring client-prepended values)
+ * `cf-connecting-ip` is intentionally NOT read because Portal E-BIO is hosted directly on Vercel
+ * (not behind Cloudflare Proxy), so trusting it would allow client header spoofing.
  * Never persisted in plaintext — always pass through `hashIp()`.
  */
 export function extractClientIp(headers: Headers): string {
@@ -23,9 +24,6 @@ export function extractClientIp(headers: Headers): string {
 
   const realIp = headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
-
-  const cfIp = headers.get("cf-connecting-ip")?.trim();
-  if (cfIp) return cfIp;
 
   const forwardedFor = headers.get("x-forwarded-for");
   if (forwardedFor) {

@@ -11,18 +11,25 @@ describe("extractClientIp anti-spoofing header precedence (F-16)", () => {
     expect(extractClientIp(headers)).toBe("198.51.100.77");
   });
 
-  it("prefers x-real-ip and cf-connecting-ip over raw x-forwarded-for when Vercel header is absent", () => {
+  it("prefers x-real-ip over raw x-forwarded-for and IGNORES spoofable cf-connecting-ip (not behind Cloudflare)", () => {
     const withRealIp = new Headers({
       "x-forwarded-for": "203.0.113.9",
       "x-real-ip": "198.51.100.88",
+      "cf-connecting-ip": "198.51.100.99",
     });
     expect(extractClientIp(withRealIp)).toBe("198.51.100.88");
 
-    const withCfIp = new Headers({
-      "x-forwarded-for": "203.0.113.9",
-      "cf-connecting-ip": "198.51.100.99",
+    // When portal is NOT behind Cloudflare, client-injected cf-connecting-ip must be ignored
+    const spoofedCfOnly = new Headers({
+      "x-forwarded-for": "198.51.100.50",
+      "cf-connecting-ip": "1.2.3.4",
     });
-    expect(extractClientIp(withCfIp)).toBe("198.51.100.99");
+    expect(extractClientIp(spoofedCfOnly)).toBe("198.51.100.50");
+
+    const cfAlone = new Headers({
+      "cf-connecting-ip": "1.2.3.4",
+    });
+    expect(extractClientIp(cfAlone)).toBe("127.0.0.1");
   });
 
   it("uses rightmost proxy-appended IP when falling back to multi-hop x-forwarded-for", () => {

@@ -445,6 +445,23 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-022 — Urutan Header Ekstraksi IP Klien Anti-Spoofing (`src/lib/ip.ts`)
+
+- **Tanggal:** 2026-12-13
+- **Tahap:** Fase 2 Perbaikan — Tahap R5a (`F-16`)
+- **Status:** Ditetapkan
+- **Akar Masalah:**
+  - Sebelumnya `extractClientIp()` mengambil entri paling kiri `x-forwarded-for` lebih dulu dan membaca `cf-connecting-ip`. Pada lingkungan non-Cloudflare atau proxy yang menambahkan IP di kanan, klien dapat menyisipkan header palsu (`X-Forwarded-For` atau `CF-Connecting-IP`) untuk melewati rate limit per-IP.
+- **Keputusan:**
+  - Urutan ekstraksi IP klien di `src/lib/ip.ts` ditetapkan secara ketat sebagai berikut:
+    1. **`x-vercel-forwarded-for`** (prioritas utama): ditimpa langsung oleh Vercel Edge Network pada setiap request produksi sehingga tidak dapat dipalsukan oleh klien.
+    2. **`x-real-ip`** (cadangan 1): ditimpa oleh Vercel maupun reverse proxy satu hop (mis. Nginx pada VPS fallback sesuai D5).
+    3. **Entri paling kanan `x-forwarded-for`** (cadangan 2, lokal/dev/proxy standar): pada reverse proxy yang menambahkan alamat peer di akhir daftar, entri paling kanan berasal dari proxy terpercaya, bukan nilai palsu yang disisipkan klien di kiri.
+    4. **`127.0.0.1`** (fallback aman lokal).
+  - **`cf-connecting-ip` dihapus sengaja:** Portal E-BIO di-hosting langsung di Vercel tanpa Cloudflare Proxy di depannya. Membaca header Cloudflare tanpa jaminan trafik wajib melewati Cloudflare justru membuka celah _header spoofing_. Jika di masa depan portal dipindahkan ke belakang Cloudflare Proxy (dengan origin terkunci ke rentang IP Cloudflare), barulah `cf-connecting-ip` boleh diaktifkan kembali lewat keputusan arsitektur baru.
+
+---
+
 ## Ringkasan Status Seluruh Tahap
 
 - **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**

@@ -28,6 +28,99 @@ const STATUS_BADGE_TEXT: Record<TicketStatus, string> = {
   dibatalkan: "🚫 Dibatalkan",
 };
 
+export const TELEGRAM_SAFE_HTML_LIMIT = 3900;
+
+const TRUNCATION_NOTE_HTML = "\n\n<i>… (pesan diringkas; lihat detail lengkap di Admin Panel)</i>";
+
+// Atomic tokenizer for Telegram HTML subset: tags, HTML entities, or whole Unicode code points
+const TELEGRAM_HTML_TOKEN_RE =
+  /(<\/?[a-zA-Z]+(?:\s+[^>]*)?>|&(?:amp|lt|gt|quot|#\d+|#x[0-9a-fA-F]+);|[\s\S])/gu;
+
+/**
+ * Safely truncates a Telegram HTML message to `<= maxLength` characters (default 3,900,
+ * safely under Telegram's 4,096-character hard limit) without ever splitting an HTML tag,
+ * HTML entity (`&amp;`, `&lt;`, `&gt;`, `&quot;`), or UTF-16 surrogate pair, while properly
+ * closing all open tags in LIFO order and preserving an optional footer (e.g. tracking link).
+ */
+export function truncateTelegramHtmlSafely(
+  bodyHtml: string,
+  maxLength = TELEGRAM_SAFE_HTML_LIMIT,
+  footerHtml?: string,
+): string {
+  const cleanBody = bodyHtml.trim();
+  const cleanFooter = footerHtml?.trim() ?? "";
+  const combined = cleanFooter ? `${cleanBody}\n\n${cleanFooter}` : cleanBody;
+
+  if (combined.length <= maxLength) {
+    return combined;
+  }
+
+  const footerBlock = cleanFooter ? `\n\n${cleanFooter}` : "";
+  const suffixBudget = TRUNCATION_NOTE_HTML.length + footerBlock.length;
+  const effectiveBodyLimit = Math.max(0, maxLength - suffixBudget);
+
+  const pieces: Array<{ text: string; openTag?: string }> = [];
+  const openTags: string[] = [];
+  let currentLength = 0;
+
+  const closingTagsLength = (tags: readonly string[]) =>
+    tags.reduce((sum, tag) => sum + tag.length + 3, 0);
+
+  for (const match of cleanBody.matchAll(TELEGRAM_HTML_TOKEN_RE)) {
+    const token = match[0]!;
+
+    if (token.startsWith("</")) {
+      const tagName = /^<\/([a-zA-Z]+)/.exec(token)?.[1]?.toLowerCase();
+      if (tagName && openTags.length > 0 && openTags[openTags.length - 1] === tagName) {
+        openTags.pop();
+      }
+      pieces.push({ text: token });
+      currentLength += token.length;
+      continue;
+    }
+
+    if (token.startsWith("<")) {
+      const tagName = /^<([a-zA-Z]+)/.exec(token)?.[1]?.toLowerCase();
+      const projectedTags = tagName ? [...openTags, tagName] : openTags;
+      if (currentLength + token.length + closingTagsLength(projectedTags) > effectiveBodyLimit) {
+        break;
+      }
+      if (tagName) {
+        openTags.push(tagName);
+      }
+      pieces.push({ text: token, openTag: tagName });
+      currentLength += token.length;
+      continue;
+    }
+
+    // Entity (`&amp;`, etc.) or single Unicode code point: atomic, never split
+    if (currentLength + token.length + closingTagsLength(openTags) > effectiveBodyLimit) {
+      break;
+    }
+    pieces.push({ text: token });
+    currentLength += token.length;
+  }
+
+  // Drop trailing empty opening tags (e.g., dangling `<b>` or `<a href="...">` with no content)
+  while (pieces.length > 0 && pieces[pieces.length - 1]?.openTag) {
+    const dropped = pieces.pop();
+    if (dropped?.openTag && openTags[openTags.length - 1] === dropped.openTag) {
+      openTags.pop();
+    }
+  }
+
+  const closingTags = [...openTags]
+    .reverse()
+    .map((tag) => `</${tag}>`)
+    .join("");
+
+  const truncatedBody = `${pieces
+    .map((p) => p.text)
+    .join("")
+    .trimEnd()}${closingTags}`;
+  return `${truncatedBody}${TRUNCATION_NOTE_HTML}${footerBlock}`.slice(0, maxLength);
+}
+
 /**
  * Escapes HTML special characters for Telegram `parse_mode: "HTML"` (PRD 4.4 / Prompt 4).
  */
@@ -324,8 +417,9 @@ export function formatTelegramTicketHtml(params: {
     lines.push("");
   }
 
-  lines.push(`🔎 <b>Lacak publik:</b> ${escapeTelegramHtml(trackingUrl)}`);
-  return lines.join("\n").trim();
+  const bodyHtml = lines.join("\n").trim();
+  const footerHtml = `🔎 <b>Lacak publik:</b> ${escapeTelegramHtml(trackingUrl)}`;
+  return truncateTelegramHtmlSafely(bodyHtml, TELEGRAM_SAFE_HTML_LIMIT, footerHtml);
 }
 
 export function formatStatusCommandReplyHtml(params: {

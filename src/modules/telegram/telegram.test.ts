@@ -5,6 +5,8 @@ import {
   formatTelegramActorName,
   formatTelegramTicketHtml,
   isTelegramButtonUrlSafe,
+  TELEGRAM_SAFE_HTML_LIMIT,
+  truncateTelegramHtmlSafely,
 } from "./formatter";
 import { getRetryDelaySeconds } from "./queue";
 import { DEFAULT_TELEGRAM_ROUTING, telegramRoutingMapSchema } from "./types";
@@ -15,6 +17,25 @@ describe("escapeTelegramHtml", () => {
     expect(escapeTelegramHtml('<script>alert("x")</script> & A > B')).toBe(
       "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; A &gt; B",
     );
+  });
+
+  it("truncates long Telegram HTML safely without splitting tags or entities (&amp;, &lt;, <b>, <a>; F-17)", () => {
+    const repeated = `<b>Item &amp; &lt;Tag&gt; &quot;Quote&quot;</b> `;
+    const hugeBody = repeated.repeat(200); // > 9,000 chars
+    const footer = `🔎 <b>Lacak publik:</b> https://portal-ebio.test/lacak/DSN-0001-k7m2x9q4`;
+
+    const result = truncateTelegramHtmlSafely(hugeBody, TELEGRAM_SAFE_HTML_LIMIT, footer);
+    expect(result.length).toBeLessThanOrEqual(TELEGRAM_SAFE_HTML_LIMIT);
+    expect(result).toContain(footer);
+    // Zero split HTML entities
+    expect(result.replace(/&(?:amp|lt|gt|quot);/g, "")).not.toContain("&");
+    // Balanced <b> and <i> tags
+    const openB = (result.match(/<b>/g) ?? []).length;
+    const closeB = (result.match(/<\/b>/g) ?? []).length;
+    expect(openB).toBe(closeB);
+    const openI = (result.match(/<i>/g) ?? []).length;
+    const closeI = (result.match(/<\/i>/g) ?? []).length;
+    expect(openI).toBe(closeI);
   });
 });
 

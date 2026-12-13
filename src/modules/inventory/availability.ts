@@ -1,4 +1,8 @@
-import { escapeTelegramHtml } from "@/modules/telegram/formatter";
+import {
+  escapeTelegramHtml,
+  TELEGRAM_SAFE_HTML_LIMIT,
+  truncateTelegramHtmlSafely,
+} from "@/modules/telegram/formatter";
 import { formatHumanDateId, formatPhoneForDisplay } from "@/modules/tickets/message-template";
 import type { LoanStatus } from "@/types";
 import type { EffectiveLoanStatus, LoanItemSummary } from "./types";
@@ -108,48 +112,81 @@ export function formatInventoryWhatsAppMessage(params: {
   };
 }
 
+export const OVERDUE_REMINDER_BATCH_SIZE = 8;
+
+export interface OverdueReminderLoanInput {
+  code: string;
+  department: string | null;
+  purpose: string;
+  borrowerName: string | null;
+  borrowerContact: string | null;
+  dueDate: string;
+  items: LoanItemSummary[];
+  trackingUrl: string;
+}
+
+/**
+ * Splits overdue inventory reminders into Telegram-safe HTML batches (default 8 loans/message,
+ * each strictly `<= 3,900` chars with balanced tags & entities — F-17).
+ */
+export function formatOverdueReminderTelegramBatches(params: {
+  todayWib: string;
+  loans: OverdueReminderLoanInput[];
+  batchSize?: number;
+}): string[] {
+  const batchSize = Math.min(Math.max(params.batchSize ?? OVERDUE_REMINDER_BATCH_SIZE, 1), 10);
+  if (params.loans.length === 0) return [];
+
+  const totalBatches = Math.ceil(params.loans.length / batchSize);
+  const batches: string[] = [];
+
+  for (let b = 0; b < totalBatches; b++) {
+    const slice = params.loans.slice(b * batchSize, (b + 1) * batchSize);
+    const partSuffix = totalBatches > 1 ? ` — Bagian ${b + 1}/${totalBatches}` : "";
+    const lines: string[] = [
+      `<b>⚠️ PENGINGAT INVENTARIS TERLAMBAT (${escapeTelegramHtml(formatHumanDateId(params.todayWib))}${escapeTelegramHtml(partSuffix)})</b>`,
+      `Terdapat <b>${params.loans.length}</b> peminjaman yang melewati tanggal kembali:`,
+      "",
+    ];
+
+    for (const loan of slice) {
+      const itemsText = loan.items.map((i) => `${i.itemName} (${i.qty}x)`).join(", ");
+      lines.push(
+        `• <b>[${escapeTelegramHtml(loan.code)}]</b> ${escapeTelegramHtml(loan.purpose)}${
+          loan.department ? ` (${escapeTelegramHtml(loan.department)})` : ""
+        }`,
+      );
+      lines.push(`  Jatuh tempo: <b>${escapeTelegramHtml(formatHumanDateId(loan.dueDate))}</b>`);
+      lines.push(`  Barang: ${escapeTelegramHtml(itemsText)}`);
+      if (loan.borrowerName) {
+        const contactPart = loan.borrowerContact
+          ? ` — <a href="https://wa.me/${escapeTelegramHtml(
+              loan.borrowerContact.replace(/\D/g, ""),
+            )}">${escapeTelegramHtml(formatPhoneForDisplay(loan.borrowerContact))}</a>`
+          : "";
+        lines.push(`  PJ: ${escapeTelegramHtml(loan.borrowerName)}${contactPart}`);
+      }
+      lines.push(`  Lacak: ${escapeTelegramHtml(loan.trackingUrl)}`);
+      lines.push("");
+    }
+
+    batches.push(truncateTelegramHtmlSafely(lines.join("\n").trim(), TELEGRAM_SAFE_HTML_LIMIT));
+  }
+
+  return batches;
+}
+
 /**
  * Formats an HTML overdue reminder message for Telegram CP group (`inventaris` topic).
  */
 export function formatOverdueReminderTelegramHtml(params: {
   todayWib: string;
-  loans: Array<{
-    code: string;
-    department: string | null;
-    purpose: string;
-    borrowerName: string | null;
-    borrowerContact: string | null;
-    dueDate: string;
-    items: LoanItemSummary[];
-    trackingUrl: string;
-  }>;
+  loans: OverdueReminderLoanInput[];
 }): string {
-  const lines: string[] = [
-    `<b>⚠️ PENGINGAT INVENTARIS TERLAMBAT (${escapeTelegramHtml(formatHumanDateId(params.todayWib))})</b>`,
-    `Terdapat <b>${params.loans.length}</b> peminjaman yang melewati tanggal kembali:`,
-    "",
-  ];
-
-  for (const loan of params.loans) {
-    const itemsText = loan.items.map((i) => `${i.itemName} (${i.qty}x)`).join(", ");
-    lines.push(
-      `• <b>[${escapeTelegramHtml(loan.code)}]</b> ${escapeTelegramHtml(loan.purpose)}${
-        loan.department ? ` (${escapeTelegramHtml(loan.department)})` : ""
-      }`,
-    );
-    lines.push(`  Jatuh tempo: <b>${escapeTelegramHtml(formatHumanDateId(loan.dueDate))}</b>`);
-    lines.push(`  Barang: ${escapeTelegramHtml(itemsText)}`);
-    if (loan.borrowerName) {
-      const contactPart = loan.borrowerContact
-        ? ` — <a href="https://wa.me/${escapeTelegramHtml(
-            loan.borrowerContact.replace(/\D/g, ""),
-          )}">${escapeTelegramHtml(formatPhoneForDisplay(loan.borrowerContact))}</a>`
-        : "";
-      lines.push(`  PJ: ${escapeTelegramHtml(loan.borrowerName)}${contactPart}`);
-    }
-    lines.push(`  Lacak: ${escapeTelegramHtml(loan.trackingUrl)}`);
-    lines.push("");
-  }
-
-  return lines.join("\n").trim();
+  return (
+    formatOverdueReminderTelegramBatches({
+      ...params,
+      batchSize: Math.max(params.loans.length, 1),
+    })[0] ?? ""
+  );
 }

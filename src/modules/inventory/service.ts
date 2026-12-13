@@ -47,7 +47,8 @@ import {
   computeEffectiveLoanStatus,
   countInclusiveDays,
   formatInventoryWhatsAppMessage,
-  formatOverdueReminderTelegramHtml,
+  formatOverdueReminderTelegramBatches,
+  OVERDUE_REMINDER_BATCH_SIZE,
 } from "./availability";
 import { deleteCatalogPhoto, getCatalogPhotoPublicUrl } from "./storage";
 import {
@@ -1352,52 +1353,66 @@ export async function sendOverdueInventoryReminders(origin: string): Promise<{
   const itemsMap = await fetchItemsMapForLoans(overdueRows.map((r) => r.id));
   const cleanOrigin = origin.replace(/\/$/, "");
 
-  const html = formatOverdueReminderTelegramHtml({
+  const reminderInputs = overdueRows.map((r) => ({
+    code: r.ticketCode,
+    department: r.department,
+    purpose: r.purpose,
+    borrowerName: r.borrowerName,
+    borrowerContact: r.borrowerContact,
+    dueDate: r.dueDate,
+    items: itemsMap.get(r.id) ?? [],
+    trackingUrl: `${cleanOrigin}${buildPublicTrackingPath(r.ticketCode, r.ticketPublicToken)}`,
+  }));
+
+  const batches = formatOverdueReminderTelegramBatches({
     todayWib,
-    loans: overdueRows.map((r) => ({
-      code: r.ticketCode,
-      department: r.department,
-      purpose: r.purpose,
-      borrowerName: r.borrowerName,
-      borrowerContact: r.borrowerContact,
-      dueDate: r.dueDate,
-      items: itemsMap.get(r.id) ?? [],
-      trackingUrl: `${cleanOrigin}${buildPublicTrackingPath(r.ticketCode, r.ticketPublicToken)}`,
-    })),
+    loans: reminderInputs,
+    batchSize: OVERDUE_REMINDER_BATCH_SIZE,
   });
 
-  const [inserted] = await db
-    .insert(telegramNotifications)
-    .values({
-      ticketId: null,
-      notificationType: "overdue_reminder",
-      chatId: target.chatId.trim(),
-      threadId: target.threadId,
-      payloadHtml: html,
-      replyMarkup: null,
-      status: "pending",
-    })
-    .returning({ id: telegramNotifications.id });
+  let totalEnqueued = 0;
+  let totalSent = 0;
+  const remindedLoanIds: number[] = [];
 
-  const delivery = inserted
-    ? await processTelegramRetryQueue({ onlyId: inserted.id })
-    : { sent: 0 };
+  for (let b = 0; b < batches.length; b++) {
+    const html = batches[b]!;
+    const batchLoanIds = overdueRows
+      .slice(b * OVERDUE_REMINDER_BATCH_SIZE, (b + 1) * OVERDUE_REMINDER_BATCH_SIZE)
+      .map((r) => r.id);
 
-  if (delivery.sent > 0) {
+    const [inserted] = await db
+      .insert(telegramNotifications)
+      .values({
+        ticketId: null,
+        notificationType: "overdue_reminder",
+        chatId: target.chatId.trim(),
+        threadId: target.threadId,
+        payloadHtml: html,
+        replyMarkup: null,
+        status: "pending",
+      })
+      .returning({ id: telegramNotifications.id });
+
+    if (!inserted) continue;
+    totalEnqueued += 1;
+
+    const delivery = await processTelegramRetryQueue({ onlyId: inserted.id });
+    if (delivery.sent > 0) {
+      totalSent += delivery.sent;
+      remindedLoanIds.push(...batchLoanIds);
+    }
+  }
+
+  if (remindedLoanIds.length > 0) {
     await db
       .update(loans)
       .set({ lastOverdueRemindedAt: sql`now()`, updatedAt: sql`now()` })
-      .where(
-        inArray(
-          loans.id,
-          overdueRows.map((r) => r.id),
-        ),
-      );
+      .where(inArray(loans.id, remindedLoanIds));
   }
 
   return {
     overdueCount: overdueRows.length,
-    enqueued: Boolean(inserted),
-    sent: delivery.sent,
+    enqueued: totalEnqueued > 0,
+    sent: totalSent,
   };
 }

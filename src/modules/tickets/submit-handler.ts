@@ -4,7 +4,7 @@ import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import type { ServiceFormConfig } from "@/modules/forms/types";
 import { validateFormSubmission } from "@/modules/forms/validators";
-import { processTelegramRetryQueue } from "@/modules/telegram/queue";
+import { processTelegramOpportunisticAfterSubmit } from "@/modules/telegram/queue";
 import { createServiceTicket, getDynamicOptionsForForm } from "./service";
 
 interface SubmitTicketBody {
@@ -107,16 +107,14 @@ export async function handleServiceTicketPost(
       origin,
     });
 
-    if (result.telegramNotificationId) {
-      const notifId = result.telegramNotificationId;
-      after(async () => {
-        try {
-          await processTelegramRetryQueue({ onlyId: notifId });
-        } catch (err) {
-          console.error(`[POST /api/tickets/${config.slug}] Async Telegram send failed:`, err);
-        }
-      });
-    }
+    const notifId = result.telegramNotificationId;
+    after(async () => {
+      try {
+        await processTelegramOpportunisticAfterSubmit(notifId);
+      } catch (err) {
+        console.error(`[POST /api/tickets/${config.slug}] Async Telegram send failed:`, err);
+      }
+    });
 
     return NextResponse.json(
       {

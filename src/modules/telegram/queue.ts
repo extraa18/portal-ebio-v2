@@ -289,6 +289,54 @@ export async function processTelegramRetryQueue(options?: {
   return { processed: rows.length, sent, failed, deferred, skippedConfig: false };
 }
 
+const OPPORTUNISTIC_DRAIN_LIMIT = 5;
+const OPPORTUNISTIC_LEASE_SECONDS = 10;
+
+/**
+ * Non-blocking post-submit Telegram dispatcher intended strictly for Next.js `after()` (F-37 / DEC-025):
+ * 1. Immediately delivers the newly created notification (`primaryNotificationId`) if present.
+ * 2. Acquires a short atomic PostgreSQL lease (`rate_limits`, 10s) so concurrent submits do not run
+ *    redundant parallel backlog sweeps, then opportunistically drains up to 5 due `pending` rows
+ *    protected by `FOR UPDATE SKIP LOCKED` (100% safe on Supavisor Transaction Pooler).
+ */
+export async function processTelegramOpportunisticAfterSubmit(
+  primaryNotificationId?: number,
+): Promise<{
+  primarySent: number;
+  backlogProcessed: number;
+  backlogSent: number;
+  skippedLease: boolean;
+}> {
+  if (!isTelegramConfigured()) {
+    return { primarySent: 0, backlogProcessed: 0, backlogSent: 0, skippedLease: true };
+  }
+
+  let primarySent = 0;
+  if (primaryNotificationId) {
+    const primary = await processTelegramRetryQueue({ onlyId: primaryNotificationId });
+    primarySent = primary.sent;
+  }
+
+  const lease = await checkRateLimit({
+    namespace: "telegram:opportunistic:drain",
+    identifier: "global",
+    limit: 1,
+    windowSeconds: OPPORTUNISTIC_LEASE_SECONDS,
+  });
+
+  if (!lease.allowed) {
+    return { primarySent, backlogProcessed: 0, backlogSent: 0, skippedLease: true };
+  }
+
+  const backlog = await processTelegramRetryQueue({ limit: OPPORTUNISTIC_DRAIN_LIMIT });
+  return {
+    primarySent,
+    backlogProcessed: backlog.processed,
+    backlogSent: backlog.sent,
+    skippedLease: false,
+  };
+}
+
 export interface TelegramNotificationLogItem {
   id: number;
   ticketId: number | null;

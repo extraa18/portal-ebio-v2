@@ -6,7 +6,7 @@ import { getSettingValue } from "@/lib/settings";
 import type { FormOptionItem } from "@/modules/forms/types";
 import { createInventoryLoan } from "@/modules/inventory/service";
 import { createLoanSchema } from "@/modules/inventory/types";
-import { processTelegramRetryQueue } from "@/modules/telegram/queue";
+import { processTelegramOpportunisticAfterSubmit } from "@/modules/telegram/queue";
 
 export async function POST(request: NextRequest) {
   try {
@@ -97,16 +97,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (outcome.result.telegramNotificationId) {
-      const notifId = outcome.result.telegramNotificationId;
-      after(async () => {
-        try {
-          await processTelegramRetryQueue({ onlyId: notifId });
-        } catch (err) {
-          console.error("[POST /api/inventory/loans] Async Telegram delivery failed:", err);
-        }
-      });
-    }
+    const notifId = outcome.result.telegramNotificationId;
+    after(async () => {
+      try {
+        await processTelegramOpportunisticAfterSubmit(notifId);
+      } catch (err) {
+        console.error("[POST /api/inventory/loans] Async Telegram delivery failed:", err);
+      }
+    });
 
     return NextResponse.json({ ok: true, result: outcome.result }, { status: 201 });
   } catch (err) {

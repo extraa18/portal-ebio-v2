@@ -1014,9 +1014,31 @@ export interface AdminAccountView {
   email: string;
   name: string;
   role: AdminRole;
+  telegramUserId: number | null;
   active: boolean;
   createdAt: string;
 }
+
+export const telegramUserIdInputSchema = z.preprocess(
+  (raw) => {
+    if (raw === undefined) return undefined;
+    if (raw === null) return null;
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (trimmed === "") return null;
+      if (!/^\d{1,15}$/.test(trimmed)) return Number.NaN;
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : Number.NaN;
+    }
+    if (typeof raw === "number") {
+      return Number.isSafeInteger(raw) && raw > 0 && String(raw).length <= 15 ? raw : Number.NaN;
+    }
+    return Number.NaN;
+  },
+  z
+    .union([z.null(), z.number().int().positive("ID Telegram harus berupa angka bulat positif.")])
+    .optional(),
+);
 
 export async function listAdminAccounts(): Promise<AdminAccountView[]> {
   const rows = await getDb().select().from(admins).orderBy(asc(admins.createdAt));
@@ -1025,6 +1047,7 @@ export async function listAdminAccounts(): Promise<AdminAccountView[]> {
     email: r.email,
     name: r.name,
     role: r.role,
+    telegramUserId: r.telegramUserId ?? null,
     active: r.active,
     createdAt: r.createdAt.toISOString(),
   }));
@@ -1034,16 +1057,19 @@ export const createAdminAccountSchema = z.object({
   email: safeZodText(z.string().email("Format email Google tidak valid.").max(160)),
   name: safeZodText(z.string().min(2, "Nama pengurus minimal 2 karakter.").max(100)),
   role: z.enum(["admin", "operator"]).default("operator"),
+  telegramUserId: telegramUserIdInputSchema,
 });
 
 export async function createAdminAccount(params: {
   email: string;
   name: string;
   role: AdminRole;
+  telegramUserId?: number | null;
 }): Promise<
   { ok: true; admin: AdminAccountView } | { ok: false; status: number; message: string }
 > {
   const normalizedEmail = params.email.trim().toLowerCase();
+  const telegramUserId = params.telegramUserId ?? null;
   const db = getDb();
 
   const [existing] = await db
@@ -1060,6 +1086,21 @@ export async function createAdminAccount(params: {
     };
   }
 
+  if (telegramUserId !== null) {
+    const [existingTg] = await db
+      .select({ id: admins.id })
+      .from(admins)
+      .where(eq(admins.telegramUserId, telegramUserId))
+      .limit(1);
+    if (existingTg) {
+      return {
+        ok: false,
+        status: 409,
+        message: "ID Telegram tersebut sudah digunakan oleh pengurus lain.",
+      };
+    }
+  }
+
   let inserted: typeof admins.$inferSelect | undefined;
   try {
     const [row] = await db
@@ -1068,6 +1109,7 @@ export async function createAdminAccount(params: {
         email: normalizedEmail,
         name: params.name.trim(),
         role: params.role,
+        telegramUserId,
         active: true,
       })
       .returning();
@@ -1077,7 +1119,7 @@ export async function createAdminAccount(params: {
       return {
         ok: false,
         status: 409,
-        message: "Email tersebut sudah terdaftar di daftar pengurus.",
+        message: "Email atau ID Telegram tersebut sudah terdaftar di daftar pengurus.",
       };
     }
     throw error;
@@ -1096,6 +1138,7 @@ export async function createAdminAccount(params: {
       email: inserted.email,
       name: inserted.name,
       role: inserted.role,
+      telegramUserId: inserted.telegramUserId ?? null,
       active: inserted.active,
       createdAt: inserted.createdAt.toISOString(),
     },
@@ -1116,6 +1159,7 @@ export async function updateAdminAccount(params: {
   name?: string;
   role?: AdminRole;
   active?: boolean;
+  telegramUserId?: number | null;
 }): Promise<
   { ok: true; admin: AdminAccountView } | { ok: false; status: number; message: string }
 > {
@@ -1167,16 +1211,50 @@ export async function updateAdminAccount(params: {
       return { ok: false as const, status: 400, message: LAST_ACTIVE_ADMIN_ERROR };
     }
 
-    const [updated] = await tx
-      .update(admins)
-      .set({
-        ...(params.name !== undefined ? { name: params.name.trim() } : {}),
-        ...(params.role !== undefined ? { role: params.role } : {}),
-        ...(params.active !== undefined ? { active: params.active } : {}),
-        updatedAt: sql`now()`,
-      })
-      .where(eq(admins.id, params.targetId))
-      .returning();
+    if (params.telegramUserId !== undefined && params.telegramUserId !== null) {
+      const [dupTg] = await tx
+        .select({ id: admins.id })
+        .from(admins)
+        .where(
+          and(
+            eq(admins.telegramUserId, params.telegramUserId),
+            sql`${admins.id} <> ${params.targetId}`,
+          ),
+        )
+        .limit(1);
+      if (dupTg) {
+        return {
+          ok: false as const,
+          status: 409,
+          message: "ID Telegram tersebut sudah digunakan oleh pengurus lain.",
+        };
+      }
+    }
+
+    let updated: typeof admins.$inferSelect | undefined;
+    try {
+      const [row] = await tx
+        .update(admins)
+        .set({
+          ...(params.name !== undefined ? { name: params.name.trim() } : {}),
+          ...(params.role !== undefined ? { role: params.role } : {}),
+          ...(params.active !== undefined ? { active: params.active } : {}),
+          ...(params.telegramUserId !== undefined ? { telegramUserId: params.telegramUserId } : {}),
+          updatedAt: sql`now()`,
+        })
+        .where(eq(admins.id, params.targetId))
+        .returning();
+      updated = row;
+    } catch (error: unknown) {
+      if (getPgErrorCode(error) === "23505") {
+        return {
+          ok: false as const,
+          status: 409,
+          message: "ID Telegram tersebut sudah digunakan oleh pengurus lain.",
+        };
+      }
+      throw error;
+    }
 
     if (!updated) {
       return { ok: false as const, status: 404, message: "Akun pengurus tidak ditemukan." };
@@ -1189,6 +1267,7 @@ export async function updateAdminAccount(params: {
         email: updated.email,
         name: updated.name,
         role: updated.role,
+        telegramUserId: updated.telegramUserId ?? null,
         active: updated.active,
         createdAt: updated.createdAt.toISOString(),
       },

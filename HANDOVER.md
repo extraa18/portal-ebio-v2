@@ -249,8 +249,9 @@ Notifikasi Telegram bersifat **opsional per layanan**. Jika sedang dimatikan ata
    - `TELEGRAM_WEBHOOK_SECRET` (kata sandi acak minimal 32 karakter)
 2. Buka `/admin/telegram` di situs produksi.
 3. Klik **Cek Koneksi Bot** lalu klik **Pasang Webhook Otomatis**.
-4. Masuk ke setiap topik di grup Telegram dan kirim perintah `/id`. Bot akan membalas **Chat ID** (contoh `-1002345678901`) dan **Thread ID** (contoh `4`).
+4. Masuk ke setiap topik di grup Telegram menggunakan akun **Admin Grup Telegram** dan kirim perintah `/id` (tetap berfungsi walau grup belum tersimpan atau baru di-upgrade ke supergroup). Bot akan membalas **Chat ID** (contoh `-1002345678901`) dan **Thread ID** (contoh `4`).
 5. Salin angka tersebut ke kolom layanan terkait di `/admin/telegram`, centang **Aktifkan notifikasi Telegram**, klik **Kirim Pesan Uji**, lalu klik **Simpan Pengaturan Routing**.
+6. _(Opsional — cek `/status` lewat pesan pribadi/DM bot)_: Minta pengurus mengirim `/id` langsung ke bot lewat DM untuk mendapatkan **ID Telegram pribadi**, lalu Admin Penuh menyimpannya di **Admin Panel → Pengaturan → Whitelist Admin** (kolom **ID Telegram**).
 
 ### 4.3 Transfer Kepemilikan Bot, Rotasi Token, & Pergantian Anggota Grup CP (`[TINDAKAN MANUSIA]`)
 
@@ -363,7 +364,7 @@ Sistem sudah dilengkapi kunci database untuk mencegah 2 admin terakhir saling me
    - Pastikan saklar **Aktifkan notifikasi Telegram** untuk layanan tersebut dalam posisi menyala.
    - Klik **Cek Koneksi Bot** (pastikan token & webhook hijau). Jika webhook merah/kosong, klik **Pasang Webhook Otomatis**.
    - Pastikan bot belum terkeluarkan dari grup CP dan masih berstatus **Admin Grup**.
-   - Jika grup baru saja di-upgrade ke Supergroup/Topics, kirim ulang `/id` di tiap topik dan perbarui angka Chat ID / Thread ID yang berubah.
+   - Jika grup baru saja di-upgrade ke Supergroup/Topics, minta **Admin Grup Telegram** mengirim ulang `/id` di tiap topik dan perbarui angka Chat ID / Thread ID yang berubah.
    - Untuk mengirim ulang pesan yang sempat gagal, klik **Proses Antrean Sekarang** (sistem juga otomatis mencoba ulang setiap pagi lewat cron harian).
 
 ### Tombol Simpan di Pengaturan tidak aktif atau gagal

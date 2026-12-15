@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminApi } from "@/lib/auth/admin";
-import { deleteAdminAccount, updateAdminAccount } from "@/modules/admin/service";
+import {
+  deleteAdminAccount,
+  telegramUserIdInputSchema,
+  updateAdminAccount,
+} from "@/modules/admin/service";
 
 const patchAdminSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   role: z.enum(["admin", "operator"]).optional(),
   active: z.boolean().optional(),
+  telegramUserId: telegramUserIdInputSchema,
 });
 
 interface RouteContext {
@@ -49,7 +54,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
   const parsed = patchAdminSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ ok: false, message: "Input tidak valid." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, message: parsed.error.issues[0]?.message ?? "Input tidak valid." },
+      { status: 400 },
+    );
   }
 
   const outcome = await updateAdminAccount({

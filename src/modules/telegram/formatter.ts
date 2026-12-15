@@ -463,7 +463,7 @@ export function formatHelpCommandReplyHtml(): string {
     "",
     "<b>Perintah tersedia:</b>",
     "• <code>/status SRT-0001-k7m2x9q4</code> — Cek status dan penangani tiket menggunakan kode lacak lengkap.",
-    "• <code>/id</code> — Tampilkan Chat ID grup &amp; Thread ID topik ini untuk pengaturan Admin Panel.",
+    "• <code>/id</code> — Di DM: tampilkan ID Telegram pribadimu. Di grup (khusus admin grup): tampilkan Chat ID &amp; Thread ID topik ini.",
     "• <code>/bantuan</code> — Tampilkan panduan ini.",
     "",
     "<b>Tombol di pesan tiket:</b>",
@@ -473,19 +473,14 @@ export function formatHelpCommandReplyHtml(): string {
   ].join("\n");
 }
 
-export function formatIdCommandReplyHtml(params: {
-  chatId: number;
-  chatTitle?: string;
-  threadId?: number;
-}): string {
+export function formatIdCommandReplyHtml(params: { chatId: number; threadId?: number }): string {
   const lines = [
-    "<b>Identitas Grup &amp; Topik Telegram</b>",
-    "",
-    ...(params.chatTitle ? [`Grup: <b>${escapeTelegramHtml(params.chatTitle)}</b>`] : []),
     `Chat ID: <code>${params.chatId}</code>`,
-    `Thread ID (Topik): <code>${params.threadId ?? "(kosong — topik Umum/General)"}</code>`,
-    "",
-    "Salin angka di atas ke halaman <b>Admin Panel → Telegram</b> untuk layanan yang sesuai.",
+    `Thread ID: <code>${params.threadId ?? "-"}</code>`,
   ];
   return lines.join("\n");
+}
+
+export function formatDmIdCommandReplyHtml(userId: number): string {
+  return `ID Telegram kamu: <code>${userId}</code>`;
 }

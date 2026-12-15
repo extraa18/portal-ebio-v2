@@ -316,7 +316,12 @@ describe("F-02 — Admin API RBAC & Exhaustive Guard Scanner", () => {
               postAdminAdmins,
               createNextRequest("/api/admin/admins", {
                 method: "POST",
-                body: { email: "new.staff@ebio.test", name: "Staf Baru", role: "operator" },
+                body: {
+                  email: "new.staff@ebio.test",
+                  name: "Staf Baru",
+                  role: "operator",
+                  telegramUserId: 9100001,
+                },
               }),
             ),
           expectedAdminStatus: [201],
@@ -328,7 +333,7 @@ describe("F-02 — Admin API RBAC & Exhaustive Guard Scanner", () => {
               patchAdminById,
               createNextRequest(`/api/admin/admins/${extraAdminId}`, {
                 method: "PATCH",
-                body: { active: false },
+                body: { active: false, telegramUserId: 9100002 },
               }),
               { params: { id: String(extraAdminId) } },
             ),

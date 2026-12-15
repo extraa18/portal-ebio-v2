@@ -89,6 +89,12 @@ export function SettingsManager({
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminName, setNewAdminName] = useState("");
   const [newAdminRole, setNewAdminRole] = useState<AdminRole>("operator");
+  const [newAdminTelegramId, setNewAdminTelegramId] = useState("");
+  const [telegramIdDrafts, setTelegramIdDrafts] = useState<Record<number, string>>(() =>
+    Object.fromEntries(
+      initialAdmins.map((a) => [a.id, a.telegramUserId ? String(a.telegramUserId) : ""]),
+    ),
+  );
   const [confirmDeleteAdminId, setConfirmDeleteAdminId] = useState<number | null>(null);
   const [retentionPreview, setRetentionPreview] = useState<RetentionRunSummary | null>(null);
   const [lastRetentionReport, setLastRetentionReport] = useState<RetentionLastReport | null>(
@@ -180,6 +186,7 @@ export function SettingsManager({
           email: newAdminEmail.trim(),
           name: newAdminName.trim(),
           role: newAdminRole,
+          ...(newAdminTelegramId.trim() ? { telegramUserId: newAdminTelegramId.trim() } : {}),
         }),
       });
       const data = (await res.json()) as {
@@ -192,16 +199,24 @@ export function SettingsManager({
         return;
       }
       setAdmins((prev) => [...prev, data.admin!]);
+      setTelegramIdDrafts((prev) => ({
+        ...prev,
+        [data.admin!.id]: data.admin!.telegramUserId ? String(data.admin!.telegramUserId) : "",
+      }));
       setNewAdminEmail("");
       setNewAdminName("");
       setNewAdminRole("operator");
+      setNewAdminTelegramId("");
       setFeedback({ kind: "ok", text: data.message ?? "Pengurus ditambahkan." });
     } finally {
       setBusyKey(null);
     }
   }
 
-  async function handlePatchAdmin(targetId: number, patch: { role?: AdminRole; active?: boolean }) {
+  async function handlePatchAdmin(
+    targetId: number,
+    patch: { role?: AdminRole; active?: boolean; telegramUserId?: string | number | null },
+  ) {
     setBusyKey(`admin:${targetId}`);
     setFeedback(null);
     try {
@@ -220,6 +235,10 @@ export function SettingsManager({
         return;
       }
       setAdmins((prev) => prev.map((a) => (a.id === targetId ? data.admin! : a)));
+      setTelegramIdDrafts((prev) => ({
+        ...prev,
+        [targetId]: data.admin!.telegramUserId ? String(data.admin!.telegramUserId) : "",
+      }));
       setFeedback({ kind: "ok", text: data.message ?? "Akun diperbarui." });
     } finally {
       setBusyKey(null);
@@ -662,7 +681,7 @@ export function SettingsManager({
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <form onSubmit={handleAddAdmin} className="grid gap-3 sm:grid-cols-4">
+                <form onSubmit={handleAddAdmin} className="grid gap-3 sm:grid-cols-5">
                   <Input
                     type="email"
                     required
@@ -677,6 +696,17 @@ export function SettingsManager({
                     placeholder="Nama Pengurus"
                     value={newAdminName}
                     onChange={(e) => setNewAdminName(e.target.value)}
+                  />
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="ID Telegram (opsional)"
+                    aria-label="ID Telegram pengurus baru"
+                    value={newAdminTelegramId}
+                    onChange={(e) =>
+                      setNewAdminTelegramId(e.target.value.replace(/\D/g, "").slice(0, 15))
+                    }
+                    className="font-mono"
                   />
                   <div className="flex gap-2">
                     <select
@@ -736,65 +766,104 @@ export function SettingsManager({
                       <p className="text-foreground-muted truncate font-mono text-xs">
                         {item.email}
                       </p>
+                      <p className="text-foreground-muted font-mono text-[11px]">
+                        ID Telegram:{" "}
+                        <span className="text-foreground font-semibold">
+                          {item.telegramUserId ?? "Belum dihubungkan"}
+                        </span>
+                      </p>
                     </div>
 
-                    {isSuperAdmin && !isSelf ? (
+                    {isSuperAdmin ? (
                       <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={busyKey === `admin:${item.id}`}
-                          onClick={() =>
-                            handlePatchAdmin(item.id, {
-                              role: item.role === "admin" ? "operator" : "admin",
-                            })
-                          }
-                        >
-                          {item.role === "admin" ? "Jadikan Operator" : "Jadikan Admin"}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={busyKey === `admin:${item.id}`}
-                          onClick={() => handlePatchAdmin(item.id, { active: !item.active })}
-                        >
-                          {item.active ? "Nonaktifkan" : "Aktifkan"}
-                        </Button>
-
-                        {confirmDeleteAdminId === item.id ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="sm"
-                              disabled={busyKey === `del-admin:${item.id}`}
-                              onClick={() => handleDeleteAdmin(item.id)}
-                            >
-                              Yakin Hapus
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setConfirmDeleteAdminId(null)}
-                            >
-                              Batal
-                            </Button>
-                          </div>
-                        ) : (
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            aria-label={`ID Telegram ${item.name}`}
+                            placeholder="ID Telegram"
+                            value={telegramIdDrafts[item.id] ?? ""}
+                            onChange={(e) =>
+                              setTelegramIdDrafts((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value.replace(/\D/g, "").slice(0, 15),
+                              }))
+                            }
+                            className="h-9 w-36 font-mono text-xs"
+                          />
                           <Button
                             type="button"
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
-                            className="text-destructive hover:text-destructive"
-                            onClick={() => setConfirmDeleteAdminId(item.id)}
+                            disabled={busyKey === `admin:${item.id}`}
+                            onClick={() =>
+                              handlePatchAdmin(item.id, {
+                                telegramUserId: (telegramIdDrafts[item.id] ?? "").trim() || null,
+                              })
+                            }
                           >
-                            <Trash2 className="size-3.5" aria-hidden="true" />
-                            <span>Hapus</span>
+                            Simpan ID
                           </Button>
-                        )}
+                        </div>
+                        {!isSelf ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busyKey === `admin:${item.id}`}
+                              onClick={() =>
+                                handlePatchAdmin(item.id, {
+                                  role: item.role === "admin" ? "operator" : "admin",
+                                })
+                              }
+                            >
+                              {item.role === "admin" ? "Jadikan Operator" : "Jadikan Admin"}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busyKey === `admin:${item.id}`}
+                              onClick={() => handlePatchAdmin(item.id, { active: !item.active })}
+                            >
+                              {item.active ? "Nonaktifkan" : "Aktifkan"}
+                            </Button>
+
+                            {confirmDeleteAdminId === item.id ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  variant="destructive"
+                                  size="sm"
+                                  disabled={busyKey === `del-admin:${item.id}`}
+                                  onClick={() => handleDeleteAdmin(item.id)}
+                                >
+                                  Yakin Hapus
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setConfirmDeleteAdminId(null)}
+                                >
+                                  Batal
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="text-destructive hover:text-destructive"
+                                onClick={() => setConfirmDeleteAdminId(item.id)}
+                              >
+                                <Trash2 className="size-3.5" aria-hidden="true" />
+                                <span>Hapus</span>
+                              </Button>
+                            )}
+                          </>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>

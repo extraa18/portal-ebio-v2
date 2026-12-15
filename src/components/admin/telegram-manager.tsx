@@ -405,9 +405,14 @@ export function TelegramManager({
             <code className="text-foreground font-mono break-all">
               {portalOrigin}/api/telegram/webhook
             </code>
-            . Setelah webhook aktif di URL HTTPS produksi (Vercel), ketik{" "}
-            <code className="text-foreground font-mono">/id</code> di dalam tiap topik grup Telegram
-            untuk mendapatkan angka Chat ID dan Thread ID secara otomatis.
+            . Setelah webhook aktif di URL HTTPS produksi (Vercel), minta{" "}
+            <strong>admin grup Telegram</strong> mengetik{" "}
+            <code className="text-foreground font-mono">/id</code> di dalam tiap topik
+            grup/supergroup (berfungsi walau grup belum tersimpan) untuk mendapatkan Chat ID dan
+            Thread ID. Untuk mengaktifkan perintah{" "}
+            <code className="text-foreground font-mono">/status</code> lewat DM, kirim{" "}
+            <code className="text-foreground font-mono">/id</code> ke bot lewat DM lalu simpan ID
+            Telegram pengurus di <strong>Pengaturan → Whitelist Admin</strong>.
           </p>
         </CardContent>
       </Card>

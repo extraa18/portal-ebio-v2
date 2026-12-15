@@ -91,21 +91,14 @@ describe("F-35 — Restrict Telegram /status & /id to Official CP Groups and Reg
         chat: { id: STRANGER_TG_ID, type: "private" },
         text: "/status SRT-9999-abcdefgh",
       },
-      // Stranger DM /id
-      {
-        message_id: 3,
-        from: { id: STRANGER_TG_ID, is_bot: false, first_name: "Orang Asing" },
-        chat: { id: STRANGER_TG_ID, type: "private" },
-        text: "/id",
-      },
-      // Inactive admin DM
+      // Inactive admin DM /status
       {
         message_id: 4,
         from: { id: INACTIVE_ADMIN_TG_ID, is_bot: false, first_name: "Mantan Admin" },
         chat: { id: INACTIVE_ADMIN_TG_ID, type: "private" },
         text: `/status ${ticketCode}-${ticketToken}`,
       },
-      // Disabled CP group
+      // Disabled CP group (non-admin member requesting /id)
       {
         message_id: 5,
         from: { id: 888001, is_bot: false, first_name: "Anggota Grup Nonaktif" },
@@ -156,6 +149,7 @@ describe("F-35 — Restrict Telegram /status & /id to Official CP Groups and Reg
     const cpStatusCall = testFetchMocks.telegram.calls.find((c) => c.method === "sendMessage");
     expect(String(cpStatusCall?.body.text ?? "")).toContain("Agenda Rahasia F35");
 
+    testFetchMocks.telegram.setMemberStatus(OFFICIAL_CP_CHAT_ID, 777001, "administrator");
     testFetchMocks.telegram.calls.length = 0;
     await sendUpdate(
       {

@@ -16,6 +16,7 @@ import {
 import {
   buildInventoryAdminUrl,
   buildTicketInlineKeyboard,
+  formatDmIdCommandReplyHtml,
   formatHelpCommandReplyHtml,
   formatIdCommandReplyHtml,
   formatStatusCommandReplyHtml,
@@ -48,6 +49,7 @@ function isStrictlyNewerTicketState(candidate: TicketRow, baseline: TicketRow): 
 }
 
 const ACTIVE_MEMBER_STATUSES = new Set(["creator", "administrator", "member"]);
+const GROUP_ADMIN_STATUSES = new Set(["creator", "administrator"]);
 const TELEGRAM_COMMAND_RATE_LIMIT = 15;
 const TELEGRAM_COMMAND_WINDOW_SECONDS = 300;
 const UNAUTHORIZED_COMMAND_REPLY_HTML =
@@ -147,6 +149,19 @@ async function verifyActiveGroupMember(chatId: number, userId: number): Promise<
   }
 }
 
+async function verifyGroupAdmin(chatId: number, userId: number): Promise<boolean> {
+  try {
+    const membership = await getTelegramChatMember({ chatId, userId });
+    return Boolean(
+      membership.ok &&
+      typeof membership.result?.status === "string" &&
+      GROUP_ADMIN_STATUSES.has(membership.result.status),
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function isAuthorizedCommandSender(message: TelegramMessage): Promise<boolean> {
   const from = message.from;
   if (!from || from.is_bot) return false;
@@ -201,11 +216,50 @@ async function handleBotCommand(message: TelegramMessage, origin: string): Promi
     return;
   }
 
-  // F-35: `/status` and `/id` are strictly restricted to active members in official enabled CP groups
-  // or private DMs from active admins whose `telegram_user_id` is registered in `public.admins`.
-  // Unauthorized senders always receive an identical uniform response without revealing ticket existence.
-  const authorized = await isAuthorizedCommandSender(message);
-  if (!authorized) {
+  // NEW-01: `/id` onboarding flow:
+  // - In private DM: returns ONLY the sender's own Telegram User ID (`from.id`) so admins can register it in Admin Panel.
+  // - In group/supergroup (including unsaved new groups or upgraded supergroups): allowed ONLY for verified
+  //   Telegram group admins (`creator`/`administrator` via fail-closed `getChatMember`), returning ONLY chat_id & thread_id.
+  if (parsed.command === "id") {
+    const from = message.from;
+    if (!from || from.is_bot) {
+      return;
+    }
+
+    if (message.chat.type === "private") {
+      await sendTelegramMessage({
+        chatId,
+        threadId,
+        html: formatDmIdCommandReplyHtml(from.id),
+        disableWebPagePreview: true,
+      });
+      return;
+    }
+
+    if (message.chat.type === "group" || message.chat.type === "supergroup") {
+      const isGroupAdmin = await verifyGroupAdmin(chatId, from.id);
+      if (!isGroupAdmin) {
+        await sendTelegramMessage({
+          chatId,
+          threadId,
+          html: UNAUTHORIZED_COMMAND_REPLY_HTML,
+          disableWebPagePreview: true,
+        });
+        return;
+      }
+
+      await sendTelegramMessage({
+        chatId,
+        threadId,
+        html: formatIdCommandReplyHtml({
+          chatId,
+          threadId: message.message_thread_id,
+        }),
+        disableWebPagePreview: true,
+      });
+      return;
+    }
+
     await sendTelegramMessage({
       chatId,
       threadId,
@@ -215,15 +269,15 @@ async function handleBotCommand(message: TelegramMessage, origin: string): Promi
     return;
   }
 
-  if (parsed.command === "id") {
+  // F-35: `/status` is strictly restricted to active members in official enabled CP groups
+  // or private DMs from active admins whose `telegram_user_id` is registered in `public.admins`.
+  // Unauthorized senders always receive an identical uniform response without revealing ticket existence.
+  const authorized = await isAuthorizedCommandSender(message);
+  if (!authorized) {
     await sendTelegramMessage({
       chatId,
       threadId,
-      html: formatIdCommandReplyHtml({
-        chatId,
-        chatTitle: message.chat.title,
-        threadId: message.message_thread_id,
-      }),
+      html: UNAUTHORIZED_COMMAND_REPLY_HTML,
       disableWebPagePreview: true,
     });
     return;

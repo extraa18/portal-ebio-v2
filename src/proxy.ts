@@ -1,9 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { TRACK_NOT_FOUND_DOCUMENT_HTML } from "@/components/lacak/track-not-found-html";
+import {
+  TRACK_NOT_FOUND_DOCUMENT_HTML,
+  TRACK_SERVICE_UNAVAILABLE_DOCUMENT_HTML,
+} from "@/components/lacak/track-not-found-html";
 import { safeDecodeURIComponent } from "@/lib/date-utils";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { checkRateLimit, getRateLimitStatuses } from "@/lib/rate-limit";
+import { logSafeError } from "@/lib/safe-log";
 import { isServerConfigError } from "@/lib/secrets";
 import { doesPublicTrackingTicketExist } from "@/modules/tickets/service";
 
@@ -41,6 +45,18 @@ function applyTrackPrivacyHeaders(response: NextResponse): NextResponse {
   return response;
 }
 
+function buildTrackUnavailableResponse(): NextResponse {
+  return applyTrackPrivacyHeaders(
+    new NextResponse(TRACK_SERVICE_UNAVAILABLE_DOCUMENT_HTML, {
+      status: 503,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        ...TRACK_DIRECT_SECURITY_HEADERS,
+      },
+    }),
+  );
+}
+
 /**
  * Handles `/lacak/*` without touching Supabase Auth (no auth round-trip):
  * - Enforces split per-IP rate limits (`public:track:not_found` 30/5m vs `public:track:ok` 60/5m)
@@ -60,89 +76,86 @@ async function handlePublicTrackProxy(request: NextRequest): Promise<NextRespons
   try {
     ipHash = hashIp(rawIp);
   } catch (err) {
-    const message = isServerConfigError(err)
-      ? err.message
-      : "Layanan pelacakan sementara tidak tersedia karena konfigurasi keamanan server belum lengkap.";
-    return applyTrackPrivacyHeaders(
-      new NextResponse(message, {
-        status: 503,
-        headers: {
-          "Content-Type": "text/plain; charset=utf-8",
-          ...TRACK_DIRECT_SECURITY_HEADERS,
-        },
-      }),
-    );
+    if (!isServerConfigError(err)) {
+      logSafeError("[proxy/lacak] Unexpected error hashing client IP:", err);
+    }
+    return buildTrackUnavailableResponse();
   }
 
-  const [notFoundStatus, okStatus] = await getRateLimitStatuses([
-    {
-      namespace: "public:track:not_found",
-      identifier: ipHash,
-      limit: TRACK_NOT_FOUND_LIMIT,
-      windowSeconds: TRACK_WINDOW_SECONDS,
-    },
-    {
+  try {
+    const [notFoundStatus, okStatus] = await getRateLimitStatuses([
+      {
+        namespace: "public:track:not_found",
+        identifier: ipHash,
+        limit: TRACK_NOT_FOUND_LIMIT,
+        windowSeconds: TRACK_WINDOW_SECONDS,
+      },
+      {
+        namespace: "public:track:ok",
+        identifier: ipHash,
+        limit: TRACK_OK_LIMIT,
+        windowSeconds: TRACK_WINDOW_SECONDS,
+      },
+    ]);
+
+    if ((notFoundStatus && !notFoundStatus.allowed) || (okStatus && !okStatus.allowed)) {
+      const retryAfter = Math.max(
+        notFoundStatus?.retryAfterSeconds ?? 0,
+        okStatus?.retryAfterSeconds ?? 0,
+        1,
+      );
+      const waitText = formatWaitDurationId(retryAfter);
+      return applyTrackPrivacyHeaders(
+        new NextResponse(
+          `Terlalu banyak percobaan pelacakan dari jaringan ini dalam waktu singkat. Silakan coba lagi dalam ${waitText}. Pastikan kamu membuka tautan lacak lengkap dari pesan WhatsApp.`,
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Retry-After": String(retryAfter),
+              ...TRACK_DIRECT_SECURITY_HEADERS,
+            },
+          },
+        ),
+      );
+    }
+
+    const rawSegment = pathname.slice("/lacak/".length);
+    const decodedSegment =
+      rawSegment && !rawSegment.includes("/") ? safeDecodeURIComponent(rawSegment) : null;
+    const exists = decodedSegment ? await doesPublicTrackingTicketExist(decodedSegment) : false;
+
+    if (!exists) {
+      await checkRateLimit({
+        namespace: "public:track:not_found",
+        identifier: ipHash,
+        limit: TRACK_NOT_FOUND_LIMIT,
+        windowSeconds: TRACK_WINDOW_SECONDS,
+      });
+
+      return applyTrackPrivacyHeaders(
+        new NextResponse(TRACK_NOT_FOUND_DOCUMENT_HTML, {
+          status: 404,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            ...TRACK_DIRECT_SECURITY_HEADERS,
+          },
+        }),
+      );
+    }
+
+    await checkRateLimit({
       namespace: "public:track:ok",
       identifier: ipHash,
       limit: TRACK_OK_LIMIT,
       windowSeconds: TRACK_WINDOW_SECONDS,
-    },
-  ]);
-
-  if ((notFoundStatus && !notFoundStatus.allowed) || (okStatus && !okStatus.allowed)) {
-    const retryAfter = Math.max(
-      notFoundStatus?.retryAfterSeconds ?? 0,
-      okStatus?.retryAfterSeconds ?? 0,
-      1,
-    );
-    const waitText = formatWaitDurationId(retryAfter);
-    return applyTrackPrivacyHeaders(
-      new NextResponse(
-        `Terlalu banyak percobaan pelacakan dari jaringan ini dalam waktu singkat. Silakan coba lagi dalam ${waitText}. Pastikan kamu membuka tautan lacak lengkap dari pesan WhatsApp.`,
-        {
-          status: 429,
-          headers: {
-            "Content-Type": "text/plain; charset=utf-8",
-            "Retry-After": String(retryAfter),
-            ...TRACK_DIRECT_SECURITY_HEADERS,
-          },
-        },
-      ),
-    );
-  }
-
-  const rawSegment = pathname.slice("/lacak/".length);
-  const decodedSegment =
-    rawSegment && !rawSegment.includes("/") ? safeDecodeURIComponent(rawSegment) : null;
-  const exists = decodedSegment ? await doesPublicTrackingTicketExist(decodedSegment) : false;
-
-  if (!exists) {
-    await checkRateLimit({
-      namespace: "public:track:not_found",
-      identifier: ipHash,
-      limit: TRACK_NOT_FOUND_LIMIT,
-      windowSeconds: TRACK_WINDOW_SECONDS,
     });
 
-    return applyTrackPrivacyHeaders(
-      new NextResponse(TRACK_NOT_FOUND_DOCUMENT_HTML, {
-        status: 404,
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          ...TRACK_DIRECT_SECURITY_HEADERS,
-        },
-      }),
-    );
+    return applyTrackPrivacyHeaders(NextResponse.next({ request }));
+  } catch (err) {
+    logSafeError("[proxy/lacak] Database error while processing tracking request:", err);
+    return buildTrackUnavailableResponse();
   }
-
-  await checkRateLimit({
-    namespace: "public:track:ok",
-    identifier: ipHash,
-    limit: TRACK_OK_LIMIT,
-    windowSeconds: TRACK_WINDOW_SECONDS,
-  });
-
-  return applyTrackPrivacyHeaders(NextResponse.next({ request }));
 }
 
 /**

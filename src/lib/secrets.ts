@@ -91,8 +91,9 @@ export function isServerConfigError(err: unknown): err is ServerConfigError {
 }
 
 /**
- * Constant-time authorization helper for `/api/cron/*` endpoints (F-22):
- * - Returns HTTP `503` (`CRON_SECRET_NOT_CONFIGURED`) when `CRON_SECRET` is missing, short, or placeholder.
+ * Constant-time authorization helper for `/api/cron/*` endpoints (F-22 / NEW-08):
+ * - Returns generic HTTP `503` (`SERVER_CONFIG_ERROR`, without exposing env names) when `CRON_SECRET`
+ *   is missing, short, or placeholder, while logging the diagnostic server-side only.
  * - Returns HTTP `401` (`UNAUTHORIZED`) when `CRON_SECRET` is configured but Bearer header is missing/wrong.
  */
 export function authorizeCronRequest(
@@ -100,12 +101,15 @@ export function authorizeCronRequest(
 ): { ok: true } | { ok: false; status: 401 | 503; code: string; message: string } {
   const secret = getValidatedCronSecret();
   if (!secret) {
+    console.error(
+      "[security/config] Cron endpoint disabled: CRON_SECRET is missing, short, or uses a placeholder value.",
+    );
     return {
       ok: false,
       status: 503,
-      code: "CRON_SECRET_NOT_CONFIGURED",
+      code: "SERVER_CONFIG_ERROR",
       message:
-        "Cron dinonaktifkan karena CRON_SECRET belum diisi atau masih menggunakan nilai contoh.",
+        "Layanan sementara tidak tersedia karena konfigurasi server belum lengkap. Hubungi admin portal.",
     };
   }
 
@@ -129,14 +133,17 @@ export function authorizeCronRequest(
 }
 
 /**
- * Returns a validated `IP_HASH_SALT`. Throws `ServerConfigError` immediately if missing,
- * short, or placeholder — strictly NO static fallback salt (F-22 / F-43).
+ * Returns a validated `IP_HASH_SALT`. Logs diagnostic details server-side only and throws
+ * a generic `ServerConfigError` (without env var names) if missing, short, or placeholder (F-22 / NEW-08).
  */
 export function getValidatedIpHashSalt(): string {
   const salt = process.env.IP_HASH_SALT?.trim() ?? "";
   if (isWeakOrPlaceholderSecret(salt)) {
+    console.error(
+      "[security/config] Request rejected: IP_HASH_SALT is missing, short, or uses a placeholder value.",
+    );
     throw new ServerConfigError(
-      "Layanan sementara tidak tersedia karena konfigurasi keamanan server (IP_HASH_SALT) belum diisi atau masih menggunakan nilai contoh. Hubungi admin portal.",
+      "Layanan sementara tidak tersedia karena konfigurasi keamanan server belum lengkap. Hubungi admin portal.",
     );
   }
   return salt;

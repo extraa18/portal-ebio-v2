@@ -517,3 +517,52 @@ ${TRACK_NOT_FOUND_CARD_CSS}</style>
   </div>
 </body>
 </html>`;
+
+const TRACK_UNAVAILABLE_MAIN_HTML = `
+<div class="tnf-wrap">
+  <a href="/" class="tnf-back">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m12 19-7-7 7-7"></path>
+      <path d="M19 12H5"></path>
+    </svg>
+    <span>Kembali ke Beranda</span>
+  </a>
+
+  <section class="tnf-card" aria-labelledby="tnf-unavailable-heading">
+    <div class="tnf-card-head">
+      <div class="tnf-head-row">
+        <span class="tnf-icon-box" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path>
+            <path d="M12 9v4"></path>
+            <path d="M12 17h.01"></path>
+          </svg>
+        </span>
+        <div>
+          <p class="tnf-eyebrow">Pelacakan Tiket</p>
+          <h1 id="tnf-unavailable-heading" class="tnf-title">Layanan sementara tidak tersedia</h1>
+        </div>
+      </div>
+      <p class="tnf-desc">
+        Sistem pelacakan tiket sedang mengalami gangguan sementara. Silakan muat ulang halaman ini
+        beberapa saat lagi atau kembali ke beranda Portal E-BIO.
+      </p>
+    </div>
+
+    <div class="tnf-actions">
+      <a href="/" class="tnf-btn tnf-btn-primary">Kembali ke Beranda</a>
+      <a href="/#lacak" class="tnf-btn tnf-btn-outline">Lacak Kode Lain</a>
+    </div>
+  </section>
+</div>
+`.trim();
+
+/**
+ * Frozen static HTML5 document returned directly by `src/proxy.ts` with HTTP 503 (NEW-08).
+ * Fail-closed fallback when DB or server security configuration is temporarily unavailable.
+ * Zero request-derived data, zero env var names, zero error details.
+ */
+export const TRACK_SERVICE_UNAVAILABLE_DOCUMENT_HTML = TRACK_NOT_FOUND_DOCUMENT_HTML.replace(
+  TRACK_NOT_FOUND_MAIN_HTML,
+  TRACK_UNAVAILABLE_MAIN_HTML,
+);

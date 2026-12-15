@@ -49,7 +49,7 @@ describe("F-22 — Strict Rejection of Empty/Placeholder CRON_SECRET & IP_HASH_S
       else process.env.IP_HASH_SALT = badSalt;
 
       expect(() => hashIp("203.0.113.42"), `salt=${String(badSalt)} must throw`).toThrow(
-        /IP_HASH_SALT/i,
+        /konfigurasi keamanan server/i,
       );
     }
 
@@ -129,7 +129,8 @@ describe("F-22 — Strict Rejection of Empty/Placeholder CRON_SECRET & IP_HASH_S
       expect(res.status, `${ep.name} should return 503, not mysterious 500`).toBe(503);
       const body = await res.json();
       expect(body.code, `${ep.name} code`).toBe("SERVER_CONFIG_ERROR");
-      expect(body.message, `${ep.name} clear message`).toMatch(/IP_HASH_SALT/i);
+      expect(body.message, `${ep.name} generic message`).toMatch(/konfigurasi keamanan server/i);
+      expect(body.message, `${ep.name} must not leak env name`).not.toMatch(/IP_HASH_SALT/i);
     }
   });
 
@@ -167,8 +168,9 @@ describe("F-22 — Strict Rejection of Empty/Placeholder CRON_SECRET & IP_HASH_S
         ).toBe(503);
         const body = await res.json();
         expect(body.ok).toBe(false);
-        expect(body.code).toBe("CRON_SECRET_NOT_CONFIGURED");
-        expect(body.message).toMatch(/CRON_SECRET/i);
+        expect(body.code).toBe("SERVER_CONFIG_ERROR");
+        expect(body.message).toMatch(/konfigurasi server/i);
+        expect(body.message).not.toMatch(/CRON_SECRET/i);
       }
     }
 

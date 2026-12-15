@@ -1,4 +1,5 @@
 import { getPgErrorCode } from "@/db/errors";
+import { truncateSurrogateSafe } from "@/lib/text-sanitize";
 
 const TELEGRAM_BOT_TOKEN_RE = /\b(?:bot)?\d{5,12}:[A-Za-z0-9_-]{10,}\b/g;
 const TRACKING_TOKEN_RE = /\b(SRT|DSN|KSL|INV)-(\d{4,6})-[a-z0-9]{8}\b/gi;
@@ -49,7 +50,7 @@ function scrubSensitiveText(raw: string): string {
     .replace(/\s+/g, " ")
     .trim();
 
-  return text.length > 240 ? `${text.slice(0, 237)}...` : text;
+  return truncateSurrogateSafe(text, 240, "...");
 }
 
 /**

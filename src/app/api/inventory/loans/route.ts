@@ -5,6 +5,7 @@ import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import { logSafeError } from "@/lib/safe-log";
 import { isServerConfigError } from "@/lib/secrets";
 import { getSettingValue } from "@/lib/settings";
+import { isHoneypotTriggered } from "@/lib/text-sanitize";
 import type { FormOptionItem } from "@/modules/forms/types";
 import { createInventoryLoan } from "@/modules/inventory/service";
 import { createLoanSchema } from "@/modules/inventory/types";
@@ -51,7 +52,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (typeof body._hp === "string" && body._hp.trim().length > 0) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { ok: false, message: "Format data peminjaman tidak valid." },
+        { status: 400 },
+      );
+    }
+
+    if (isHoneypotTriggered(body._hp)) {
       return NextResponse.json(
         { ok: false, message: "Pengajuan tidak dapat diproses. Silakan muat ulang halaman." },
         { status: 400 },

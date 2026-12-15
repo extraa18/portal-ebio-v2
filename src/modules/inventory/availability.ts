@@ -1,9 +1,14 @@
+import { truncateSurrogateSafe } from "@/lib/text-sanitize";
 import {
   escapeTelegramHtml,
   TELEGRAM_SAFE_HTML_LIMIT,
   truncateTelegramHtmlSafely,
 } from "@/modules/telegram/formatter";
-import { formatHumanDateId, formatPhoneForDisplay } from "@/modules/tickets/message-template";
+import {
+  formatHumanDateId,
+  formatPhoneForDisplay,
+  sanitizeWhatsAppSingleLine,
+} from "@/modules/tickets/message-template";
 import type { LoanStatus } from "@/types";
 import type { EffectiveLoanStatus, LoanItemSummary } from "./types";
 
@@ -68,7 +73,13 @@ export function formatInventoryWhatsAppMessage(params: {
     params.intro?.trim() || "Halo PJ Inventaris E-BIO, berikut pengajuan peminjaman barang:";
   const statusLabel = params.requireApproval ? "Menunggu Persetujuan" : "Dipinjam";
 
-  const itemLines = params.items.map((item) => `• ${item.itemName} (${item.qty}x)`);
+  const safeDept = sanitizeWhatsAppSingleLine(params.department);
+  const safePurpose = sanitizeWhatsAppSingleLine(params.purpose);
+  const safeBorrowerName = sanitizeWhatsAppSingleLine(params.borrowerName);
+  const compactPurpose = truncateSurrogateSafe(safePurpose, 140);
+  const itemLines = params.items.map(
+    (item) => `• ${sanitizeWhatsAppSingleLine(item.itemName)} (${item.qty}x)`,
+  );
 
   const lines: string[] = [
     introLine,
@@ -77,8 +88,8 @@ export function formatInventoryWhatsAppMessage(params: {
     "",
     "*Detail Peminjaman*",
     `• *Status:* ${statusLabel}`,
-    `• *Departemen:* ${params.department}`,
-    `• *Keperluan:* ${params.purpose}`,
+    `• *Departemen:* ${safeDept}`,
+    `• *Keperluan:* ${safePurpose}`,
     `• *Tanggal Pinjam:* ${formatHumanDateId(params.borrowDate)}`,
     `• *Tanggal Kembali:* ${formatHumanDateId(params.dueDate)}`,
     "",
@@ -86,7 +97,7 @@ export function formatInventoryWhatsAppMessage(params: {
     ...itemLines,
     "",
     "*Penanggung Jawab*",
-    `• *PJ:* ${params.borrowerName}`,
+    `• *PJ:* ${safeBorrowerName}`,
     `• *WA PJ:* ${formatPhoneForDisplay(params.borrowerContact)}`,
     ...(params.note?.trim() ? ["", "*Catatan*", `• ${params.note.trim()}`] : []),
     "",
@@ -97,8 +108,8 @@ export function formatInventoryWhatsAppMessage(params: {
     introLine,
     "",
     `*[${params.code}] PEMINJAMAN INVENTARIS*`,
-    `• *Departemen:* ${params.department}`,
-    `• *Keperluan:* ${params.purpose}`,
+    `• *Departemen:* ${safeDept}`,
+    `• *Keperluan:* ${compactPurpose}`,
     `• *Jadwal:* ${formatHumanDateId(params.borrowDate)} s/d ${formatHumanDateId(params.dueDate)}`,
     `• *Jumlah jenis barang:* ${params.items.length} item`,
     "",

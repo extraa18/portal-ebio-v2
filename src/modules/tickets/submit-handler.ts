@@ -4,6 +4,7 @@ import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import { logSafeError } from "@/lib/safe-log";
 import { isServerConfigError } from "@/lib/secrets";
+import { isHoneypotTriggered } from "@/lib/text-sanitize";
 import type { ServiceFormConfig } from "@/modules/forms/types";
 import { validateFormSubmission } from "@/modules/forms/validators";
 import { processTelegramOpportunisticAfterSubmit } from "@/modules/telegram/queue";
@@ -69,7 +70,14 @@ export async function handleServiceTicketPost(
       );
     }
 
-    if (typeof body._hp === "string" && body._hp.trim().length > 0) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { ok: false, message: "Format data pengajuan tidak valid." },
+        { status: 400 },
+      );
+    }
+
+    if (isHoneypotTriggered(body._hp)) {
       return NextResponse.json(
         { ok: false, message: "Pengajuan tidak dapat diproses. Silakan muat ulang halaman." },
         { status: 400 },

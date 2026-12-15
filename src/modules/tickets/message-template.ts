@@ -1,6 +1,21 @@
+import { truncateSurrogateSafe } from "@/lib/text-sanitize";
 import type { ServiceFormConfig } from "@/modules/forms/types";
 
 export const MAX_WA_ENCODED_TEXT_LENGTH = 1600;
+const MAX_WA_COMPACT_TITLE_LENGTH = 140;
+
+/**
+ * Sanitizes a single-line field value before inserting it into a WhatsApp template (NEW-11):
+ * - Replaces all line breaks (`\r\n`, `\r`, `\n`, `\u2028`, `\u2029`) with single spaces
+ * - Escapes WhatsApp markdown formatting characters (`*`, `_`, `~`, `` ` ``)
+ */
+export function sanitizeWhatsAppSingleLine(raw: string): string {
+  return raw
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/([*_~`])/g, "\\$1");
+}
 
 const SHORT_DAYS_ID = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"] as const;
 const SHORT_MONTHS_ID = [
@@ -116,7 +131,15 @@ export function formatWhatsAppMessage(params: FormatMessageParams): {
     let formattedValue = "";
 
     if (Array.isArray(raw)) {
-      const items = raw.map((v) => String(v).trim()).filter(Boolean);
+      const items = raw
+        .map((v) =>
+          field.type === "url-list"
+            ? String(v)
+                .replace(/[\r\n\u2028\u2029]+/g, " ")
+                .trim()
+            : sanitizeWhatsAppSingleLine(String(v)),
+        )
+        .filter(Boolean);
       if (field.type === "url-list" && items.length > 1) {
         formattedValue = `\n  ${items.map((u, idx) => `${idx + 1}. ${u}`).join("\n  ")}`;
       } else {
@@ -131,8 +154,12 @@ export function formatWhatsAppMessage(params: FormatMessageParams): {
         formattedValue = formatPhoneForDisplay(trimmed);
       } else if (field.type === "time") {
         formattedValue = `${formatTimeWib(trimmed)} WIB`;
-      } else {
+      } else if (field.type === "url") {
+        formattedValue = trimmed.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+      } else if (field.type === "textarea") {
         formattedValue = trimmed;
+      } else {
+        formattedValue = sanitizeWhatsAppSingleLine(trimmed);
       }
     } else {
       continue;
@@ -162,9 +189,12 @@ export function formatWhatsAppMessage(params: FormatMessageParams): {
   const fullMessage = lines.join("\n").trim();
 
   // Compact fallback used if `encodeURIComponent(fullMessage)` exceeds safe wa.me URL limits (DEC-013)
-  const titleVal = String(payload[config.titleField] ?? "").trim();
+  const titleVal = truncateSurrogateSafe(
+    sanitizeWhatsAppSingleLine(String(payload[config.titleField] ?? "")),
+    MAX_WA_COMPACT_TITLE_LENGTH,
+  );
   const deptVal = config.departmentField
-    ? String(payload[config.departmentField] ?? "").trim()
+    ? sanitizeWhatsAppSingleLine(String(payload[config.departmentField] ?? ""))
     : "";
   const dueVal = config.dueDateField ? String(payload[config.dueDateField] ?? "").trim() : "";
 

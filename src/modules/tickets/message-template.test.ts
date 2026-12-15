@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DESAIN_FORM_CONFIG } from "@/modules/forms/configs/desain";
 import { KONSUL_FORM_CONFIG } from "@/modules/forms/configs/konsul";
 import { SURAT_FORM_CONFIG } from "@/modules/forms/configs/surat";
+import { formatInventoryWhatsAppMessage } from "@/modules/inventory/availability";
+import { formatTelegramActorName } from "@/modules/telegram/formatter";
 import {
   MAX_WA_ENCODED_TEXT_LENGTH,
   buildWhatsAppLink,
@@ -196,5 +198,95 @@ describe("buildWhatsAppLink", () => {
 
     expect(link.hasCpNumber).toBe(false);
     expect(link.waUrl).toBe(`https://wa.me/?text=${encodeURIComponent("Halo Sekretaris")}`);
+  });
+});
+
+function hasLoneSurrogate(str: string): boolean {
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+describe("NEW-11 — WhatsApp single-line markdown escape, newline normalization, and surrogate-safe truncation", () => {
+  it("escapes WhatsApp markdown chars and replaces newlines with spaces on single-line fields without corrupting URLs", () => {
+    const { fullMessage, compactMessage } = formatWhatsAppMessage({
+      config: KONSUL_FORM_CONFIG,
+      code: "KSL-0011",
+      payload: {
+        departemen: "HUMAS",
+        namaKegiatan: "*Palsu*\n_Miring_ ~Coret~ `Kode`\r\nBaris2",
+        temaKegiatan: "*Tema* _Uji_",
+        tujuanKonsul: "Review draft feed.",
+        linkDesain: "https://canva.com/design/demo_v2_test",
+        namaPj: "*Admin* _Palsu_",
+        kontakPj: "628111222333",
+      },
+      trackingUrl: "https://portal-ebio-v2.vercel.app/lacak/KSL-0011-a1b2c3d4",
+    });
+
+    const kegiatanLine = fullMessage.split("\n").find((l) => l.includes("*Kegiatan:*")) ?? "";
+    expect(kegiatanLine).toContain("\\*Palsu\\* \\_Miring\\_ \\~Coret\\~ \\`Kode\\` Baris2");
+    expect(kegiatanLine).not.toContain("*Palsu*");
+    expect(fullMessage).not.toContain("\n_Miring_");
+    // URLs must keep underscores intact
+    expect(fullMessage).toContain("• *Link Draft:* https://canva.com/design/demo_v2_test");
+    // Compact message also escapes single-line title
+    expect(compactMessage).toContain("\\*Palsu\\* \\_Miring\\_ \\~Coret\\~ \\`Kode\\` Baris2");
+    expect(compactMessage).not.toContain("*Palsu*");
+  });
+
+  it("escapes single-line fields and normalizes newlines in inventory WhatsApp messages", () => {
+    const { fullMessage, compactMessage } = formatInventoryWhatsAppMessage({
+      code: "INV-0011",
+      department: "MEDFO",
+      purpose: "*Pinjam* _Palsu_\nBarisBaru ~x~ `y`",
+      borrowDate: "2026-12-20",
+      dueDate: "2026-12-21",
+      borrowerName: "*Budi*\n_PJ_",
+      borrowerContact: "6281234567890",
+      items: [{ itemId: 1, itemName: "Kamera *Sony* _A7_", qty: 1 }],
+      requireApproval: false,
+      trackingUrl: "https://portal-ebio-v2.vercel.app/lacak/INV-0011-a1b2c3d4",
+    });
+
+    expect(fullMessage).toContain(
+      "• *Keperluan:* \\*Pinjam\\* \\_Palsu\\_ BarisBaru \\~x\\~ \\`y\\`",
+    );
+    expect(fullMessage).toContain("• *PJ:* \\*Budi\\* \\_PJ\\_");
+    expect(fullMessage).toContain("• Kamera \\*Sony\\* \\_A7\\_ (1x)");
+    expect(compactMessage).toContain(
+      "• *Keperluan:* \\*Pinjam\\* \\_Palsu\\_ BarisBaru \\~x\\~ \\`y\\`",
+    );
+  });
+
+  it("never splits UTF-16 surrogate pairs when truncating long emoji strings", () => {
+    // Place 4-byte emoji right at the truncation boundary (index 78-79 for maxLen=80 -> slice(0,79) splits surrogate!)
+    const emojiName = `${"A".repeat(78)}🎉Z`;
+    const actor = formatTelegramActorName({ id: 1, first_name: emojiName });
+    expect(hasLoneSurrogate(actor)).toBe(false);
+    expect(actor.length).toBeLessThanOrEqual(80);
+
+    // Also place 4-byte emoji right at compact WA title truncation boundary (index 138-139 for maxLen=140)
+    const longEmojiTitle = `${"B".repeat(138)}🎉TrailingTextForCompactTruncation`;
+    const { compactMessage } = formatWhatsAppMessage({
+      config: SURAT_FORM_CONFIG,
+      code: "SRT-0099",
+      payload: {
+        ...SAMPLE_PAYLOAD,
+        namaKegiatan: longEmojiTitle,
+      },
+      trackingUrl: "https://portal-ebio-v2.vercel.app/lacak/SRT-0099-a1b2c3d4",
+    });
+    expect(hasLoneSurrogate(compactMessage)).toBe(false);
+    const compactLine = compactMessage.split("\n").find((l) => l.includes("*Kegiatan:*")) ?? "";
+    expect(compactLine.length).toBeLessThan(180);
   });
 });

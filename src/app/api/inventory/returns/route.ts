@@ -4,7 +4,11 @@ import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit, getRateLimitStatus } from "@/lib/rate-limit";
 import { logSafeError } from "@/lib/safe-log";
 import { isServerConfigError } from "@/lib/secrets";
-import { sanitizeUserText } from "@/lib/text-sanitize";
+import {
+  isFormDataHoneypotTriggered,
+  sanitizeUserText,
+  truncateSurrogateSafe,
+} from "@/lib/text-sanitize";
 import {
   completeInventoryReturn,
   verifyInventoryReturnEligibility,
@@ -54,8 +58,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const hp = formData.get("_hp");
-    if (typeof hp === "string" && hp.trim().length > 0) {
+    if (isFormDataHoneypotTriggered(formData)) {
       return NextResponse.json(
         { ok: false, message: "Permintaan tidak dapat diproses." },
         { status: 400 },
@@ -114,7 +117,7 @@ export async function POST(request: NextRequest) {
       if (!sanitizedNote.ok) {
         return NextResponse.json({ ok: false, message: sanitizedNote.message }, { status: 400 });
       }
-      returnConditionNote = sanitizedNote.value.slice(0, 400);
+      returnConditionNote = truncateSurrogateSafe(sanitizedNote.value, 400, "");
     }
 
     // 2. Enforce D2 temporary lockout: strict 5 fails/15m per ticket, 30 fails/15m per IP (CGNAT/campus Wi-Fi, DEC-023)

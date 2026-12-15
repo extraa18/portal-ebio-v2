@@ -4,6 +4,7 @@ import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit } from "@/lib/rate-limit";
 import { logSafeError } from "@/lib/safe-log";
 import { isServerConfigError } from "@/lib/secrets";
+import { isHoneypotTriggered } from "@/lib/text-sanitize";
 import { createShortlink } from "@/modules/shortener/service";
 import { createShortlinkPayloadSchema } from "@/modules/shortener/validation";
 
@@ -61,8 +62,7 @@ export async function POST(request: NextRequest) {
       body &&
       typeof body === "object" &&
       !Array.isArray(body) &&
-      typeof (body as { _hp?: unknown })._hp === "string" &&
-      (body as { _hp: string })._hp.trim().length > 0
+      isHoneypotTriggered((body as { _hp?: unknown })._hp)
     ) {
       return NextResponse.json(
         { ok: false, message: "Permintaan tidak dapat diproses. Silakan muat ulang halaman." },

@@ -1,4 +1,5 @@
 import type { TicketRow } from "@/db/schema";
+import { truncateSurrogateSafe } from "@/lib/text-sanitize";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import {
   formatHumanDateId,
@@ -118,7 +119,11 @@ export function truncateTelegramHtmlSafely(
     .map((p) => p.text)
     .join("")
     .trimEnd()}${closingTags}`;
-  return `${truncatedBody}${TRUNCATION_NOTE_HTML}${footerBlock}`.slice(0, maxLength);
+  return truncateSurrogateSafe(
+    `${truncatedBody}${TRUNCATION_NOTE_HTML}${footerBlock}`,
+    maxLength,
+    "",
+  );
 }
 
 /**
@@ -133,8 +138,7 @@ export function escapeTelegramHtml(input: string): string {
 }
 
 function truncateText(input: string, maxLen: number): string {
-  if (input.length <= maxLen) return input;
-  return `${input.slice(0, maxLen - 1).trimEnd()}…`;
+  return truncateSurrogateSafe(input, maxLen, "…");
 }
 
 /**

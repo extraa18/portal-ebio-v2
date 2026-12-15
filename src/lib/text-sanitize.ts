@@ -56,3 +56,46 @@ export function safeZodText(innerSchema: z.ZodString, options?: { multiline?: bo
     .transform((val) => stripBidiControls(val).trim())
     .pipe(innerSchema);
 }
+
+/**
+ * Returns `true` whenever a honeypot field (`_hp`) is supplied with ANY value
+ * other than `undefined` or an empty string `""` (rejects numbers, booleans,
+ * arrays, objects, `null`, and whitespace/non-empty strings — NEW-11).
+ */
+export function isHoneypotTriggered(value: unknown): boolean {
+  return value !== undefined && value !== "";
+}
+
+/**
+ * FormData variant of `isHoneypotTriggered`: allows omitting `_hp` or supplying a single `""`,
+ * and rejects non-empty/whitespace strings, `File` entries, or duplicate `_hp` fields.
+ */
+export function isFormDataHoneypotTriggered(formData: FormData, key = "_hp"): boolean {
+  if (!formData.has(key)) return false;
+  const entries = formData.getAll(key);
+  if (entries.length !== 1) return true;
+  return isHoneypotTriggered(entries[0]);
+}
+
+/**
+ * Truncates a string to at most `maxLength` UTF-16 code units without ever splitting
+ * a UTF-16 surrogate pair (e.g. 4-byte emoji like 🎉 = `\uD83C\uDF89` — NEW-11).
+ */
+export function truncateSurrogateSafe(input: string, maxLength: number, suffix = "…"): string {
+  if (maxLength <= 0) return "";
+  if (input.length <= maxLength) return input;
+
+  const budget = Math.max(0, maxLength - suffix.length);
+  if (budget === 0) {
+    return suffix.slice(0, maxLength);
+  }
+
+  let end = budget;
+  const lastCodeUnit = input.charCodeAt(end - 1);
+  if (lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff) {
+    end -= 1;
+  }
+
+  const sliced = suffix ? input.slice(0, end).trimEnd() : input.slice(0, end);
+  return `${sliced}${suffix}`;
+}

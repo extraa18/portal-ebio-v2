@@ -13,8 +13,10 @@ interface AdminErrorProps {
 
 export default function AdminPanelError({ error, reset }: AdminErrorProps) {
   useEffect(() => {
-    console.error("[AdminPanelError]", error);
-  }, [error]);
+    console.error(
+      `[AdminPanelError] Terjadi kesalahan panel admin${error.digest ? ` (digest=${error.digest})` : ""}`,
+    );
+  }, [error.digest]);
 
   return (
     <div className="mx-auto max-w-lg py-10">

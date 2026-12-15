@@ -8,6 +8,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { detectDevice, extractClientIp, hashIp, normalizeReferrer } from "@/lib/ip";
+import { logSafeError } from "@/lib/safe-log";
 import { findLinkBySlug, recordLinkClick } from "@/modules/shortener/service";
 import {
   normalizeSlug,
@@ -78,7 +79,7 @@ export default async function ShortlinkRedirectPage({ params }: ShortlinkRedirec
         try {
           await recordLinkClick({ linkId, device, referrer, ipHash: safeIpHash });
         } catch (err) {
-          console.error("Async click logging failed for link", linkId, err);
+          logSafeError(`[/[slug]] Async click logging failed for link ${linkId}:`, err);
         }
       });
     }

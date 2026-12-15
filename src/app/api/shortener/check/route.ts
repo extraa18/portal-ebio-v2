@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { logSafeError } from "@/lib/safe-log";
 import { isServerConfigError } from "@/lib/secrets";
 import { checkSlugAvailability } from "@/modules/shortener/service";
 
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
         { status: 503, headers: { "Cache-Control": "no-store" } },
       );
     }
-    console.error("Failed to check slug availability:", error);
+    logSafeError("[GET /api/shortener/check] Failed to check slug availability:", error);
     return NextResponse.json(
       {
         available: false,

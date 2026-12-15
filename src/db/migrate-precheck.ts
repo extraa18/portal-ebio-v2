@@ -1,5 +1,6 @@
 import { config } from "dotenv";
 import postgres from "postgres";
+import { logSafeError } from "../lib/safe-log";
 
 config({ path: ".env.local" });
 config({ path: ".env" });
@@ -105,7 +106,7 @@ const isDirectCli =
 
 if (isDirectCli) {
   main().catch((err) => {
-    console.error("Pre-check migrasi gagal:", err instanceof Error ? err.message : String(err));
+    logSafeError("[db:migrate:precheck] Pre-check migrasi gagal:", err);
     process.exit(1);
   });
 }

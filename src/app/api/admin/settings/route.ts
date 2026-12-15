@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { logSafeError } from "@/lib/safe-log";
 import { getLastRetentionReport, isEnvRetentionDryRunOnlyLocked } from "@/modules/admin/retention";
 import {
   editablePortalSettingsSchema,
@@ -77,7 +78,7 @@ export async function PUT(request: NextRequest) {
       message: "Seluruh pengaturan portal berhasil disimpan dan langsung berlaku.",
     });
   } catch (err) {
-    console.error("[PUT /api/admin/settings] Failed to save settings:", err);
+    logSafeError("[PUT /api/admin/settings] Failed to save settings:", err);
     return NextResponse.json(
       {
         ok: false,

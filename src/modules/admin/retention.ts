@@ -10,6 +10,7 @@ import {
   ticketEvents,
   tickets,
 } from "@/db/schema";
+import { logSafeError } from "@/lib/safe-log";
 import { getSettingValue, setSettingValue } from "@/lib/settings";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getServiceFormConfig } from "@/modules/forms/registry";
@@ -283,7 +284,7 @@ export async function reconcileOrphanStorageObjects(
     try {
       proofRefs = new Set(await fetchProofs());
     } catch (dbErr) {
-      console.error(
+      logSafeError(
         "[retention/reconcile] Aborting proofs reconciliation — DB query failed:",
         dbErr,
       );
@@ -319,7 +320,7 @@ export async function reconcileOrphanStorageObjects(
     try {
       catalogRefs = new Set(await fetchCatalog());
     } catch (dbErr) {
-      console.error(
+      logSafeError(
         "[retention/reconcile] Aborting catalog reconciliation — DB query failed:",
         dbErr,
       );
@@ -371,7 +372,7 @@ export async function reconcileOrphanStorageObjects(
       if (!error) {
         deletedCount += orphanProofPaths.length;
       } else {
-        console.error("[retention/reconcile] Failed removing orphan proofs:", error.message);
+        logSafeError("[retention/reconcile] Failed removing orphan proofs:", error);
       }
     }
     if (orphanCatalogPaths.length > 0) {
@@ -379,10 +380,7 @@ export async function reconcileOrphanStorageObjects(
       if (!error) {
         deletedCount += orphanCatalogPaths.length;
       } else {
-        console.error(
-          "[retention/reconcile] Failed removing orphan catalog photos:",
-          error.message,
-        );
+        logSafeError("[retention/reconcile] Failed removing orphan catalog photos:", error);
       }
     }
 
@@ -391,7 +389,7 @@ export async function reconcileOrphanStorageObjects(
       orphanStorageObjects,
     };
   } catch (err) {
-    console.error("[retention/reconcile] Storage reconciliation skipped:", err);
+    logSafeError("[retention/reconcile] Storage reconciliation skipped:", err);
     return { reconciledOrphanPhotos: 0, orphanStorageObjects: [] };
   }
 }
@@ -745,7 +743,7 @@ export async function runDataRetentionCleanup(
           );
         deletedReturnPhotos = loansWithOldPhotos.length;
       } else {
-        console.error("[retention] Failed deleting old return photos:", error.message);
+        logSafeError("[retention] Failed deleting old return photos:", error);
       }
     }
   }
@@ -931,9 +929,9 @@ export async function runDataRetentionCleanup(
         const { error } = await supabase.storage.from(PROOFS_BUCKET).remove(prePurgePhotoPaths);
         if (error) {
           storageCleanOk = false;
-          console.error(
+          logSafeError(
             "[retention] Aborting ticket purge for rows with unremoved proof photos:",
-            error.message,
+            error,
           );
         } else {
           deletedReturnPhotos += prePurgePhotoPaths.length;
@@ -998,7 +996,7 @@ export async function runDataRetentionCleanup(
           "Ringkasan non-PII hasil dry-run atau eksekusi retensi data terakhir untuk ditampilkan di Admin Panel.",
       });
     } catch (reportErr) {
-      console.error("[retention] Failed to persist last retention report:", reportErr);
+      logSafeError("[retention] Failed to persist last retention report:", reportErr);
     }
   }
 

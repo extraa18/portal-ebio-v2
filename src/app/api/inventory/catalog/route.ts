@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { logSafeError } from "@/lib/safe-log";
 import { listCatalogWithAvailability } from "@/modules/inventory/service";
 
 export async function GET(request: NextRequest) {
@@ -8,7 +9,7 @@ export async function GET(request: NextRequest) {
     const items = await listCatalogWithAvailability({ borrowDate, dueDate });
     return NextResponse.json({ ok: true, items });
   } catch (err) {
-    console.error("[GET /api/inventory/catalog] Error:", err);
+    logSafeError("[GET /api/inventory/catalog] Error:", err);
     return NextResponse.json(
       { ok: false, message: "Gagal memuat ketersediaan katalog barang." },
       { status: 500 },

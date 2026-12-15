@@ -2,6 +2,7 @@ import { config } from "dotenv";
 import { createClient } from "@supabase/supabase-js";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { logSafeError } from "../lib/safe-log";
 import { admins, settings, ticketCounters } from "./schema";
 
 config({ path: ".env.local" });
@@ -143,6 +144,6 @@ async function verifyDb() {
 }
 
 verifyDb().catch((err) => {
-  console.error("Verification failed:", err);
+  logSafeError("[db:verify] Verification failed:", err);
   process.exit(1);
 });

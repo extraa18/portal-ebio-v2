@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { extractClientIp, hashIp } from "@/lib/ip";
 import { scheduleGlobalQuotaAlertIfNeeded } from "@/lib/quota-alert";
 import { checkGlobalHourlyQuota, checkRateLimit, getRateLimitStatus } from "@/lib/rate-limit";
+import { logSafeError } from "@/lib/safe-log";
 import { isServerConfigError } from "@/lib/secrets";
 import { sanitizeUserText } from "@/lib/text-sanitize";
 import {
@@ -221,7 +222,7 @@ export async function POST(request: NextRequest) {
         { status: 503, headers: { "Cache-Control": "no-store" } },
       );
     }
-    console.error("[POST /api/inventory/returns] Unexpected error:", err);
+    logSafeError("[POST /api/inventory/returns] Unexpected error:", err);
     return NextResponse.json(
       {
         ok: false,

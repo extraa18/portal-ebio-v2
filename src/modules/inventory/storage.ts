@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import sharp from "sharp";
+import { logSafeError } from "@/lib/safe-log";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export const CATALOG_BUCKET = "inventory-catalog";
@@ -357,7 +358,7 @@ export async function uploadCatalogPhoto(
   });
 
   if (error) {
-    console.error("[inventory/storage] Failed uploading catalog photo:", error.message);
+    logSafeError("[inventory/storage] Failed uploading catalog photo:", error);
     return { ok: false, message: "Gagal mengunggah foto katalog ke penyimpanan." };
   }
 
@@ -374,7 +375,7 @@ export async function deleteCatalogPhoto(photoPath: string | null | undefined): 
     const supabase = createSupabaseAdminClient();
     await supabase.storage.from(CATALOG_BUCKET).remove([photoPath]);
   } catch (err) {
-    console.error("[inventory/storage] Failed removing catalog photo:", err);
+    logSafeError("[inventory/storage] Failed removing catalog photo:", err);
   }
 }
 
@@ -394,7 +395,7 @@ export async function uploadValidatedReturnProofBuffer(
     });
 
   if (error) {
-    console.error("[inventory/storage] Failed uploading return proof:", error.message);
+    logSafeError("[inventory/storage] Failed uploading return proof:", error);
     return { ok: false, message: "Gagal mengunggah foto bukti pengembalian. Coba lagi." };
   }
 
@@ -416,7 +417,7 @@ export async function deleteReturnProofPhoto(photoPath: string | null | undefine
     const supabase = createSupabaseAdminClient();
     await supabase.storage.from(PROOFS_BUCKET).remove([photoPath]);
   } catch (err) {
-    console.error("[inventory/storage] Failed removing return proof photo:", err);
+    logSafeError("[inventory/storage] Failed removing return proof photo:", err);
   }
 }
 
@@ -430,7 +431,7 @@ export async function createReturnProofSignedUrl(
     .createSignedUrl(photoPath, expiresInSeconds);
 
   if (error || !data?.signedUrl) {
-    console.error("[inventory/storage] Failed signing proof URL:", error?.message);
+    logSafeError("[inventory/storage] Failed signing proof URL:", error ?? "empty signedUrl");
     return null;
   }
 

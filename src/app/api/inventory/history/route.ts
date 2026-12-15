@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { logSafeError } from "@/lib/safe-log";
 import { listPublicLoans } from "@/modules/inventory/service";
 
 export async function GET(request: NextRequest) {
@@ -8,7 +9,7 @@ export async function GET(request: NextRequest) {
     const loans = await listPublicLoans({ status, query, limit: 50 });
     return NextResponse.json({ ok: true, loans });
   } catch (err) {
-    console.error("[GET /api/inventory/history] Error:", err);
+    logSafeError("[GET /api/inventory/history] Error:", err);
     return NextResponse.json(
       { ok: false, message: "Gagal memuat riwayat transaksi inventaris." },
       { status: 500 },

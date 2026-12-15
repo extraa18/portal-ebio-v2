@@ -1,6 +1,7 @@
 import { config } from "dotenv";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { logSafeError } from "../lib/safe-log";
 import { seedDatabase } from "./seed-runner";
 
 // Load .env.local first, fallback to .env
@@ -41,6 +42,6 @@ async function runSeed() {
 }
 
 runSeed().catch((err) => {
-  console.error("Seed failed:", err);
+  logSafeError("[db:seed] Seed failed:", err);
   process.exit(1);
 });

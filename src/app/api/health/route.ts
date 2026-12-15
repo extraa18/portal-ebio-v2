@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
+import { logSafeError } from "@/lib/safe-log";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ export async function GET() {
       },
     );
   } catch (err) {
-    console.error("[GET /api/health] Database connectivity check failed:", err);
+    logSafeError("[GET /api/health] Database connectivity check failed:", err);
     return NextResponse.json(
       {
         ok: false,

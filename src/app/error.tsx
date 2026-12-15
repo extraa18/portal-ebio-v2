@@ -14,8 +14,10 @@ interface PortalErrorProps {
 
 export default function PortalError({ error, reset }: PortalErrorProps) {
   useEffect(() => {
-    console.error("[PortalError]", error);
-  }, [error]);
+    console.error(
+      `[PortalError] Terjadi kesalahan tampilan${error.digest ? ` (digest=${error.digest})` : ""}`,
+    );
+  }, [error.digest]);
 
   return (
     <PortalShell>

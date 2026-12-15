@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { config } from "dotenv";
 import postgres from "postgres";
+import { logSafeError } from "../lib/safe-log";
 
 // Load .env.local first, fallback to .env
 config({ path: ".env.local" });
@@ -28,6 +29,6 @@ async function applyRls() {
 }
 
 applyRls().catch((err) => {
-  console.error("Failed to apply RLS & Storage SQL:", err);
+  logSafeError("[db:rls] Failed to apply RLS & Storage SQL:", err);
   process.exit(1);
 });

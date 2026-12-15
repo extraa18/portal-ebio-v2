@@ -194,18 +194,51 @@ export function validateUploadedImageFile(
 }
 
 const MAX_SERVER_IMAGE_DIMENSION = 1600;
-const MAX_SERVER_INPUT_PIXELS = 25_000_000;
+/**
+ * Maximum input pixel budget before decoding (`25_000_000` = 25 MP, e.g. 5000x5000).
+ * Caps uncompressed RGBA decode memory around ~100 MB (safely within Vercel 1024 MB serverless RAM)
+ * while accepting normal smartphone photos and rejecting decompression/pixel bombs before decode.
+ */
+export const MAX_SERVER_INPUT_PIXELS = 25_000_000;
 
 /**
- * Decodes pixels strictly with `sharp` (`failOn: "error"`), rejects polyglot/corrupt/truncated
- * payloads, auto-orients per EXIF, bounds dimensions to 1600px, and re-encodes fresh pixels
- * without any EXIF/XMP/GPS/IPTC metadata across JPEG, PNG, and WebP (NEW-06).
+ * Detects animated PNG (APNG) files by checking for an `acTL` chunk prior to `IDAT`.
+ */
+function hasApngAnimationControlChunk(buf: Buffer): boolean {
+  if (buf.byteLength < 33) return false;
+  let offset = 8; // Skip 8-byte PNG signature
+  while (offset + 12 <= buf.byteLength) {
+    const length = buf.readUInt32BE(offset);
+    const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
+    if (type === "acTL") return true;
+    if (type === "IDAT" || type === "IEND") return false;
+    const next = offset + 12 + length;
+    if (next <= offset || next > buf.byteLength) return false;
+    offset = next;
+  }
+  return false;
+}
+
+/**
+ * Decodes pixels strictly with `sharp` (`failOn: "error"`), enforces `limitInputPixels` (25 MP)
+ * before decoding, explicitly rejects animated WebP & multi-frame images (APNG / `pages > 1`),
+ * auto-orients pixels per EXIF via `.rotate()`, bounds dimensions to 1600px, and re-encodes fresh
+ * pixels without any EXIF/XMP/GPS/IPTC metadata across JPEG, PNG, and WebP (NEW-06).
  */
 async function reencodeAndStripImage(
   rawBuffer: Buffer,
   detected: { mimeType: AllowedImageMime; ext: AllowedImageExt },
   maxBytes: number,
 ): Promise<{ ok: true; buffer: Buffer } | { ok: false; message: string }> {
+  // Reject APNG multi-frame PNGs before decoding
+  if (detected.mimeType === "image/png" && hasApngAnimationControlChunk(rawBuffer)) {
+    return {
+      ok: false,
+      message:
+        "Gambar animasi atau multi-frame tidak didukung. Unggah foto diam (JPG, PNG, atau WebP tunggal).",
+    };
+  }
+
   try {
     const pipeline = sharp(rawBuffer, {
       failOn: "error",
@@ -233,11 +266,28 @@ async function reencodeAndStripImage(
       };
     }
 
+    if (metadata.width * metadata.height > MAX_SERVER_INPUT_PIXELS) {
+      return {
+        ok: false,
+        message:
+          "Resolusi gambar terlalu besar (melebihi batas 25 megapiksel). Kompres atau pilih foto lain.",
+      };
+    }
+
+    if ((metadata.pages ?? 1) > 1) {
+      return {
+        ok: false,
+        message:
+          "Gambar animasi atau multi-frame tidak didukung. Unggah foto diam (JPG, PNG, atau WebP tunggal).",
+      };
+    }
+
     const base = sharp(rawBuffer, {
       failOn: "error",
       limitInputPixels: MAX_SERVER_INPUT_PIXELS,
       animated: false,
     })
+      // Apply EXIF orientation physically to pixels BEFORE stripping metadata
       .rotate()
       .resize({
         width: MAX_SERVER_IMAGE_DIMENSION,
@@ -269,7 +319,14 @@ async function reencodeAndStripImage(
     }
 
     return { ok: true, buffer: encoded };
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && /pixel limit/i.test(err.message)) {
+      return {
+        ok: false,
+        message:
+          "Resolusi gambar terlalu besar (melebihi batas 25 megapiksel). Kompres atau pilih foto lain.",
+      };
+    }
     return {
       ok: false,
       message: "Isi file gambar rusak atau tidak valid. Unggah foto JPG, PNG, atau WebP asli.",

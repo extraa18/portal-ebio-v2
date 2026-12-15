@@ -176,4 +176,103 @@ describe("NEW-06 — Server-Side sharp Re-Encode (Polyglot Rejection, JPEG/WebP 
     expect(compressSrc).toContain(".heic");
     expect(compressSrc).toContain("heic2any");
   });
+
+  it("rejects pixel-bomb images (>25 MP despite tiny file size) BEFORE decoding pixels", async () => {
+    // 6000x6000 = 36,000,000 pixels (> 25 MP cap), yet compresses to ~116 KB PNG (< 3 MB file limit!)
+    const pixelBombPng = await sharp({
+      create: { width: 6000, height: 6000, channels: 3, background: { r: 16, g: 74, b: 123 } },
+      limitInputPixels: false,
+    })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+
+    expect(pixelBombPng.byteLength).toBeLessThan(PROOFS_MAX_IMAGE_BYTES);
+
+    const result = await validateUploadedImageBytes(
+      new File([new Uint8Array(pixelBombPng)], "bomb.png", { type: "image/png" }),
+      PROOFS_MAX_IMAGE_BYTES,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.message).toMatch(/megapiksel|resolusi/i);
+    }
+  });
+
+  it("applies EXIF orientation 6 via .rotate() so phone photos stand upright AND strips all GPS IFD3 metadata", async () => {
+    // Landscape 120x60 stored with EXIF Orientation=6 (90° CW) + real GPS coordinates in IFD3
+    const gpsDatum = "WGS84_PENS_GPS";
+    const sidewaysPhonePhoto = await sharp({
+      create: { width: 120, height: 60, channels: 3, background: { r: 20, g: 90, b: 150 } },
+    })
+      .withMetadata({
+        orientation: 6,
+        exif: {
+          IFD0: { Make: "Apple", Model: "iPhone 15 Pro" },
+          IFD3: {
+            GPSLatitudeRef: "S",
+            GPSLatitude: "7/1 16/1 32/1",
+            GPSLongitudeRef: "E",
+            GPSLongitude: "112/1 47/1 42/1",
+            GPSMapDatum: gpsDatum,
+          },
+        },
+      })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+
+    const inputMeta = await sharp(sidewaysPhonePhoto).metadata();
+    expect(inputMeta.width).toBe(120);
+    expect(inputMeta.height).toBe(60);
+    expect(inputMeta.orientation).toBe(6);
+    expect(inputMeta.exif).toBeDefined();
+    expect(sidewaysPhonePhoto.toString("latin1")).toContain(gpsDatum);
+
+    const processed = await validateUploadedImageBytes(
+      new File([new Uint8Array(sidewaysPhonePhoto)], "iphone-portrait.jpg", { type: "image/jpeg" }),
+      PROOFS_MAX_IMAGE_BYTES,
+    );
+    expect(processed.ok).toBe(true);
+    if (processed.ok) {
+      const outMeta = await sharp(processed.buffer).metadata();
+      // Orientation 6 applied -> 120x60 becomes upright 60x120 portrait!
+      expect(outMeta.width).toBe(60);
+      expect(outMeta.height).toBe(120);
+      expect(outMeta.orientation).toBeUndefined();
+      // All EXIF & GPS metadata stripped
+      expect(outMeta.exif).toBeUndefined();
+      expect(outMeta.xmp).toBeUndefined();
+      expect(processed.buffer.toString("latin1")).not.toContain(gpsDatum);
+      expect(processed.buffer.toString("latin1")).not.toContain("iPhone 15 Pro");
+    }
+  });
+
+  it("explicitly rejects animated WebP and multi-frame images before decoding", async () => {
+    const f1 = await sharp({
+      create: { width: 16, height: 16, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } },
+    })
+      .raw()
+      .toBuffer();
+    const f2 = await sharp({
+      create: { width: 16, height: 16, channels: 4, background: { r: 0, g: 0, b: 255, alpha: 1 } },
+    })
+      .raw()
+      .toBuffer();
+    const animatedWebp = await sharp(Buffer.concat([f1, f2]), {
+      raw: { width: 16, height: 32, channels: 4, pageHeight: 16 },
+    })
+      .webp({ loop: 0, delay: [100, 100] })
+      .toBuffer();
+
+    const meta = await sharp(animatedWebp).metadata();
+    expect(meta.pages).toBe(2);
+
+    const result = await validateUploadedImageBytes(
+      new File([new Uint8Array(animatedWebp)], "anim.webp", { type: "image/webp" }),
+      PROOFS_MAX_IMAGE_BYTES,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.message).toMatch(/animasi|multi-frame/i);
+    }
+  });
 });

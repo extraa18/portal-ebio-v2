@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { logSafeError } from "@/lib/safe-log";
 import { rotateTicketPublicToken } from "@/modules/admin/service";
 
 interface RouteContext {
@@ -36,17 +37,28 @@ export async function POST(_request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: false, message: "ID tiket tidak valid." }, { status: 400 });
   }
 
-  const outcome = await rotateTicketPublicToken({ ticketId, admin });
-  if (!outcome.ok) {
-    return NextResponse.json({ ok: false, message: outcome.message }, { status: outcome.status });
-  }
+  try {
+    const outcome = await rotateTicketPublicToken({ ticketId, admin });
+    if (!outcome.ok) {
+      return NextResponse.json(
+        { ok: false, message: outcome.message },
+        { status: outcome.status, headers: { "Cache-Control": "no-store" } },
+      );
+    }
 
-  return NextResponse.json(
-    {
-      ok: true,
-      detail: outcome.detail,
-      message: `Tautan lacak baru untuk tiket ${outcome.detail.code} berhasil dibuat. Tautan lama tidak lagi berlaku.`,
-    },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+    return NextResponse.json(
+      {
+        ok: true,
+        detail: outcome.detail,
+        message: `Tautan lacak baru untuk tiket ${outcome.detail.code} berhasil dibuat. Tautan lama tidak lagi berlaku.`,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (err) {
+    logSafeError("[POST /api/admin/tickets/[id]/rotate-token] Failed to rotate token:", err);
+    return NextResponse.json(
+      { ok: false, message: "Gagal memperbarui tautan lacak saat ini. Coba lagi sebentar." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }

@@ -3,7 +3,15 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { getPgErrorCode } from "@/db/errors";
 import { SYSTEM_RESERVED_SLUGS } from "@/db/defaults";
-import { admins, links, loans, ticketEvents, tickets, type AdminRow } from "@/db/schema";
+import {
+  admins,
+  links,
+  loans,
+  telegramNotifications,
+  ticketEvents,
+  tickets,
+  type AdminRow,
+} from "@/db/schema";
 import { invalidateAdminWhitelistCache } from "@/lib/auth/admin";
 import { isValidCalendarDate } from "@/lib/date-utils";
 import { safeZodText, sanitizeUserText } from "@/lib/text-sanitize";
@@ -593,6 +601,15 @@ export async function rotateTicketPublicToken(params: {
 }): Promise<
   { ok: true; detail: AdminTicketDetail } | { ok: false; status: number; message: string }
 > {
+  // Defense-in-depth super-admin role check at the service layer (NEW-09)
+  if (params.admin.role !== "admin" || !params.admin.active) {
+    return {
+      ok: false,
+      status: 403,
+      message: "Hanya Admin Penuh yang dapat membuat tautan lacak baru.",
+    };
+  }
+
   const db = getDb();
 
   const txOutcome = await db.transaction(async (tx) => {
@@ -618,7 +635,7 @@ export async function rotateTicketPublicToken(params: {
     // Authorize this transaction ONLY to bypass `guard_ticket_public_token_change`
     await tx.execute(sql`select set_config('ebio.allow_public_token_rotate', 'on', true)`);
 
-    let updated = false;
+    let rotatedToken: string | null = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       let nextToken = generatePublicTrackingToken();
       while (nextToken === existing.public_token) {
@@ -634,7 +651,7 @@ export async function rotateTicketPublicToken(params: {
             })
             .where(eq(tickets.id, ticketId));
         });
-        updated = true;
+        rotatedToken = nextToken;
         break;
       } catch (err) {
         if (getPgErrorCode(err) === "23505" && attempt < 4) {
@@ -644,8 +661,48 @@ export async function rotateTicketPublicToken(params: {
       }
     }
 
-    if (!updated) {
+    if (!rotatedToken) {
       throw new Error("Failed to rotate ticket public token after retries.");
+    }
+
+    // NEW-09: Update pending Telegram outbox rows for this ticket so no revoked token is ever sent
+    const pendingNotifs = await tx
+      .select({
+        id: telegramNotifications.id,
+        payloadHtml: telegramNotifications.payloadHtml,
+        replyMarkup: telegramNotifications.replyMarkup,
+      })
+      .from(telegramNotifications)
+      .where(
+        and(
+          eq(telegramNotifications.ticketId, ticketId),
+          eq(telegramNotifications.status, "pending"),
+        ),
+      );
+
+    if (pendingNotifs.length > 0) {
+      const oldTrackingCode = formatPublicTrackingCode(existing.code, existing.public_token);
+      const newTrackingCode = formatPublicTrackingCode(existing.code, rotatedToken);
+      const escapedOld = oldTrackingCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const oldTrackingRe = new RegExp(escapedOld, "gi");
+
+      for (const notif of pendingNotifs) {
+        const nextPayloadHtml = notif.payloadHtml.replace(oldTrackingRe, newTrackingCode);
+        const nextReplyMarkup = notif.replyMarkup
+          ? (JSON.parse(
+              JSON.stringify(notif.replyMarkup).replace(oldTrackingRe, newTrackingCode),
+            ) as Record<string, unknown>)
+          : null;
+
+        await tx
+          .update(telegramNotifications)
+          .set({
+            payloadHtml: nextPayloadHtml,
+            replyMarkup: nextReplyMarkup,
+            updatedAt: sql`now()`,
+          })
+          .where(eq(telegramNotifications.id, notif.id));
+      }
     }
 
     await tx.insert(ticketEvents).values({

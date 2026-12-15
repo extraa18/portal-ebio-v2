@@ -52,7 +52,7 @@ jobs:
       - name: Install PostgreSQL 17 client tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ca-certificates curl gnupg lsb-release openssl
+          sudo apt-get install -y -qq ca-certificates curl gnupg jq lsb-release openssl
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
             https://www.postgresql.org/media/keys/ACCC4CF8.asc
@@ -120,13 +120,14 @@ jobs:
             echo "Peringatan: BACKUP_ALERT_TELEGRAM_BOT_TOKEN / BACKUP_ALERT_TELEGRAM_CHAT_ID belum disetel; notifikasi Telegram dilewati."
             exit 0
           fi
-          PAYLOAD=$(cat <<EOF
-          {"chat_id":"${CHAT_ID}","text":"[PERINGATAN BACKUP PORTAL E-BIO] Cadangan mingguan database GAGAL dijalankan. Segera periksa log GitHub Actions: ${RUN_URL}"}
-          EOF
-          )
-          curl -fsS --max-time 15 --config - <<EOF > /dev/null
+          PAYLOAD_FILE="$(mktemp)"
+          trap 'rm -f "$PAYLOAD_FILE"' EXIT
+          jq -n \
+            --arg chat_id "$CHAT_ID" \
+            --arg text "[PERINGATAN BACKUP PORTAL E-BIO] Cadangan mingguan database GAGAL dijalankan. Segera periksa log GitHub Actions: ${RUN_URL}" \
+            '{chat_id: $chat_id, text: $text}' > "$PAYLOAD_FILE"
+          curl -fsS --max-time 15 --data-binary "@${PAYLOAD_FILE}" --config - <<EOF > /dev/null
           url = "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage"
           request = "POST"
           header = "Content-Type: application/json"
-          data = '${PAYLOAD}'
           EOF

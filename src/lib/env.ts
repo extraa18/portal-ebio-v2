@@ -7,7 +7,7 @@ const publicEnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
 });
 
-const serverEnvSchema = publicEnvSchema.extend({
+export const serverEnvSchema = publicEnvSchema.extend({
   DATABASE_URL: z.string().min(1),
   DIRECT_URL: z.string().min(1).optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
@@ -25,8 +25,13 @@ const serverEnvSchema = publicEnvSchema.extend({
     }),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
+  TELEGRAM_GROUP_PACE_PER_MINUTE: z.string().optional(),
   HEALTHCHECK_RETENTION_PING_URL: z.string().optional(),
   HEALTHCHECK_OVERDUE_PING_URL: z.string().optional(),
+  RETENTION_DRY_RUN_ONLY: z.string().optional(),
+  GLOBAL_TICKETS_PER_HOUR_LIMIT: z.string().optional(),
+  GLOBAL_UPLOADS_PER_HOUR_LIMIT: z.string().optional(),
+  GLOBAL_SHORTENER_PER_HOUR_LIMIT: z.string().optional(),
 });
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;

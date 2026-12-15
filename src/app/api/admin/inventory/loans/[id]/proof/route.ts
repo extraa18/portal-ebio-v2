@@ -46,5 +46,8 @@ export async function GET(_request: NextRequest, context: RouteContext) {
     );
   }
 
-  return NextResponse.json({ ok: true, signedUrl, expiresInSeconds: 900 });
+  return NextResponse.json(
+    { ok: true, signedUrl, expiresInSeconds: 900 },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

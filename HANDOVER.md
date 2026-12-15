@@ -97,7 +97,7 @@ Portal E-BIO saat ini berjalan di paket gratis **Vercel Hobby** dengan catatan o
 ### 3.4 Mengganti Nomor WhatsApp CP & Kalimat Pembuka Pesan
 
 1. Buka **Admin Panel → Pengaturan** → tab **Kontak CP**.
-2. Ubah **Nama Tampilan CP**, **Nomor WhatsApp CP** (format `0812...` atau `62812...` keduanya otomatis dirapikan sistem), dan **Kalimat Pembuka Pesan** untuk masing-masing layanan (Surat, Request Desain, Konsul Desain, Inventaris, serta Admin Support).
+2. Ubah **Nama Tampilan CP**, **Nomor WhatsApp CP** (format `0812...` atau `62812...` keduanya otomatis dirapikan sistem), dan **Kalimat Pembuka Pesan** untuk masing-masing layanan (Surat, Request Desain, Konsul Desain, serta Inventaris).
 3. Klik **Simpan Kontak & Pesan** dan pastikan muncul tulisan hijau konfirmasi tepat di samping tombol simpan.
 
 ### 3.5 Menangani Tiket Masuk, Catatan Publik, & Tombol "Tahan Data"
@@ -528,7 +528,7 @@ Gunakan daftar ini saat rapat serah terima jabatan (Sertijab) kabinet baru:
 - [ ] Akses email resmi organisasi E-BIO sudah diserahkan dan verifikasi 2 langkah (2FA) diperbarui ke pengurus inti baru.
 - [ ] Akun **Vercel**, **Supabase**, **GitHub**, **Google Cloud Console**, dan **Registrar Domain** bisa dibuka oleh pengurus baru.
 - [ ] Daftar **Whitelist Admin** di `/admin/pengaturan` sudah diperbarui (pengurus baru ditambahkan, pengurus demisioner dinonaktifkan/dihapus).
-- [ ] **Nomor WhatsApp CP** dan kalimat salam untuk Sekretaris, Request Desain, Konsul Desain, Inventaris, serta Admin Support di `/admin/pengaturan` sudah diperbarui.
+- [ ] **Nomor WhatsApp CP** dan kalimat salam untuk Sekretaris, Request Desain, Konsul Desain, serta Inventaris di `/admin/pengaturan` sudah diperbarui.
 - [ ] Daftar **Departemen** & pilihan form di `/admin/pengaturan` sudah sesuai struktur kabinet baru.
 - [ ] Kepemilikan bot Telegram di **`@BotFather`** sudah di-transfer ke pengurus baru, dan anggota grup Telegram CP sudah diperbarui.
 - [ ] Katalog barang di `/admin/inventaris` sudah dicocokkan dengan hasil _stock opname_ pergantian periode (barang sampel dihapus, foto & jumlah stok diperbarui).

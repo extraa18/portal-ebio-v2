@@ -29,7 +29,7 @@ Ikuti langkah berurutan ini pada mesin bersih (selalu gunakan proyek **Supabase 
 1. **Siapkan proyek Supabase & Storage bucket:**
    - Buat proyek Supabase (region `ap-south-1` Mumbai), lalu buat 2 bucket di menu **Storage**:
      - `inventory-catalog` (Public, batas 2 MB)
-     - `inventory-return-proofs` (Private, batas 3 MB)
+     - `inventory-proofs` (Private, batas 3 MB)
 2. **Prasyarat Supabase Auth & Google OAuth (wajib agar tombol login `/admin` berfungsi):**
    - **Supabase → Authentication → Providers → Email:** **MATIKAN** pendaftaran Email/Password (portal hanya mengizinkan login Google OAuth + whitelist `public.admins`).
    - **Google Cloud Console → Google Auth Platform → Clients:** buat **OAuth 2.0 Client ID** bertipe _Web application_, lalu masukkan **Authorized redirect URI**:
@@ -77,7 +77,7 @@ Jangan pernah mengarahkan `.env.local` ke proyek Supabase produksi agar uji loka
 1. **Buat proyek Supabase kedua** khusus development/staging (misalnya `ebio-portal-dev`, region `ap-south-1` Mumbai). Di paket gratis Supabase, satu akun dapat memiliki hingga 2 proyek aktif.
 2. **Buat dua bucket Storage** di proyek development:
    - `inventory-catalog` (Public, batas 2 MB)
-   - `inventory-return-proofs` (Private, batas 3 MB)
+   - `inventory-proofs` (Private, batas 3 MB)
 3. **Isi `.env.local` hanya dengan kredensial proyek development** (dari _Project Settings → Database_ dan _API_):
    - `NEXT_PUBLIC_APP_URL=http://localhost:3000`
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` milik proyek dev

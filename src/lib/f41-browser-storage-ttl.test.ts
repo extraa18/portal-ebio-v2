@@ -49,7 +49,7 @@ describe("F-41 — Browser storage TTLs (30d profile, 24h draft, 2h confirmation
   it("defines exact TTL constants: 30 days profile, 24 hours draft, 2 hours session confirmation", () => {
     expect(PROFILE_TTL_MS).toBe(30 * 24 * 60 * 60 * 1000);
     expect(DRAFT_TTL_MS).toBe(24 * 60 * 60 * 1000);
-    expect(SUBMISSION_CACHE_TTL_MS).toBe(2 * 60 * 60 * 1000);
+    expect(SUBMISSION_CACHE_TTL_MS).toBe(30 * 60 * 1000);
   });
 
   it("expires requester profile after 30 days and auto-removes expired entry", () => {
@@ -118,18 +118,18 @@ describe("F-41 — Browser storage TTLs (30d profile, 24h draft, 2h confirmation
 
     saveLastSubmission("surat", sample, ss, t0);
 
-    // Valid at 1h 59m
-    const rawValid = readRawSubmissionCache("surat", ss, t0 + 119 * 60 * 1000);
+    // Valid at 29m
+    const rawValid = readRawSubmissionCache("surat", ss, t0 + 29 * 60 * 1000);
     expect(
-      parseSubmissionCache(rawValid, isValidServiceTicketResult, t0 + 119 * 60 * 1000)?.ticket.code,
+      parseSubmissionCache(rawValid, isValidServiceTicketResult, t0 + 29 * 60 * 1000)?.ticket.code,
     ).toBe("SRT-0001");
 
-    // Expired at 2h + 1ms -> auto-cleared
+    // Expired at 30m + 1ms -> auto-cleared
     const rawExpired = readRawSubmissionCache("surat", ss, t0 + SUBMISSION_CACHE_TTL_MS + 1);
     expect(rawExpired).toBe("");
     expect(
       parseSubmissionCache(
-        JSON.stringify({ version: 1, savedAt: t0, data: sample }),
+        JSON.stringify({ version: 2, savedAt: t0, data: sample }),
         isValidServiceTicketResult,
         t0 + SUBMISSION_CACHE_TTL_MS + 1,
       ),

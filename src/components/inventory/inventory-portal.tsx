@@ -661,14 +661,25 @@ export function InventoryPortal({
                       <ExternalLink className="size-3.5 opacity-80" aria-hidden="true" />
                     </a>
                   </Button>
-                  <CopyUrlButton
-                    value={activeLoanResult.whatsapp.fullMessage}
-                    label="Salin Pesan"
-                    copiedLabel="Pesan tersalin"
-                    variant="default"
-                    size="lg"
-                    className="w-full sm:w-auto"
-                  />
+                  {loanResult !== null ? (
+                    <CopyUrlButton
+                      value={activeLoanResult.whatsapp.fullMessage}
+                      label="Salin Pesan Lengkap"
+                      copiedLabel="Pesan tersalin"
+                      variant="default"
+                      size="lg"
+                      className="w-full sm:w-auto"
+                    />
+                  ) : (
+                    <CopyUrlButton
+                      value={activeLoanResult.whatsapp.waMessage}
+                      label="Salin Pesan Singkat"
+                      copiedLabel="Pesan tersalin"
+                      variant="default"
+                      size="lg"
+                      className="w-full sm:w-auto"
+                    />
+                  )}
                   <Button asChild variant="outline" size="lg" className="w-full sm:w-auto">
                     <Link href={activeLoanResult.trackingPath}>
                       <Search className="size-4" aria-hidden="true" />
@@ -690,10 +701,14 @@ export function InventoryPortal({
 
                 <div className="space-y-2">
                   <h3 className="font-heading text-navy-900 text-sm font-bold">
-                    Pratinjau Pesan WhatsApp
+                    {loanResult !== null
+                      ? "Pratinjau Pesan WhatsApp"
+                      : "Ringkasan Pesan WhatsApp (Non-PII)"}
                   </h3>
                   <pre className="border-border bg-background text-foreground max-h-72 overflow-y-auto rounded-xl border p-4 font-sans text-xs leading-relaxed break-words whitespace-pre-wrap sm:text-sm">
-                    {activeLoanResult.whatsapp.fullMessage}
+                    {loanResult !== null
+                      ? activeLoanResult.whatsapp.fullMessage
+                      : activeLoanResult.whatsapp.waMessage}
                   </pre>
                 </div>
 

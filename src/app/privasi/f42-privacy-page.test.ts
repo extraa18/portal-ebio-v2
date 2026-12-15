@@ -46,7 +46,7 @@ describe("F-42 — /privasi complete disclosures (storage region, dynamic retent
     expect(privacySrc).toContain("sessionStorage");
     expect(privacySrc).toContain("30 hari");
     expect(privacySrc).toContain("24 jam");
-    expect(privacySrc).toContain("2 jam");
+    expect(privacySrc).toContain("30 menit");
     expect(privacySrc).toContain("Hapus data tersimpan");
   });
 

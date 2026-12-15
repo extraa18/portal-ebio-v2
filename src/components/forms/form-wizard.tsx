@@ -501,6 +501,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   // Success Confirmation View (PRD Bagian 4.2 & 4.3)
   // =========================================================================
   if (activeSubmittedResult) {
+    const isInMemoryResult = submittedResult !== null;
     const { ticket, publicTrackingCode, trackingPath, cpName, whatsapp } = activeSubmittedResult;
     return (
       <motion.section
@@ -578,14 +579,25 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                 </a>
               </Button>
 
-              <CopyUrlButton
-                value={whatsapp.fullMessage}
-                label="Salin Pesan"
-                copiedLabel="Pesan tersalin"
-                variant="default"
-                size="lg"
-                className="w-full sm:w-auto"
-              />
+              {isInMemoryResult ? (
+                <CopyUrlButton
+                  value={whatsapp.fullMessage}
+                  label="Salin Pesan Lengkap"
+                  copiedLabel="Pesan tersalin"
+                  variant="default"
+                  size="lg"
+                  className="w-full sm:w-auto"
+                />
+              ) : (
+                <CopyUrlButton
+                  value={whatsapp.waMessage}
+                  label="Salin Pesan Singkat"
+                  copiedLabel="Pesan tersalin"
+                  variant="default"
+                  size="lg"
+                  className="w-full sm:w-auto"
+                />
+              )}
 
               <Button asChild variant="outline" size="lg" className="w-full sm:w-auto">
                 <Link href={trackingPath}>
@@ -606,13 +618,14 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
               </div>
             ) : null}
 
-            {whatsapp.wasCompacted ? (
+            {isInMemoryResult && whatsapp.wasCompacted ? (
               <div className="border-navy-200 bg-navy-50/70 text-navy-900 flex items-start gap-2.5 rounded-xl border p-3.5 text-xs leading-relaxed">
                 <Info className="text-navy-700 mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <p>
                   Karena isi keterangan cukup panjang, tombol <strong>Kirim ke WA</strong> membawa
                   versi ringkas + tautan tiket agar tidak terpotong oleh browser HP. Gunakan tombol{" "}
-                  <strong>Salin Pesan</strong> bila ingin menempelkan versi lengkap di bawah.
+                  <strong>Salin Pesan Lengkap</strong> bila ingin menempelkan versi lengkap di
+                  bawah.
                 </p>
               </div>
             ) : null}
@@ -620,10 +633,12 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
             {/* Formatted Message Preview */}
             <div className="space-y-2">
               <h3 className="font-heading text-navy-900 text-sm font-bold">
-                Pratinjau Pesan WhatsApp
+                {isInMemoryResult
+                  ? "Pratinjau Pesan WhatsApp"
+                  : "Ringkasan Pesan WhatsApp (Non-PII)"}
               </h3>
               <pre className="border-border bg-background text-foreground max-h-80 overflow-y-auto rounded-xl border p-4 font-sans text-xs leading-relaxed break-words whitespace-pre-wrap sm:text-sm">
-                {whatsapp.fullMessage}
+                {isInMemoryResult ? whatsapp.fullMessage : whatsapp.waMessage}
               </pre>
             </div>
 

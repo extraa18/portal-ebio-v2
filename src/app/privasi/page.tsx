@@ -138,9 +138,9 @@ export default async function PrivacyPolicyPage() {
                   <strong>
                     <code className="font-mono">sessionStorage</code> (ringkasan konfirmasi):
                   </strong>{" "}
-                  Menyimpan kode tiket dan tautan WhatsApp terakhir selama maksimal{" "}
-                  <strong>2 jam</strong> (atau hingga tab ditutup) agar tidak hilang bila halaman
-                  tidak sengaja dimuat ulang.
+                  Menyimpan kode tiket, tautan lacak, nomor WA CP, dan pesan WhatsApp singkat tanpa
+                  data pribadi (non-PII) selama maksimal <strong>30 menit</strong> (atau hingga tab
+                  ditutup) agar tidak hilang bila halaman tidak sengaja dimuat ulang.
                 </li>
               </ul>
               <p>

@@ -422,6 +422,15 @@ Deployment Vercel Preview secara bawaan dilindungi oleh **Vercel Deployment Prot
 3. Simpan secret 32 karakter tersebut sementara di variabel shell terminal uji (atau pengelola kata sandi organisasi) — **jangan pernah** menuliskannya ke repo Git maupun log publik.
 4. Sertakan header `-H "x-vercel-protection-bypass: $PREVIEW_BYPASS"` pada seluruh perintah `curl` uji Preview di bawah ini. _(Setelah selesai uji, secret dapat dihapus atau dirotasi ulang dari menu yang sama. Jangan gunakan bypass ini untuk mendaftarkan webhook Telegram ke Preview — pengujian Telegram tetap memakai tunnel lokal pada §7.2.)_
 
+#### Membuka Preview Branch untuk Uji Terbatas Pengguna
+
+Jika beberapa pengurus/penguji perlu mencoba portal langsung dari HP/laptop mereka memakai URL Preview branch (tanpa akun Vercel dan **tidak perlu membuat proyek staging terpisah atau menambah variabel environment baru**):
+
+1. **Pastikan database Supabase dev sudah siap:** Jalankan `npm run db:migrate`, `npm run db:rls`, dan `npm run db:verify` terhadap proyek **Supabase dev** sebelum tautan dibagikan (agar skema, trigger penjaga `public_token`, dan kebijakan RLS terbaru aktif).
+2. **Ganti nomor WhatsApp CP dengan nomor uji:** Masuk sebagai Admin Penuh di `<PREVIEW_URL>/admin/pengaturan` (database dev), lalu ubah seluruh **Nomor WhatsApp CP** ke nomor uji sebelum membagikan tautan agar klik tombol WhatsApp dari penguji tidak masuk ke nomor CP asli.
+3. **Buka akses sementara lalu kunci kembali:** Di **Vercel Dashboard → Project `portal-ebio-v2` → Settings → Deployment Protection**, matikan sementara **Vercel Authentication** selama sesi uji terbatas berlangsung, lalu bagikan tautan Preview ke penguji. **Segera nyalakan kembali Vercel Authentication** begitu sesi uji selesai.
+4. **Jangan melakukan `git push` ke branch selama sesi uji berlangsung** agar Vercel tidak memicu redeploy yang memutus sesi penguji atau mengubah versi yang sedang diuji.
+
 #### Langkah Uji Header, 404, dan Rate Limit di Preview
 
 Ganti `<PREVIEW_URL>` dengan URL deploy Preview Anda (dari dasbor Vercel branch `fix/audit-fase2`; **jangan pernah** menuliskan URL Preview maupun skrip uji lokal seperti `preview-test-7-1.mjs` ke repo Git) dan setel `PREVIEW_BYPASS` dari langkah **Protection Bypass for Automation** di atas sehingga **Deployment Protection tidak perlu dimatikan**:

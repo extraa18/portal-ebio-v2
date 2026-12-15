@@ -35,4 +35,15 @@ describe("F-50 — Documentation Integrity, HANDOVER UI Accuracy & Zero Duplicat
     );
     expect(invUi).not.toMatch(/PRD Bagian 11/i);
   });
+
+  it("documents limited Preview user-testing procedure in HANDOVER.md (Vercel Auth toggle, test CP numbers, no push during test, dev DB checks)", () => {
+    const handover = fs.readFileSync(path.join(root, "HANDOVER.md"), "utf-8");
+
+    expect(handover).toMatch(/Membuka Preview Branch untuk Uji Terbatas/i);
+    expect(handover).toMatch(/Vercel Authentication/i);
+    expect(handover).toMatch(/nomor.*uji/i);
+    expect(handover).toMatch(/Jangan\s+.*push`?\s+ke\s+branch/i);
+    expect(handover).toMatch(/db:migrate.*db:rls.*db:verify/is);
+    expect(handover).toMatch(/tidak perlu membuat proyek staging/i);
+  });
 });

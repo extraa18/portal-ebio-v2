@@ -7,6 +7,7 @@ import {
   loans,
   rateLimits,
   telegramNotifications,
+  ticketEvents,
   tickets,
 } from "@/db/schema";
 import { getSettingValue, setSettingValue } from "@/lib/settings";
@@ -130,12 +131,16 @@ export function stripPiiFromPayload(
 }
 
 const ANONYMIZED_TELEGRAM_HTML = "[ANONYMIZED]";
+const ANONYMIZED_INTERNAL_NOTE = "[Catatan dianonimkan]";
+const NEUTRAL_REQUESTER_RETURN_NOTE = "Barang telah dikembalikan beserta foto bukti.";
+const ANONYMIZED_INVENTORY_STATUS_NOTE = "[Catatan status inventaris dianonimkan]";
 
 export interface RetentionRunSummary {
   dryRun: boolean;
   dryRunOnlyEnforced: boolean;
   policy: RetentionPolicy;
   anonymizedTickets: number;
+  anonymizedTicketEvents: number;
   anonymizedTelegramNotifications: number;
   purgedTelegramNotifications: number;
   deletedReturnPhotos: number;
@@ -152,6 +157,7 @@ export interface RetentionLastReport {
   dryRun: boolean;
   dryRunOnlyEnforced: boolean;
   anonymizedTickets: number;
+  anonymizedTicketEvents?: number;
   anonymizedTelegramNotifications: number;
   purgedTelegramNotifications: number;
   deletedReturnPhotos: number;
@@ -185,6 +191,7 @@ function buildRetentionLastReport(
     dryRun: summary.dryRun,
     dryRunOnlyEnforced: summary.dryRunOnlyEnforced,
     anonymizedTickets: summary.anonymizedTickets,
+    anonymizedTicketEvents: summary.anonymizedTicketEvents,
     anonymizedTelegramNotifications: summary.anonymizedTelegramNotifications,
     purgedTelegramNotifications: summary.purgedTelegramNotifications,
     deletedReturnPhotos: summary.deletedReturnPhotos,
@@ -513,6 +520,114 @@ export async function runDataRetentionCleanup(
       });
       anonymizedTickets += 1;
     }
+  }
+
+  // 1a. NEW-03 / D8 & D9 (Option 1A): Anonymize free-text `ticket_events.note` belonging to
+  //     anonymized tickets (`retain_permanently = false`):
+  //     (i)   `type = 'internal_note'` (except token-rotation audit logs) -> `[Catatan dianonimkan]`
+  //     (ii)  `actor_type = 'requester'` & `type <> 'created'` (legacy returnConditionNote copies) -> neutral text
+  //     (iii) `status_changed` on `inventaris` by `admin` with non-standard custom note -> `[Catatan status inventaris dianonimkan]`
+  const ticketIsAnonymizedSql =
+    dryRun && newlyAnonymizedIds.length > 0
+      ? sql`(
+          exists (
+            select 1 from public.tickets t
+            where t.id = ${ticketEvents.ticketId}
+              and t.retain_permanently = false
+              and t.contact_anonymized_at is not null
+          )
+          or ${inArray(ticketEvents.ticketId, newlyAnonymizedIds)}
+        )`
+      : sql`exists (
+          select 1 from public.tickets t
+          where t.id = ${ticketEvents.ticketId}
+            and t.retain_permanently = false
+            and t.contact_anonymized_at is not null
+        )`;
+
+  const invTicketIsAnonymizedSql =
+    dryRun && newlyAnonymizedIds.length > 0
+      ? sql`exists (
+          select 1 from public.tickets t
+          where t.id = ${ticketEvents.ticketId}
+            and t.service = 'inventaris'
+            and t.retain_permanently = false
+            and (t.contact_anonymized_at is not null or ${inArray(ticketEvents.ticketId, newlyAnonymizedIds)})
+        )`
+      : sql`exists (
+          select 1 from public.tickets t
+          where t.id = ${ticketEvents.ticketId}
+            and t.service = 'inventaris'
+            and t.retain_permanently = false
+            and t.contact_anonymized_at is not null
+        )`;
+
+  const internalNoteEventWhere = and(
+    ticketIsAnonymizedSql,
+    eq(ticketEvents.type, "internal_note"),
+    isNotNull(ticketEvents.note),
+    sql`${ticketEvents.note} <> ${ANONYMIZED_INTERNAL_NOTE}`,
+    sql`${ticketEvents.note} not like 'Tautan lacak publik diperbarui oleh %'`,
+  );
+
+  const requesterReturnEventWhere = and(
+    ticketIsAnonymizedSql,
+    eq(ticketEvents.actorType, "requester"),
+    sql`${ticketEvents.type} <> 'created'`,
+    sql`${ticketEvents.note} is distinct from ${NEUTRAL_REQUESTER_RETURN_NOTE}`,
+  );
+
+  const inventoryAdminCustomStatusWhere = and(
+    invTicketIsAnonymizedSql,
+    eq(ticketEvents.type, "status_changed"),
+    eq(ticketEvents.actorType, "admin"),
+    isNotNull(ticketEvents.note),
+    sql`${ticketEvents.note} <> ${ANONYMIZED_INVENTORY_STATUS_NOTE}`,
+    sql`${ticketEvents.note} not like 'Status diubah menjadi %'`,
+    sql`${ticketEvents.note} not like 'Peminjaman disetujui oleh %'`,
+    sql`${ticketEvents.note} not like 'Pengembalian dikonfirmasi oleh %'`,
+    sql`${ticketEvents.note} not like 'Peminjaman dibatalkan oleh %'`,
+  );
+
+  let anonymizedTicketEvents = 0;
+  if (dryRun) {
+    const [cInternal, cReq, cInvAdmin] = await Promise.all([
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(ticketEvents)
+        .where(internalNoteEventWhere),
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(ticketEvents)
+        .where(requesterReturnEventWhere),
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(ticketEvents)
+        .where(inventoryAdminCustomStatusWhere),
+    ]);
+    anonymizedTicketEvents =
+      Number(cInternal[0]?.total ?? 0) +
+      Number(cReq[0]?.total ?? 0) +
+      Number(cInvAdmin[0]?.total ?? 0);
+  } else {
+    const [uInternal, uReq, uInvAdmin] = await Promise.all([
+      db
+        .update(ticketEvents)
+        .set({ note: ANONYMIZED_INTERNAL_NOTE })
+        .where(internalNoteEventWhere)
+        .returning({ id: ticketEvents.id }),
+      db
+        .update(ticketEvents)
+        .set({ note: NEUTRAL_REQUESTER_RETURN_NOTE })
+        .where(requesterReturnEventWhere)
+        .returning({ id: ticketEvents.id }),
+      db
+        .update(ticketEvents)
+        .set({ note: ANONYMIZED_INVENTORY_STATUS_NOTE })
+        .where(inventoryAdminCustomStatusWhere)
+        .returning({ id: ticketEvents.id }),
+    ]);
+    anonymizedTicketEvents = uInternal.length + uReq.length + uInvAdmin.length;
   }
 
   // 1b. F-10: Anonymize `payload_html` and clear `reply_markup` on `telegram_notifications`
@@ -863,6 +978,7 @@ export async function runDataRetentionCleanup(
     dryRunOnlyEnforced,
     policy,
     anonymizedTickets,
+    anonymizedTicketEvents,
     anonymizedTelegramNotifications,
     purgedTelegramNotifications,
     deletedReturnPhotos,

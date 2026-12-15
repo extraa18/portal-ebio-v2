@@ -92,33 +92,11 @@ const REVIEWED_FIELD_DECISIONS: Record<string, { expectedIsPii: boolean; note: s
 };
 
 /**
- * Explicit PII governance registry for free-text columns & payload keys OUTSIDE `forms/configs/*.ts`.
+ * NOTE (NEW-03 / D8 & D9):
+ * Non-form free-text columns (`loans.note`, `loans.return_condition_note`, `ticket_events.note`)
+ * are verified behaviorally against real HTTP `/lacak` + PostgreSQL +181d retention in
+ * `tests/integration/new03-return-note-privacy.test.ts` rather than via a static object literal.
  */
-const NON_FORM_FREE_TEXT_DECISIONS: Record<
-  string,
-  { strippedOnAnonymize: boolean; exposedOnPublicPages: boolean; note: string }
-> = {
-  "loans.note": {
-    strippedOnAnonymize: true,
-    exposedOnPublicPages: false,
-    note: "Catatan bebas peminjaman (sering berisi nama/WA pihak lain); dibersihkan saat anonimisasi 6 bulan",
-  },
-  "loans.return_condition_note": {
-    strippedOnAnonymize: true,
-    exposedOnPublicPages: false,
-    note: "Catatan kondisi pengembalian (sering berisi nama pengembali); dibersihkan saat anonimisasi 6 bulan",
-  },
-  "inventaris.payload.note": {
-    strippedOnAnonymize: true,
-    exposedOnPublicPages: false,
-    note: "Salinan catatan peminjaman di tickets.payload; dibersihkan oleh stripPiiFromPayload",
-  },
-  "ticket_events.note": {
-    strippedOnAnonymize: false,
-    exposedOnPublicPages: true,
-    note: "Riwayat progres (publik bila isPublic=true); catatan pengembalian tidak memuat PII pemohon",
-  },
-};
 
 describe("Form Field & Free-Text PII Governance (F-11)", () => {
   it("never marks any field as both isPii=true and publicSummary=true", () => {
@@ -202,16 +180,8 @@ describe("Form Field & Free-Text PII Governance (F-11)", () => {
     expect(untaggedPiiFields).toEqual([]);
   });
 
-  it("covers free-text fields outside form configs (loans.note, loans.return_condition_note, inventaris.payload.note) in anonymization & public projection", () => {
-    // 1. Registry explicitly documents every non-form free-text column
-    expect(Object.keys(NON_FORM_FREE_TEXT_DECISIONS).sort()).toEqual([
-      "inventaris.payload.note",
-      "loans.note",
-      "loans.return_condition_note",
-      "ticket_events.note",
-    ]);
-
-    // 2. stripPiiFromPayload strips ALL audited PII fields across surat, desain, konsul, and inventaris.note
+  it("strips audited PII keys in stripPiiFromPayload across all services and never embeds returnConditionNote in public ticket_events", () => {
+    // 1. stripPiiFromPayload strips ALL audited PII fields across surat, desain, konsul, and inventaris.note
     const cleanSurat = stripPiiFromPayload("surat", {
       departemen: "MEDFO",
       ditujukanUntuk: "Pak Dosen Rahasia",
@@ -246,9 +216,11 @@ describe("Form Field & Free-Text PII Governance (F-11)", () => {
       borrowDate: "2026-12-01",
     });
 
-    // 3. Retention anonymization clears `loans.note` and `loans.returnConditionNote` in DB
-    const retentionSource = fs.readFileSync(path.resolve("src/modules/admin/retention.ts"), "utf8");
-    expect(retentionSource).toContain("note: null");
-    expect(retentionSource).toContain("returnConditionNote: null");
+    // 2. Static source check: inventory return handler must never interpolate returnConditionNote into public events
+    const inventoryServiceSrc = fs.readFileSync(
+      path.resolve("src/modules/inventory/service.ts"),
+      "utf8",
+    );
+    expect(inventoryServiceSrc).not.toContain("Catatan kondisi: ${");
   });
 });

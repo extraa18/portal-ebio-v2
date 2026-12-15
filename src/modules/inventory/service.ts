@@ -856,6 +856,8 @@ export async function completeInventoryReturn(params: {
       })
       .where(eq(tickets.id, ticketId));
 
+    // D8 / D9 / NEW-03: Public return event MUST stay strictly neutral — `returnConditionNote`
+    // lives only in `loans.return_condition_note` (private to admins & cleared at 180 days).
     await tx.insert(ticketEvents).values({
       ticketId,
       type: "status_changed",
@@ -863,9 +865,7 @@ export async function completeInventoryReturn(params: {
       toStatus: syncedTicketStatus,
       actorType: "requester",
       actorName: "Peminta",
-      note: params.returnConditionNote?.trim()
-        ? `Barang dikembalikan beserta foto bukti. Catatan kondisi: ${params.returnConditionNote.trim()}`
-        : "Barang telah dikembalikan beserta foto bukti.",
+      note: "Barang telah dikembalikan beserta foto bukti.",
       isPublic: true,
     });
 
@@ -958,9 +958,22 @@ export async function adminUpdateLoanStatus(params: {
         actorType: "admin",
         actorAdminId: params.adminId,
         actorName: params.adminName,
-        note: params.note?.trim() || `Peminjaman disetujui oleh ${params.adminName}.`,
+        note: `Peminjaman disetujui oleh ${params.adminName}.`,
         isPublic: true,
       });
+      if (params.note?.trim()) {
+        await tx.insert(ticketEvents).values({
+          ticketId,
+          type: "internal_note",
+          fromStatus: approvedTicketStatus,
+          toStatus: approvedTicketStatus,
+          actorType: "admin",
+          actorAdminId: params.adminId,
+          actorName: params.adminName,
+          note: params.note.trim(),
+          isPublic: false,
+        });
+      }
       return { ok: true, ticketCode: loanRow.ticket_code, newLoanStatus: "borrowed" };
     }
 
@@ -1010,9 +1023,22 @@ export async function adminUpdateLoanStatus(params: {
         actorType: "admin",
         actorAdminId: params.adminId,
         actorName: params.adminName,
-        note: params.note?.trim() || `Pengembalian dikonfirmasi oleh ${params.adminName}.`,
+        note: `Pengembalian dikonfirmasi oleh ${params.adminName}.`,
         isPublic: true,
       });
+      if (params.note?.trim()) {
+        await tx.insert(ticketEvents).values({
+          ticketId,
+          type: "internal_note",
+          fromStatus: returnedTicketStatus,
+          toStatus: returnedTicketStatus,
+          actorType: "admin",
+          actorAdminId: params.adminId,
+          actorName: params.adminName,
+          note: params.note.trim(),
+          isPublic: false,
+        });
+      }
       return { ok: true, ticketCode: loanRow.ticket_code, newLoanStatus: "returned" };
     }
 
@@ -1057,11 +1083,22 @@ export async function adminUpdateLoanStatus(params: {
       actorType: "admin",
       actorAdminId: params.adminId,
       actorName: params.adminName,
-      note:
-        params.note?.trim() ||
-        `Peminjaman dibatalkan oleh ${params.adminName} (stok dikembalikan).`,
+      note: `Peminjaman dibatalkan oleh ${params.adminName} (stok dikembalikan).`,
       isPublic: true,
     });
+    if (params.note?.trim()) {
+      await tx.insert(ticketEvents).values({
+        ticketId,
+        type: "internal_note",
+        fromStatus: cancelledTicketStatus,
+        toStatus: cancelledTicketStatus,
+        actorType: "admin",
+        actorAdminId: params.adminId,
+        actorName: params.adminName,
+        note: params.note.trim(),
+        isPublic: false,
+      });
+    }
     return { ok: true, ticketCode: loanRow.ticket_code, newLoanStatus: "cancelled" };
   });
 }

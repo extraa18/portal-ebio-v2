@@ -29,7 +29,7 @@
     "dotenv": "18.0.10",
     "drizzle-orm": "0.45.4",
     "framer-motion": "15.0.2",
-    "heic2any": "^0.0.4",
+    "heic2any": "0.0.4",
     "lucide-react": "1.90.0",
     "next": "16.5.1",
     "postgres": "4.3.0",
@@ -37,7 +37,7 @@
     "radix-ui": "^1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "sharp": "^0.35.6",
+    "sharp": "0.35.6",
     "tailwind-merge": "3.7.3",
     "zod": "4.6.7"
   },

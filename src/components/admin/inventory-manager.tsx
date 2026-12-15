@@ -26,7 +26,9 @@ import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ACCEPTED_IMAGE_FILE_INPUT,
+  BROWSER_CATALOG_MAX_IMAGE_BYTES,
   compressImageInBrowser,
+  ImageCompressionError,
   isAcceptedBrowserImageFile,
 } from "@/lib/image-compress";
 import { cn } from "@/lib/utils";
@@ -185,11 +187,19 @@ export function InventoryManager({
       const compressed = await compressImageInBrowser(file, {
         maxDimension: 1200,
         targetBytes: 400 * 1024,
+        maxOutputBytes: BROWSER_CATALOG_MAX_IMAGE_BYTES,
       });
       setPhotoFile(compressed);
       setRemovePhoto(false);
-    } catch {
-      setFeedback({ kind: "error", text: "Gagal memproses foto katalog." });
+    } catch (err) {
+      setPhotoFile(null);
+      setFeedback({
+        kind: "error",
+        text:
+          err instanceof ImageCompressionError
+            ? err.message
+            : "Gagal memproses foto katalog. Pilih format JPEG/PNG atau ambil foto ulang.",
+      });
     }
   }
 

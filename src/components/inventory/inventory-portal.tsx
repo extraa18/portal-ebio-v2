@@ -33,7 +33,9 @@ import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ACCEPTED_IMAGE_FILE_INPUT,
+  BROWSER_PROOFS_MAX_IMAGE_BYTES,
   compressImageInBrowser,
+  ImageCompressionError,
   isAcceptedBrowserImageFile,
 } from "@/lib/image-compress";
 import {
@@ -426,6 +428,7 @@ export function InventoryPortal({
       const compressed = await compressImageInBrowser(file, {
         maxDimension: 1440,
         targetBytes: 500 * 1024,
+        maxOutputBytes: BROWSER_PROOFS_MAX_IMAGE_BYTES,
       });
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       const nextPreview = URL.createObjectURL(compressed);
@@ -436,8 +439,16 @@ export function InventoryPortal({
           ? `Dikompres otomatis: ${formatKb(originalSize)} → ${formatKb(compressed.size)}`
           : `Siap diunggah (${formatKb(compressed.size)})`,
       );
-    } catch {
-      setReturnError("Gagal memproses foto. Coba ambil ulang atau pilih foto lain.");
+    } catch (err) {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+      setCompressedFile(null);
+      setCompressionInfo(null);
+      setReturnError(
+        err instanceof ImageCompressionError
+          ? err.message
+          : "Gagal memproses foto. Pilih format JPEG/PNG atau ambil foto ulang.",
+      );
     } finally {
       setCompressing(false);
     }

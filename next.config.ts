@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Keep `sharp` external on server bundles so Next.js/Vercel Output File Tracing
+  // packages native Linux libvips bindings (`@img/sharp-linux-x64`) cleanly without bundling `.node` binaries.
+  serverExternalPackages: ["sharp"],
   images: {
     remotePatterns: [
       {

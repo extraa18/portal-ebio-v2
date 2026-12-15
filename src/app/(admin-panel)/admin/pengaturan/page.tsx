@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminSettingsPage() {
-  const { admin } = await requireAdminPage();
+  const { admin } = await requireAdminPage({ superAdminOnly: true });
   const [settings, adminAccounts, lastRetentionReport] = await Promise.all([
     getAllEditableSettings(),
     listAdminAccounts(),

@@ -20,7 +20,7 @@ function authError(err: unknown) {
 
 export async function GET() {
   try {
-    await requireAdminApi();
+    await requireAdminApi({ superAdminOnly: true });
   } catch (err) {
     return authError(err);
   }

@@ -57,7 +57,7 @@ export default async function AdminPanelLayout({ children }: { children: ReactNo
           </div>
         </div>
 
-        <AdminNavBar />
+        <AdminNavBar isSuperAdmin={admin.role === "admin"} />
       </header>
 
       <main

@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminTelegramPage() {
-  const { admin } = await requireAdminPage();
+  const { admin } = await requireAdminPage({ superAdminOnly: true });
 
   const [routing, notifications] = await Promise.all([
     getTelegramRouting(),

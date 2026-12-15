@@ -139,11 +139,13 @@ export const getAuthenticatedAdmin = cache(async (): Promise<AdminAuthResult> =>
 });
 
 /**
- * Explicit server guard for Admin pages & Server Components (DEC-009).
- * Redirects unauthenticated visitors to /admin/login and non-whitelisted accounts
- * to the friendly /akses-ditolak page.
+ * Explicit server guard for Admin pages & Server Components (DEC-009 / D11).
+ * Redirects unauthenticated visitors to /admin/login, non-whitelisted accounts
+ * to /akses-ditolak, and operators accessing super-admin-only pages to /akses-ditolak?reason=admin_only.
  */
-export async function requireAdminPage(): Promise<{ admin: AdminRow; user: User }> {
+export async function requireAdminPage(options?: {
+  superAdminOnly?: boolean;
+}): Promise<{ admin: AdminRow; user: User }> {
   const result = await getAuthenticatedAdmin();
 
   if (result.status === "unconfigured") {
@@ -154,6 +156,9 @@ export async function requireAdminPage(): Promise<{ admin: AdminRow; user: User 
   }
   if (result.status === "forbidden") {
     redirect("/akses-ditolak");
+  }
+  if (options?.superAdminOnly && result.admin.role !== "admin") {
+    redirect("/akses-ditolak?reason=admin_only");
   }
 
   return { admin: result.admin, user: result.user };

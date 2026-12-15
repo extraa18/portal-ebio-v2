@@ -47,12 +47,14 @@ export default async function AdminHomePage() {
               <span>Rekap &amp; CSV</span>
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admin/pengaturan">
-              <Settings className="size-4" aria-hidden="true" />
-              <span>Pengaturan</span>
-            </Link>
-          </Button>
+          {admin.role === "admin" ? (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/pengaturan">
+                <Settings className="size-4" aria-hidden="true" />
+                <span>Pengaturan</span>
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </section>
 

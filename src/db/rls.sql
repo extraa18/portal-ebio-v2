@@ -121,7 +121,8 @@ grant select on public.inventory_items to anon;
 -- Authenticated admin grants (every row still enforced by RLS `private.is_admin()` / `is_super_admin()`)
 grant select, insert, update, delete on public.admins to authenticated;
 grant select, insert, update, delete on public.settings to authenticated;
-grant select, update, delete on public.tickets to authenticated;
+-- D11: All ticket mutations (status, retain_permanently, public_token) run exclusively via validated server routes (Drizzle)
+grant select on public.tickets to authenticated;
 grant select, insert on public.ticket_events to authenticated;
 grant select on public.telegram_notifications to authenticated;
 grant select, insert, update, delete on public.links to authenticated;
@@ -136,12 +137,12 @@ grant usage, select on all sequences in schema public to authenticated;
 -- 3. Table Policies
 -- =============================================================================
 
--- 3.1 admins (anon: DENY; operator: SELECT; super admin: full CRUD)
+-- 3.1 admins (anon: DENY; operator: DENY; super admin: full CRUD — D11)
 drop policy if exists "admins_select_authenticated" on public.admins;
 create policy "admins_select_authenticated"
   on public.admins for select
   to authenticated
-  using ((select private.is_admin()));
+  using ((select private.is_super_admin()));
 
 drop policy if exists "admins_insert_super_admin" on public.admins;
 create policy "admins_insert_super_admin"
@@ -162,12 +163,12 @@ create policy "admins_delete_super_admin"
   to authenticated
   using ((select private.is_super_admin()));
 
--- 3.2 settings (anon: DENY — public keys served via Next.js server; operator: SELECT; super admin: write)
+-- 3.2 settings (anon: DENY — public keys served via Next.js server; operator: DENY; super admin: CRUD — D11)
 drop policy if exists "settings_select_admin" on public.settings;
 create policy "settings_select_admin"
   on public.settings for select
   to authenticated
-  using ((select private.is_admin()));
+  using ((select private.is_super_admin()));
 
 drop policy if exists "settings_insert_super_admin" on public.settings;
 create policy "settings_insert_super_admin"
@@ -191,7 +192,7 @@ create policy "settings_delete_super_admin"
 -- 3.3 ticket_counters (server/Drizzle transactional access only — DENY anon & authenticated)
 -- Intentionally no permissive policies for anon/authenticated.
 
--- 3.4 tickets (anon: DENY — /lacak/[code] reads sanitized projection server-side; admin: SELECT/UPDATE; super admin: DELETE)
+-- 3.4 tickets (anon: DENY — /lacak/[code] reads sanitized projection server-side; authenticated admin: SELECT only; all writes server-only via Drizzle — D11)
 drop policy if exists "tickets_select_admin" on public.tickets;
 create policy "tickets_select_admin"
   on public.tickets for select
@@ -199,17 +200,7 @@ create policy "tickets_select_admin"
   using ((select private.is_admin()));
 
 drop policy if exists "tickets_update_admin" on public.tickets;
-create policy "tickets_update_admin"
-  on public.tickets for update
-  to authenticated
-  using ((select private.is_admin()))
-  with check ((select private.is_admin()));
-
 drop policy if exists "tickets_delete_super_admin" on public.tickets;
-create policy "tickets_delete_super_admin"
-  on public.tickets for delete
-  to authenticated
-  using ((select private.is_super_admin()));
 
 -- 3.5 ticket_events (anon: DENY — public timeline reads is_public=true server-side; admin: SELECT/INSERT)
 drop policy if exists "ticket_events_select_admin" on public.ticket_events;
@@ -224,12 +215,12 @@ create policy "ticket_events_insert_admin"
   to authenticated
   with check ((select private.is_admin()));
 
--- 3.6 telegram_notifications (anon: DENY; admin: SELECT for monitoring; mutations server-only)
+-- 3.6 telegram_notifications (anon: DENY; operator: DENY; super admin: SELECT for monitoring; mutations server-only — D11)
 drop policy if exists "telegram_notifications_select_admin" on public.telegram_notifications;
 create policy "telegram_notifications_select_admin"
   on public.telegram_notifications for select
   to authenticated
-  using ((select private.is_admin()));
+  using ((select private.is_super_admin()));
 
 -- 3.7 links (anon: DENY — redirects & public creation handled server-side to protect creator_ip_hash; admin: full CRUD)
 drop policy if exists "links_select_admin" on public.links;
@@ -446,11 +437,5 @@ create policy "inventory_proofs_admin_select"
     and (select private.is_admin())
   );
 
+-- D11: Proof deletions run exclusively via server retention/rollback with service_role (never authenticated client)
 drop policy if exists "inventory_proofs_admin_delete" on storage.objects;
-create policy "inventory_proofs_admin_delete"
-  on storage.objects for delete
-  to authenticated
-  using (
-    bucket_id = 'inventory-proofs'
-    and (select private.is_admin())
-  );

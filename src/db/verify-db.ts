@@ -13,7 +13,9 @@ async function verifyDb() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
-  if (!databaseUrl || !directUrl || !supabaseUrl || !publishableKey) {
+  const skipLiveAnonApi = process.env.VERIFY_SKIP_LIVE_ANON_API === "1";
+
+  if (!databaseUrl || !directUrl || (!skipLiveAnonApi && (!supabaseUrl || !publishableKey))) {
     throw new Error("Missing required Supabase / database environment variables in .env.local.");
   }
 
@@ -60,52 +62,82 @@ async function verifyDb() {
   const policyCount = await direct<{ cnt: number }[]>`
     select count(*)::int as cnt from pg_policies where schemaname in ('public', 'storage')
   `;
+  const triggerRows = await direct<{ tgname: string }[]>`
+    select t.tgname
+    from pg_trigger t
+    join pg_class c on c.oid = t.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname = 'tickets'
+      and t.tgname = 'guard_ticket_public_token_change'
+      and not t.tgisinternal
+  `;
+  const guardPublicTokenTriggerPresent = triggerRows.length > 0;
   await direct.end({ timeout: 3 });
 
-  console.log("2) Schema & Storage OK:", {
+  console.log("2) Schema, Trigger & Storage:", {
     publicTables: rlsRows.length,
     rlsDisabled,
     totalPolicies: policyCount[0]?.cnt ?? 0,
+    guard_ticket_public_token_change: guardPublicTokenTriggerPresent,
     buckets,
   });
 
-  // 3. Live anon RLS isolation test via Supabase Data API (publishable key)
-  const anon = createClient(supabaseUrl, publishableKey, {
-    auth: { persistSession: false },
-  });
-  const protectedTables = [
-    "admins",
-    "settings",
-    "ticket_counters",
-    "tickets",
-    "ticket_events",
-    "telegram_notifications",
-    "links",
-    "link_clicks",
-    "link_daily_stats",
-    "loans",
-    "loan_items",
-    "rate_limits",
-  ] as const;
+  if (!guardPublicTokenTriggerPresent) {
+    console.error(
+      "GAGAL: Trigger 'guard_ticket_public_token_change' pada tabel public.tickets tidak ditemukan. Jalankan 'npm run db:rls' terlebih dahulu lalu ulangi 'npm run db:verify'.",
+    );
+  }
 
-  const anonChecks = await Promise.all(
-    protectedTables.map(async (tbl) => {
-      const { data, error } = await anon.from(tbl).select("*").limit(5);
-      return { tbl, rows: data?.length ?? 0, error: error?.code ?? null };
-    }),
-  );
+  let leaks: Array<{ tbl: string; rows: number; error: string | null }> = [];
+  if (skipLiveAnonApi) {
+    console.log(
+      "3) Live Anon RLS Isolation: dilewati (VERIFY_SKIP_LIVE_ANON_API=1 untuk Postgres CI/lokal).",
+    );
+  } else {
+    // 3. Live anon RLS isolation test via Supabase Data API (publishable key)
+    const anon = createClient(supabaseUrl!, publishableKey!, {
+      auth: { persistSession: false },
+    });
+    const protectedTables = [
+      "admins",
+      "settings",
+      "ticket_counters",
+      "tickets",
+      "ticket_events",
+      "telegram_notifications",
+      "links",
+      "link_clicks",
+      "link_daily_stats",
+      "loans",
+      "loan_items",
+      "rate_limits",
+    ] as const;
 
-  const leaks = anonChecks.filter((c) => c.rows > 0);
-  const invCheck = await anon.from("inventory_items").select("id").limit(5);
+    const anonChecks = await Promise.all(
+      protectedTables.map(async (tbl) => {
+        const { data, error } = await anon.from(tbl).select("*").limit(5);
+        return { tbl, rows: data?.length ?? 0, error: error?.code ?? null };
+      }),
+    );
 
-  console.log("3) Live Anon RLS Isolation:", {
-    protectedChecked: anonChecks.length,
-    leaks,
-    publicInventoryReadOk: !invCheck.error,
-    publicInventoryRows: invCheck.data?.length ?? 0,
-  });
+    leaks = anonChecks.filter((c) => c.rows > 0);
+    const invCheck = await anon.from("inventory_items").select("id").limit(5);
 
-  if (leaks.length > 0 || rlsDisabled.length > 0 || buckets.length !== 2) {
+    console.log("3) Live Anon RLS Isolation:", {
+      protectedChecked: anonChecks.length,
+      leaks,
+      publicInventoryReadOk: !invCheck.error,
+      publicInventoryRows: invCheck.data?.length ?? 0,
+    });
+  }
+
+  if (
+    leaks.length > 0 ||
+    rlsDisabled.length > 0 ||
+    buckets.length !== 2 ||
+    !guardPublicTokenTriggerPresent
+  ) {
     process.exit(1);
   }
 }

@@ -53,8 +53,8 @@ Ikuti langkah berurutan ini pada mesin bersih (selalu gunakan proyek **Supabase 
    npm run db:seed
    npm run db:verify
    ```
-   Pastikan output `npm run db:seed` menampilkan `active super-admins: 1` (bukan `0`), dan `npm run db:verify` lulus pada seluruh 13 tabel RLS serta 2 bucket Storage.
-   > **Catatan migrasi `0001_add_ticket_public_token.sql` (database uji lama):** Migrasi `0001` menambahkan kolom `public_token text NOT NULL` + constraint format dan indeks unik secara langsung. Pada database kosong atau CI migrasi berjalan otomatis; namun jika database dev/uji lama masih berisi baris tiket uji dari versi sebelum R5b, kosongkan tiket uji terlebih dahulu dengan menjalankan `TRUNCATE public.tickets CASCADE;` di SQL Editor sebelum menjalankan `npm run db:migrate`.
+   Pastikan output `npm run db:seed` menampilkan `active super-admins: 1` (bukan `0`), dan `npm run db:verify` lulus pada seluruh 13 tabel RLS, trigger penjaga `guard_ticket_public_token_change`, serta 2 bucket Storage.
+   > **Urutan wajib go-live & catatan migrasi `0001_add_ticket_public_token.sql`:** Selalu jalankan berurutan `npm run db:migrate` → `npm run db:rls` → `npm run db:seed` → `npm run db:verify` (`db:verify` otomatis gagal jika trigger `guard_ticket_public_token_change` dari `db:rls` belum terpasang). Migrasi `0001` menambahkan `public_token text NOT NULL` secara langsung; skrip pre-check akan menghentikan `db:migrate` jika tabel `public.tickets` sudah memiliki baris tanpa kolom `public_token`. Jika kamu ragu apakah data tersebut penting, **wajib buat pencadangan (`pg_dump` / backup) terlebih dahulu**. Perintah `TRUNCATE public.tickets CASCADE;` **HANYA** boleh dijalankan pada database pengembangan/uji yang berisi data uji coba (bukan data produksi).
 5. **Jalankan server pengembangan & uji login admin pertama:**
    ```bash
    npm run dev

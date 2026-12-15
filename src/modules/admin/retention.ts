@@ -147,6 +147,7 @@ export interface RetentionRunSummary {
   deletedReturnPhotos: number;
   reconciledOrphanPhotos: number;
   orphanStorageObjects: string[];
+  reconciliationNotices: string[];
   rolledUpClicks: number;
   purgedTickets: number;
   purgedRateLimits: number;
@@ -164,6 +165,7 @@ export interface RetentionLastReport {
   deletedReturnPhotos: number;
   reconciledOrphanPhotos: number;
   orphanStorageObjectsSample: string[];
+  reconciliationNotices?: string[];
   rolledUpClicks: number;
   purgedTickets: number;
   purgedRateLimits: number;
@@ -198,6 +200,7 @@ function buildRetentionLastReport(
     deletedReturnPhotos: summary.deletedReturnPhotos,
     reconciledOrphanPhotos: summary.reconciledOrphanPhotos,
     orphanStorageObjectsSample: summary.orphanStorageObjects.slice(0, 20),
+    reconciliationNotices: summary.reconciliationNotices,
     rolledUpClicks: summary.rolledUpClicks,
     purgedTickets: summary.purgedTickets,
     purgedRateLimits: summary.purgedRateLimits,
@@ -206,10 +209,13 @@ function buildRetentionLastReport(
 
 export const ORPHAN_STORAGE_MIN_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours (F-12 safeguard a)
 export const MAX_ORPHAN_DELETE_PER_RUN = 100; // Batch cap per execution (F-12 safeguard c)
+const STORAGE_LIST_PAGE_SIZE = 500;
+const STORAGE_LIST_MAX_PAGES = 50; // Up to 25,000 objects per bucket
 
 export interface StorageReconciliationResult {
   reconciledOrphanPhotos: number;
   orphanStorageObjects: string[];
+  reconciliationNotices: string[];
 }
 
 export interface StorageReconciliationOptions {
@@ -278,6 +284,41 @@ export async function reconcileOrphanStorageObjects(
   try {
     const supabase = createSupabaseAdminClient();
     const candidates: Array<{ bucket: string; path: string }> = [];
+    const reconciliationNotices: string[] = [];
+
+    type ListedStorageEntry = {
+      name: string;
+      created_at?: string | null;
+      updated_at?: string | null;
+    };
+
+    async function listAllBucketEntries(
+      bucket: string,
+      prefix: string,
+    ): Promise<ListedStorageEntry[] | null> {
+      const collected: ListedStorageEntry[] = [];
+      for (let page = 0; page < STORAGE_LIST_MAX_PAGES; page++) {
+        const offset = page * STORAGE_LIST_PAGE_SIZE;
+        const { data, error } = await supabase.storage
+          .from(bucket)
+          .list(prefix, { limit: STORAGE_LIST_PAGE_SIZE, offset });
+        if (error || !Array.isArray(data)) {
+          logSafeError(
+            `[retention/reconcile] Failed listing ${bucket}/${prefix}:`,
+            error ?? "null",
+          );
+          return null;
+        }
+        const validPage = data.filter(
+          (e) => Boolean(e?.name) && e.name !== ".emptyFolderPlaceholder",
+        );
+        collected.push(...validPage);
+        if (data.length < STORAGE_LIST_PAGE_SIZE) {
+          break;
+        }
+      }
+      return collected;
+    }
 
     // 1. Reconcile `inventory-proofs` (`proofs/` prefix)
     let proofRefs: Set<string> | null = null;
@@ -291,25 +332,25 @@ export async function reconcileOrphanStorageObjects(
     }
 
     if (proofRefs !== null) {
-      const { data: listedProofs, error: proofListErr } = await supabase.storage
-        .from(PROOFS_BUCKET)
-        .list("proofs", { limit: 500 });
+      const validEntries = await listAllBucketEntries(PROOFS_BUCKET, "proofs");
 
-      const validEntries =
-        !proofListErr && Array.isArray(listedProofs)
-          ? listedProofs.filter((e) => Boolean(e?.name) && e.name !== ".emptyFolderPlaceholder")
-          : [];
-
-      // Safeguard (b): abort if bucket has objects while DB reference set is empty
-      if (validEntries.length > 0 && proofRefs.size === 0) {
-        console.warn(
-          "[retention/reconcile] Aborting proofs reconciliation: DB reference set is empty while bucket has objects.",
-        );
-      } else {
-        for (const entry of validEntries) {
-          const fullPath = normalizeListedPath("proofs", entry.name);
-          if (!proofRefs.has(fullPath) && isStorageEntryOlderThanCutoff(entry, ageCutoffMs)) {
-            candidates.push({ bucket: PROOFS_BUCKET, path: fullPath });
+      if (validEntries !== null) {
+        // Safeguard (b): report-only (never delete) when DB reference set is empty while bucket has objects (NEW-12)
+        if (validEntries.length > 0 && proofRefs.size === 0) {
+          const olderCount = validEntries.filter((e) =>
+            isStorageEntryOlderThanCutoff(e, ageCutoffMs),
+          ).length;
+          const notice = `Bucket ${PROOFS_BUCKET} berisi ${validEntries.length} objek (${olderCount} berumur >24 jam), tetapi referensi di database kosong (0 baris). Tidak ada objek yang dihapus otomatis — periksa atau bersihkan secara manual bila memang sisa data lama.`;
+          reconciliationNotices.push(notice);
+          console.warn(
+            "[retention/reconcile] Report-only for proofs: DB reference set is empty while bucket has objects.",
+          );
+        } else {
+          for (const entry of validEntries) {
+            const fullPath = normalizeListedPath("proofs", entry.name);
+            if (!proofRefs.has(fullPath) && isStorageEntryOlderThanCutoff(entry, ageCutoffMs)) {
+              candidates.push({ bucket: PROOFS_BUCKET, path: fullPath });
+            }
           }
         }
       }
@@ -327,25 +368,25 @@ export async function reconcileOrphanStorageObjects(
     }
 
     if (catalogRefs !== null) {
-      const { data: listedCatalog, error: catalogListErr } = await supabase.storage
-        .from(CATALOG_BUCKET)
-        .list("items", { limit: 500 });
+      const validEntries = await listAllBucketEntries(CATALOG_BUCKET, "items");
 
-      const validEntries =
-        !catalogListErr && Array.isArray(listedCatalog)
-          ? listedCatalog.filter((e) => Boolean(e?.name) && e.name !== ".emptyFolderPlaceholder")
-          : [];
-
-      // Safeguard (b): abort if bucket has objects while DB reference set is empty
-      if (validEntries.length > 0 && catalogRefs.size === 0) {
-        console.warn(
-          "[retention/reconcile] Aborting catalog reconciliation: DB reference set is empty while bucket has objects.",
-        );
-      } else {
-        for (const entry of validEntries) {
-          const fullPath = normalizeListedPath("items", entry.name);
-          if (!catalogRefs.has(fullPath) && isStorageEntryOlderThanCutoff(entry, ageCutoffMs)) {
-            candidates.push({ bucket: CATALOG_BUCKET, path: fullPath });
+      if (validEntries !== null) {
+        // Safeguard (b): report-only (never delete) when DB reference set is empty while bucket has objects (NEW-12)
+        if (validEntries.length > 0 && catalogRefs.size === 0) {
+          const olderCount = validEntries.filter((e) =>
+            isStorageEntryOlderThanCutoff(e, ageCutoffMs),
+          ).length;
+          const notice = `Bucket ${CATALOG_BUCKET} berisi ${validEntries.length} objek (${olderCount} berumur >24 jam), tetapi referensi di database kosong (0 baris). Tidak ada objek yang dihapus otomatis — periksa atau bersihkan secara manual bila memang sisa data lama.`;
+          reconciliationNotices.push(notice);
+          console.warn(
+            "[retention/reconcile] Report-only for catalog: DB reference set is empty while bucket has objects.",
+          );
+        } else {
+          for (const entry of validEntries) {
+            const fullPath = normalizeListedPath("items", entry.name);
+            if (!catalogRefs.has(fullPath) && isStorageEntryOlderThanCutoff(entry, ageCutoffMs)) {
+              candidates.push({ bucket: CATALOG_BUCKET, path: fullPath });
+            }
           }
         }
       }
@@ -360,6 +401,7 @@ export async function reconcileOrphanStorageObjects(
       return {
         reconciledOrphanPhotos: batch.length,
         orphanStorageObjects,
+        reconciliationNotices,
       };
     }
 
@@ -387,10 +429,11 @@ export async function reconcileOrphanStorageObjects(
     return {
       reconciledOrphanPhotos: deletedCount,
       orphanStorageObjects,
+      reconciliationNotices,
     };
   } catch (err) {
     logSafeError("[retention/reconcile] Storage reconciliation skipped:", err);
-    return { reconciledOrphanPhotos: 0, orphanStorageObjects: [] };
+    return { reconciledOrphanPhotos: 0, orphanStorageObjects: [], reconciliationNotices: [] };
   }
 }
 
@@ -982,6 +1025,7 @@ export async function runDataRetentionCleanup(
     deletedReturnPhotos,
     reconciledOrphanPhotos: reconciliation.reconciledOrphanPhotos,
     orphanStorageObjects: reconciliation.orphanStorageObjects,
+    reconciliationNotices: reconciliation.reconciliationNotices,
     rolledUpClicks,
     purgedTickets,
     purgedRateLimits,

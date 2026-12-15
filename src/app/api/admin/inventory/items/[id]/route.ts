@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin";
-import { deleteInventoryItem, updateInventoryItem } from "@/modules/inventory/service";
-import { uploadCatalogPhoto } from "@/modules/inventory/storage";
+import { logSafeError } from "@/lib/safe-log";
+import {
+  deleteInventoryItem,
+  doesInventoryItemExist,
+  updateInventoryItem,
+} from "@/modules/inventory/service";
+import { deleteCatalogPhoto, uploadCatalogPhoto } from "@/modules/inventory/storage";
 import { updateInventoryItemSchema } from "@/modules/inventory/types";
 
 function authError(err: unknown) {
@@ -32,7 +37,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
   const contentType = request.headers.get("content-type") ?? "";
   let rawFields: Record<string, unknown> = {};
-  let photoPath: string | null | undefined;
+  let pendingPhotoFile: File | null = null;
+  let removePhotoRequested = false;
 
   if (contentType.includes("multipart/form-data")) {
     const formData = await request.formData();
@@ -51,13 +57,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     const photo = formData.get("photo");
     if (photo instanceof File && (photo.size > 0 || photo.name.trim().length > 0)) {
-      const uploaded = await uploadCatalogPhoto(photo);
-      if (!uploaded.ok) {
-        return NextResponse.json({ ok: false, message: uploaded.message }, { status: 400 });
-      }
-      photoPath = uploaded.path;
+      pendingPhotoFile = photo;
     } else if (rawFields.removePhoto === true) {
-      photoPath = null;
+      removePhotoRequested = true;
     }
   } else {
     try {
@@ -66,10 +68,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ ok: false, message: "Format JSON tidak valid." }, { status: 400 });
     }
     if (rawFields.removePhoto === true) {
-      photoPath = null;
+      removePhotoRequested = true;
     }
   }
 
+  // NEW-12: Validate schema BEFORE uploading any photo to Storage
   const parsed = updateInventoryItemSchema.safeParse(rawFields);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
@@ -79,20 +82,53 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     );
   }
 
-  const updated = await updateInventoryItem(itemId, {
-    ...parsed.data,
-    ...(photoPath !== undefined ? { photoPath } : {}),
-  });
-
-  if (!updated) {
+  // NEW-12: Verify item existence BEFORE uploading any photo to Storage
+  const exists = await doesInventoryItemExist(itemId);
+  if (!exists) {
     return NextResponse.json({ ok: false, message: "Barang tidak ditemukan." }, { status: 404 });
   }
 
-  return NextResponse.json({
-    ok: true,
-    item: updated,
-    message: `Barang "${updated.name}" diperbarui.`,
-  });
+  let uploadedPhotoPath: string | null = null;
+  let photoPath: string | null | undefined;
+  if (pendingPhotoFile) {
+    const uploaded = await uploadCatalogPhoto(pendingPhotoFile);
+    if (!uploaded.ok) {
+      return NextResponse.json({ ok: false, message: uploaded.message }, { status: 400 });
+    }
+    uploadedPhotoPath = uploaded.path;
+    photoPath = uploaded.path;
+  } else if (removePhotoRequested) {
+    photoPath = null;
+  }
+
+  try {
+    const updated = await updateInventoryItem(itemId, {
+      ...parsed.data,
+      ...(photoPath !== undefined ? { photoPath } : {}),
+    });
+
+    if (!updated) {
+      if (uploadedPhotoPath) {
+        await deleteCatalogPhoto(uploadedPhotoPath);
+      }
+      return NextResponse.json({ ok: false, message: "Barang tidak ditemukan." }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      item: updated,
+      message: `Barang "${updated.name}" diperbarui.`,
+    });
+  } catch (err) {
+    if (uploadedPhotoPath) {
+      await deleteCatalogPhoto(uploadedPhotoPath);
+    }
+    logSafeError("[PATCH /api/admin/inventory/items/[id]] Failed updating inventory item:", err);
+    return NextResponse.json(
+      { ok: false, message: "Gagal memperbarui barang katalog saat ini. Coba lagi sebentar." },
+      { status: 500 },
+    );
+  }
 }
 
 export async function DELETE(_request: NextRequest, context: RouteContext) {

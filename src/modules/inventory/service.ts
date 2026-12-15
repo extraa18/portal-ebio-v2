@@ -214,6 +214,16 @@ export async function createInventoryItem(params: {
   };
 }
 
+export async function doesInventoryItemExist(itemId: number): Promise<boolean> {
+  const db = getDb();
+  const [existing] = await db
+    .select({ id: inventoryItems.id })
+    .from(inventoryItems)
+    .where(eq(inventoryItems.id, itemId))
+    .limit(1);
+  return Boolean(existing);
+}
+
 export async function updateInventoryItem(
   itemId: number,
   patch: {

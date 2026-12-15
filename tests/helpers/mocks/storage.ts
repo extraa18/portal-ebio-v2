@@ -138,16 +138,30 @@ export function createSupabaseStorageMock(): SupabaseStorageMockController {
     if (method === "POST" && listMatch) {
       const bucket = decodeURIComponent(listMatch[1] ?? "");
       let prefix = "";
+      let limit = 100;
+      let offset = 0;
       if (init?.body) {
         try {
-          const parsed = JSON.parse(String(init.body)) as { prefix?: string };
+          const parsed = JSON.parse(String(init.body)) as {
+            prefix?: string;
+            limit?: number;
+            offset?: number;
+          };
           prefix = (parsed.prefix ?? "").replace(/^\/+/, "");
+          if (typeof parsed.limit === "number" && parsed.limit > 0) {
+            limit = Math.min(parsed.limit, 500);
+          }
+          if (typeof parsed.offset === "number" && parsed.offset >= 0) {
+            offset = parsed.offset;
+          }
         } catch {
           prefix = "";
         }
       }
       const items = [...objects.values()]
         .filter((obj) => obj.bucket === bucket && (!prefix || obj.path.startsWith(prefix)))
+        .sort((a, b) => a.path.localeCompare(b.path))
+        .slice(offset, offset + limit)
         .map((obj) => ({
           name: prefix ? obj.path.slice(prefix.length).replace(/^\/+/, "") : obj.path,
           id: `mock-${obj.path}`,

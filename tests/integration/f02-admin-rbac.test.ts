@@ -232,6 +232,33 @@ describe("F-02 — Admin API RBAC & Exhaustive Guard Scanner", () => {
         expectedAdminStatus: number[];
       }> = [
         {
+          name: "GET /api/admin/admins (D11)",
+          call: () =>
+            invokeRouteHandler(
+              getAdminAdmins,
+              createNextRequest("/api/admin/admins", { method: "GET" }),
+            ),
+          expectedAdminStatus: [200],
+        },
+        {
+          name: "GET /api/admin/settings (D11)",
+          call: () =>
+            invokeRouteHandler(
+              getAdminSettings,
+              createNextRequest("/api/admin/settings", { method: "GET" }),
+            ),
+          expectedAdminStatus: [200],
+        },
+        {
+          name: "GET /api/admin/telegram/routing (D11)",
+          call: () =>
+            invokeRouteHandler(
+              getTelegramRouting,
+              createNextRequest("/api/admin/telegram/routing", { method: "GET" }),
+            ),
+          expectedAdminStatus: [200],
+        },
+        {
           name: "PUT /api/admin/telegram/routing (F-02)",
           call: () =>
             invokeRouteHandler(
@@ -442,30 +469,6 @@ describe("F-02 — Admin API RBAC & Exhaustive Guard Scanner", () => {
         name: string;
         call: (roleTag: string) => Promise<{ status: number }>;
       }> = [
-        {
-          name: "GET /api/admin/admins",
-          call: () =>
-            invokeRouteHandler(
-              getAdminAdmins,
-              createNextRequest("/api/admin/admins", { method: "GET" }),
-            ),
-        },
-        {
-          name: "GET /api/admin/settings",
-          call: () =>
-            invokeRouteHandler(
-              getAdminSettings,
-              createNextRequest("/api/admin/settings", { method: "GET" }),
-            ),
-        },
-        {
-          name: "GET /api/admin/telegram/routing",
-          call: () =>
-            invokeRouteHandler(
-              getTelegramRouting,
-              createNextRequest("/api/admin/telegram/routing", { method: "GET" }),
-            ),
-        },
         {
           name: "GET /api/admin/inventory/policy",
           call: () =>

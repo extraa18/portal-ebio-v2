@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import { POST as adminCreateItemPost } from "@/app/api/admin/inventory/items/route";
 import { POST as publicReturnPost } from "@/app/api/inventory/returns/route";
 import { getDb } from "@/db";
@@ -18,55 +19,70 @@ import { asAdmin } from "../helpers/auth";
 import { resetAndSeedTestDb } from "../helpers/db";
 import { testFetchMocks } from "../helpers/mocks/fetch-router";
 
-function makeValidJpegBytes(totalSize = 64): Uint8Array<ArrayBuffer> {
-  const size = Math.max(totalSize, 16);
-  const bytes = new Uint8Array(size);
-  // SOI + APP0 (JFIF) header + SOS + EOI
-  bytes.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x06, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xda], 0);
-  bytes[size - 2] = 0xff;
-  bytes[size - 1] = 0xd9;
-  return bytes;
+async function makeRealJpegBytes(minBytes = 1024): Promise<Uint8Array<ArrayBuffer>> {
+  if (minBytes <= 1024) {
+    const buf = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: { r: 16, g: 74, b: 123 } },
+    })
+      .jpeg({ quality: 85 })
+      .toBuffer();
+    return new Uint8Array(buf);
+  }
+  const width = 900;
+  const height = 900;
+  const raw = Buffer.alloc(width * height * 3);
+  let seed = 0x12345678;
+  for (let i = 0; i < raw.length; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    raw[i] = (seed >>> 24) & 0xff;
+  }
+  let buf = await sharp(raw, { raw: { width, height, channels: 3 } })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  if (buf.byteLength < minBytes) {
+    const padChunks: Buffer[] = [buf.subarray(0, 2)];
+    let remaining = minBytes - buf.byteLength;
+    while (remaining > 0) {
+      const chunkLen = Math.min(remaining, 60_000);
+      const segLen = chunkLen + 2;
+      padChunks.push(
+        Buffer.from([0xff, 0xfe, (segLen >> 8) & 0xff, segLen & 0xff]),
+        Buffer.alloc(chunkLen, 0x41),
+      );
+      remaining -= chunkLen;
+    }
+    padChunks.push(buf.subarray(2));
+    buf = Buffer.concat(padChunks);
+  }
+  return new Uint8Array(buf);
 }
 
-function makeJpegWithExifSecret(secret: string): Uint8Array<ArrayBuffer> {
-  const payload = new TextEncoder().encode(`Exif\0\0${secret}`);
-  const app1Len = payload.length + 2;
-  const app1Header = new Uint8Array([0xff, 0xe1, (app1Len >> 8) & 0xff, app1Len & 0xff]);
-  const jfif = new Uint8Array([0xff, 0xe0, 0x00, 0x06, 0x4a, 0x46, 0x49, 0x46]);
-  const sosAndBody = new Uint8Array([
-    0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0xaa, 0xbb, 0xff, 0xd9,
-  ]);
-  const out = new Uint8Array(
-    2 + jfif.length + app1Header.length + payload.length + sosAndBody.length,
-  );
-  let offset = 0;
-  out.set([0xff, 0xd8], offset);
-  offset += 2;
-  out.set(jfif, offset);
-  offset += jfif.length;
-  out.set(app1Header, offset);
-  offset += app1Header.length;
-  out.set(payload, offset);
-  offset += payload.length;
-  out.set(sosAndBody, offset);
-  return out;
+async function makeJpegWithExifSecret(secret: string): Promise<Uint8Array<ArrayBuffer>> {
+  const buf = await sharp({
+    create: { width: 32, height: 32, channels: 3, background: { r: 16, g: 74, b: 123 } },
+  })
+    .jpeg({ quality: 85 })
+    .withExif({ IFD0: { ImageDescription: secret, Make: "TestCam" } })
+    .toBuffer();
+  return new Uint8Array(buf);
 }
 
-function makeValidPngBytes(): Uint8Array<ArrayBuffer> {
-  // 8-byte PNG signature + minimal IHDR + IEND
-  return new Uint8Array([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
-    0xde, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-  ]);
+async function makeValidPngBytes(): Promise<Uint8Array<ArrayBuffer>> {
+  const buf = await sharp({
+    create: { width: 16, height: 16, channels: 4, background: { r: 242, g: 193, b: 0, alpha: 1 } },
+  })
+    .png()
+    .toBuffer();
+  return new Uint8Array(buf);
 }
 
-function makeValidWebpBytes(): Uint8Array<ArrayBuffer> {
-  // RIFF <size> WEBP VP8X minimal header
-  return new Uint8Array([
-    0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
-    0x0e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  ]);
+async function makeValidWebpBytes(): Promise<Uint8Array<ArrayBuffer>> {
+  const buf = await sharp({
+    create: { width: 16, height: 16, channels: 3, background: { r: 16, g: 74, b: 123 } },
+  })
+    .webp({ quality: 85 })
+    .toBuffer();
+  return new Uint8Array(buf);
 }
 
 function makeExeRenamedJpg(): File {
@@ -164,10 +180,10 @@ describe("F-04 — Server-Side Image Magic Bytes, Bucket Size Limits & Metadata 
   });
 
   it("enforces exact bucket limits (2 MB catalog, 3 MB proofs) and rejects 4 MB files before calling storage", async () => {
-    const fourMbJpeg = new File([makeValidJpegBytes(4 * 1024 * 1024)], "huge.jpg", {
+    const fourMbJpeg = new File([new Uint8Array(4 * 1024 * 1024)], "huge.jpg", {
       type: "image/jpeg",
     });
-    const twoPointFiveMbJpeg = new File([makeValidJpegBytes(2.5 * 1024 * 1024)], "mid.jpg", {
+    const twoPointFiveMbJpeg = new File([await makeRealJpegBytes(2.5 * 1024 * 1024)], "mid.jpg", {
       type: "image/jpeg",
     });
 
@@ -203,7 +219,7 @@ describe("F-04 — Server-Side Image Magic Bytes, Bucket Size Limits & Metadata 
 
   it("accepts valid JPEG, PNG, and WebP magic bytes and strips JPEG EXIF metadata on upload", async () => {
     const exifSecret = "GPS_LAT_7_2819_SECRET_META";
-    const jpegWithExifBytes = makeJpegWithExifSecret(exifSecret);
+    const jpegWithExifBytes = await makeJpegWithExifSecret(exifSecret);
     const stripped = stripImageMetadata(Buffer.from(jpegWithExifBytes), "image/jpeg");
     expect(stripped.toString("latin1")).not.toContain(exifSecret);
     expect(stripped[0]).toBe(0xff);
@@ -212,12 +228,14 @@ describe("F-04 — Server-Side Image Magic Bytes, Bucket Size Limits & Metadata 
     const jpegWithExif = new File([jpegWithExifBytes], "camera.jpg", {
       type: "image/jpeg",
     });
-    const pngFile = new File([makeValidPngBytes()], "thumb.png", { type: "image/png" });
-    const webpFile = new File([makeValidWebpBytes()], "photo.webp", { type: "image/webp" });
+    const pngFile = new File([await makeValidPngBytes()], "thumb.png", { type: "image/png" });
+    const webpFile = new File([await makeValidWebpBytes()], "photo.webp", { type: "image/webp" });
 
     // Even if client sends mismatched extension/mime (e.g. PNG bytes labeled image/jpeg),
     // server detects PNG magic bytes and stores with .png + image/png
-    const pngLabeledJpg = new File([makeValidPngBytes()], "spoof.jpg", { type: "image/jpeg" });
+    const pngLabeledJpg = new File([await makeValidPngBytes()], "spoof.jpg", {
+      type: "image/jpeg",
+    });
 
     const r1 = await uploadReturnProofPhoto(10, jpegWithExif);
     expect(r1.ok).toBe(true);
@@ -258,10 +276,7 @@ describe("F-04 — Server-Side Image Magic Bytes, Bucket Size Limits & Metadata 
       ["exe-as-jpg", makeExeRenamedJpg()],
       ["svg-script-as-jpg", makeSvgScriptRenamedJpg()],
       ["empty-0b", makeEmptyFile()],
-      [
-        "4mb-jpeg",
-        new File([makeValidJpegBytes(4 * 1024 * 1024)], "big.jpg", { type: "image/jpeg" }),
-      ],
+      ["4mb-jpeg", new File([new Uint8Array(4 * 1024 * 1024)], "big.jpg", { type: "image/jpeg" })],
     ] as const) {
       const formData = new FormData();
       formData.set("loanId", String(loanId));

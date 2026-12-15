@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import sharp from "sharp";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export const CATALOG_BUCKET = "inventory-catalog";
@@ -191,6 +192,90 @@ export function validateUploadedImageFile(
   return { ok: true, mimeType: matched.mimeType, ext: matched.ext };
 }
 
+const MAX_SERVER_IMAGE_DIMENSION = 1600;
+const MAX_SERVER_INPUT_PIXELS = 25_000_000;
+
+/**
+ * Decodes pixels strictly with `sharp` (`failOn: "error"`), rejects polyglot/corrupt/truncated
+ * payloads, auto-orients per EXIF, bounds dimensions to 1600px, and re-encodes fresh pixels
+ * without any EXIF/XMP/GPS/IPTC metadata across JPEG, PNG, and WebP (NEW-06).
+ */
+async function reencodeAndStripImage(
+  rawBuffer: Buffer,
+  detected: { mimeType: AllowedImageMime; ext: AllowedImageExt },
+  maxBytes: number,
+): Promise<{ ok: true; buffer: Buffer } | { ok: false; message: string }> {
+  try {
+    const pipeline = sharp(rawBuffer, {
+      failOn: "error",
+      limitInputPixels: MAX_SERVER_INPUT_PIXELS,
+      animated: false,
+    });
+    const metadata = await pipeline.metadata();
+    const expectedSharpFormat =
+      detected.mimeType === "image/jpeg"
+        ? "jpeg"
+        : detected.mimeType === "image/png"
+          ? "png"
+          : "webp";
+
+    if (
+      metadata.format !== expectedSharpFormat ||
+      !metadata.width ||
+      !metadata.height ||
+      metadata.width <= 0 ||
+      metadata.height <= 0
+    ) {
+      return {
+        ok: false,
+        message: "Isi file tidak dikenali sebagai gambar JPG, PNG, atau WebP yang valid.",
+      };
+    }
+
+    const base = sharp(rawBuffer, {
+      failOn: "error",
+      limitInputPixels: MAX_SERVER_INPUT_PIXELS,
+      animated: false,
+    })
+      .rotate()
+      .resize({
+        width: MAX_SERVER_IMAGE_DIMENSION,
+        height: MAX_SERVER_IMAGE_DIMENSION,
+        fit: "inside",
+        withoutEnlargement: true,
+      });
+
+    let encoded: Buffer;
+    if (detected.mimeType === "image/jpeg") {
+      encoded = await base.jpeg({ quality: 84, mozjpeg: true }).toBuffer();
+    } else if (detected.mimeType === "image/png") {
+      encoded = await base.png({ compressionLevel: 9 }).toBuffer();
+    } else {
+      encoded = await base.webp({ quality: 84 }).toBuffer();
+    }
+
+    if (encoded.byteLength <= 0) {
+      return {
+        ok: false,
+        message: "Isi file tidak dikenali sebagai gambar JPG, PNG, atau WebP yang valid.",
+      };
+    }
+    if (encoded.byteLength > maxBytes) {
+      return {
+        ok: false,
+        message: `Ukuran file foto melebihi batas maksimal ${formatMaxSizeLabel(maxBytes)}. Kompres atau pilih foto lain.`,
+      };
+    }
+
+    return { ok: true, buffer: encoded };
+  } catch {
+    return {
+      ok: false,
+      message: "Isi file gambar rusak atau tidak valid. Unggah foto JPG, PNG, atau WebP asli.",
+    };
+  }
+}
+
 export async function validateUploadedImageBytes(
   file: File,
   maxBytes: number,
@@ -236,10 +321,14 @@ export async function validateUploadedImageBytes(
     };
   }
 
-  const cleanBuffer = stripImageMetadata(rawBuffer, detected.mimeType);
+  const reencoded = await reencodeAndStripImage(rawBuffer, detected, maxBytes);
+  if (!reencoded.ok) {
+    return reencoded;
+  }
+
   return {
     ok: true,
-    buffer: cleanBuffer,
+    buffer: reencoded.buffer,
     mimeType: detected.mimeType,
     ext: detected.ext,
   };

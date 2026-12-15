@@ -24,7 +24,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
-import { compressImageInBrowser } from "@/lib/image-compress";
+import {
+  ACCEPTED_IMAGE_FILE_INPUT,
+  compressImageInBrowser,
+  isAcceptedBrowserImageFile,
+} from "@/lib/image-compress";
 import { cn } from "@/lib/utils";
 import {
   ITEM_CONDITION_LABELS,
@@ -170,6 +174,13 @@ export function InventoryManager({
   async function handleItemPhotoPick(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!isAcceptedBrowserImageFile(file)) {
+      setFeedback({
+        kind: "error",
+        text: "Format foto katalog harus JPG, PNG, WebP, atau HEIC iPhone.",
+      });
+      return;
+    }
     try {
       const compressed = await compressImageInBrowser(file, {
         maxDimension: 1200,
@@ -539,7 +550,7 @@ export function InventoryManager({
                     <Input
                       id="adm-photo"
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      accept={ACCEPTED_IMAGE_FILE_INPUT}
                       onChange={handleItemPhotoPick}
                     />
                     {editingItem?.photoUrl && !photoFile ? (

@@ -31,7 +31,11 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
 import { Input } from "@/components/ui/input";
 import { StatusBadge, type BadgeStatusKey } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
-import { compressImageInBrowser } from "@/lib/image-compress";
+import {
+  ACCEPTED_IMAGE_FILE_INPUT,
+  compressImageInBrowser,
+  isAcceptedBrowserImageFile,
+} from "@/lib/image-compress";
 import {
   clearAllSavedFormData,
   parseExpiringRecord,
@@ -411,8 +415,8 @@ export function InventoryPortal({
     setReturnError(null);
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setReturnError("Pilih file gambar (JPG, PNG, atau WebP) sebagai foto bukti.");
+    if (!isAcceptedBrowserImageFile(file)) {
+      setReturnError("Pilih file gambar (JPG, PNG, WebP, atau HEIC iPhone) sebagai foto bukti.");
       return;
     }
 
@@ -1354,7 +1358,7 @@ export function InventoryPortal({
                     <input
                       id="return-photo-input"
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      accept={ACCEPTED_IMAGE_FILE_INPUT}
                       onChange={handlePhotoPick}
                       className="sr-only"
                     />

@@ -16,6 +16,13 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getServiceFormConfig } from "@/modules/forms/registry";
 import { getPiiFieldNames, getTodayWibDateString } from "@/modules/forms/validators";
 import { CATALOG_BUCKET, PROOFS_BUCKET } from "@/modules/inventory/storage";
+import {
+  ANONYMIZED_INTERNAL_NOTE,
+  ANONYMIZED_INVENTORY_STATUS_NOTE,
+  INVENTORY_ADMIN_STANDARD_STATUS_NOTE_LIKES,
+  REQUESTER_RETURN_EVENT_NOTE,
+  TOKEN_ROTATION_EVENT_NOTE_LIKE,
+} from "@/modules/tickets/event-notes";
 import { TERMINAL_TICKET_STATUSES } from "@/modules/tickets/status";
 import type { ServiceType } from "@/types";
 
@@ -132,9 +139,6 @@ export function stripPiiFromPayload(
 }
 
 const ANONYMIZED_TELEGRAM_HTML = "[ANONYMIZED]";
-const ANONYMIZED_INTERNAL_NOTE = "[Catatan dianonimkan]";
-const NEUTRAL_REQUESTER_RETURN_NOTE = "Barang telah dikembalikan beserta foto bukti.";
-const ANONYMIZED_INVENTORY_STATUS_NOTE = "[Catatan status inventaris dianonimkan]";
 
 export interface RetentionRunSummary {
   dryRun: boolean;
@@ -608,14 +612,14 @@ export async function runDataRetentionCleanup(
     eq(ticketEvents.type, "internal_note"),
     isNotNull(ticketEvents.note),
     sql`${ticketEvents.note} <> ${ANONYMIZED_INTERNAL_NOTE}`,
-    sql`${ticketEvents.note} not like 'Tautan lacak publik diperbarui oleh %'`,
+    sql`${ticketEvents.note} not like ${TOKEN_ROTATION_EVENT_NOTE_LIKE}`,
   );
 
   const requesterReturnEventWhere = and(
     ticketIsAnonymizedSql,
     eq(ticketEvents.actorType, "requester"),
     sql`${ticketEvents.type} <> 'created'`,
-    sql`${ticketEvents.note} is distinct from ${NEUTRAL_REQUESTER_RETURN_NOTE}`,
+    sql`${ticketEvents.note} is distinct from ${REQUESTER_RETURN_EVENT_NOTE}`,
   );
 
   const inventoryAdminCustomStatusWhere = and(
@@ -624,10 +628,9 @@ export async function runDataRetentionCleanup(
     eq(ticketEvents.actorType, "admin"),
     isNotNull(ticketEvents.note),
     sql`${ticketEvents.note} <> ${ANONYMIZED_INVENTORY_STATUS_NOTE}`,
-    sql`${ticketEvents.note} not like 'Status diubah menjadi %'`,
-    sql`${ticketEvents.note} not like 'Peminjaman disetujui oleh %'`,
-    sql`${ticketEvents.note} not like 'Pengembalian dikonfirmasi oleh %'`,
-    sql`${ticketEvents.note} not like 'Peminjaman dibatalkan oleh %'`,
+    ...INVENTORY_ADMIN_STANDARD_STATUS_NOTE_LIKES.map(
+      (pattern) => sql`${ticketEvents.note} not like ${pattern}`,
+    ),
   );
 
   let anonymizedTicketEvents = 0;
@@ -659,7 +662,7 @@ export async function runDataRetentionCleanup(
         .returning({ id: ticketEvents.id }),
       db
         .update(ticketEvents)
-        .set({ note: NEUTRAL_REQUESTER_RETURN_NOTE })
+        .set({ note: REQUESTER_RETURN_EVENT_NOTE })
         .where(requesterReturnEventWhere)
         .returning({ id: ticketEvents.id }),
       db

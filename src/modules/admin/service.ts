@@ -17,6 +17,10 @@ import { isValidCalendarDate } from "@/lib/date-utils";
 import { safeZodText, sanitizeUserText } from "@/lib/text-sanitize";
 import { getSettingValue, setSettingValuesBatch } from "@/lib/settings";
 import { getServiceFormConfig } from "@/modules/forms/registry";
+import {
+  formatAdminStatusChangedEventNote,
+  formatTokenRotationEventNote,
+} from "@/modules/tickets/event-notes";
 import { isTerminalTicketStatus, isTicketTransitionAllowed } from "@/modules/tickets/status";
 import type { FormOptionItem } from "@/modules/forms/types";
 import { getTodayWibDateString } from "@/modules/forms/validators";
@@ -525,7 +529,7 @@ export async function updateAdminTicket(params: {
         actorType: "admin",
         actorAdminId: params.admin.id,
         actorName: params.admin.name,
-        note: `Status diubah menjadi ${nextStatus} oleh ${params.admin.name}.`,
+        note: formatAdminStatusChangedEventNote(nextStatus, params.admin.name),
         isPublic: true,
       });
     }
@@ -713,7 +717,7 @@ export async function rotateTicketPublicToken(params: {
       actorType: "admin",
       actorAdminId: params.admin.id,
       actorName: params.admin.name,
-      note: `Tautan lacak publik diperbarui oleh ${params.admin.name} (tautan lama dinonaktifkan).`,
+      note: formatTokenRotationEventNote(params.admin.name),
       isPublic: false,
     });
 

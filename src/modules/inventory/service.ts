@@ -25,6 +25,12 @@ import {
   getTelegramRouting,
   processTelegramRetryQueue,
 } from "@/modules/telegram/queue";
+import {
+  formatLoanApprovedEventNote,
+  formatLoanCancelledEventNote,
+  formatLoanReturnConfirmedEventNote,
+  REQUESTER_RETURN_EVENT_NOTE,
+} from "@/modules/tickets/event-notes";
 import { buildWhatsAppLink, type WhatsAppLinkPayload } from "@/modules/tickets/message-template";
 import {
   formatTicketCode,
@@ -875,7 +881,7 @@ export async function completeInventoryReturn(params: {
       toStatus: syncedTicketStatus,
       actorType: "requester",
       actorName: "Peminta",
-      note: "Barang telah dikembalikan beserta foto bukti.",
+      note: REQUESTER_RETURN_EVENT_NOTE,
       isPublic: true,
     });
 
@@ -968,7 +974,7 @@ export async function adminUpdateLoanStatus(params: {
         actorType: "admin",
         actorAdminId: params.adminId,
         actorName: params.adminName,
-        note: `Peminjaman disetujui oleh ${params.adminName}.`,
+        note: formatLoanApprovedEventNote(params.adminName),
         isPublic: true,
       });
       if (params.note?.trim()) {
@@ -1033,7 +1039,7 @@ export async function adminUpdateLoanStatus(params: {
         actorType: "admin",
         actorAdminId: params.adminId,
         actorName: params.adminName,
-        note: `Pengembalian dikonfirmasi oleh ${params.adminName}.`,
+        note: formatLoanReturnConfirmedEventNote(params.adminName),
         isPublic: true,
       });
       if (params.note?.trim()) {
@@ -1093,7 +1099,7 @@ export async function adminUpdateLoanStatus(params: {
       actorType: "admin",
       actorAdminId: params.adminId,
       actorName: params.adminName,
-      note: `Peminjaman dibatalkan oleh ${params.adminName} (stok dikembalikan).`,
+      note: formatLoanCancelledEventNote(params.adminName),
       isPublic: true,
     });
     if (params.note?.trim()) {

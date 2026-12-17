@@ -391,6 +391,54 @@ Wajib selesaikan seluruh daftar ini sebelum membuka portal produksi untuk anggot
 - [ ] **Pasang backup berkala & pemantau uptime:** Siapkan jadwal backup/ekspor rutin yang **sudah pernah diuji pemulihannya** di proyek kosong, serta pasang pemantau gratis (mis. UptimeRobot / Cron-job.org) ke `GET /api/health` dengan notifikasi ke Telegram pengurus.
 - [ ] **Tinjau dry-run lalu matikan Mode Laporan Saja:** Buka `/admin/pengaturan` → tab **Shortener & Retensi**, jalankan dan baca hasil **Simulasi Dry-Run Retensi** terlebih dahulu. Setelah angka dan daftar arsip _Tahan Data_ dipastikan aman, matikan saklar **Mode Laporan Saja (Dry-Run Only)** (dan pastikan `RETENTION_DRY_RUN_ONLY` di Vercel tidak disetel `true`).
 
+### 7.0 Checklist Konfigurasi Vercel Production, OAuth, Webhook & Diagnosis Cepat
+
+#### A. Daftar Environment Variables di Vercel Production (Nama Saja — Tanpa Nilai)
+
+- **Wajib — `NEXT_PUBLIC_*` (tertanam saat `next build`; setiap perubahan WAJIB Redeploy tanpa Build Cache):**
+  - `NEXT_PUBLIC_APP_URL` — URL kanonik produksi (`https://<domain-prod>` tanpa `/` di akhir); satu-satunya penentu domain pada tautan lacak, shortlink/QR, WA, Telegram, webhook, dan metadata OG.
+  - `NEXT_PUBLIC_SUPABASE_URL` — URL proyek Supabase target.
+  - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — Publishable (`anon`) key Supabase target.
+- **Wajib — Server-Only (JANGAN pernah diberi awalan `NEXT_PUBLIC_`):**
+  - `DATABASE_URL` — URI PostgreSQL Supabase **Transaction Pooler (port `6543`, `?pgbouncer=true`)**.
+  - `SUPABASE_SERVICE_ROLE_KEY` — Kunci `service_role` untuk Storage (`inventory-proofs` & `inventory-catalog`).
+  - `IP_HASH_SALT` — String acak min. 16 karakter (disarankan `openssl rand -hex 32`), bukan placeholder.
+  - `CRON_SECRET` — String acak min. 16 karakter (disarankan `openssl rand -hex 32`), bukan placeholder.
+- **Wajib hanya bila Bot Telegram diaktifkan — Server-Only:**
+  - `TELEGRAM_BOT_TOKEN` — Token dari `@BotFather`.
+  - `TELEGRAM_WEBHOOK_SECRET` — Token rahasia acak (karakter `[A-Za-z0-9_-]`, disarankan 32+ karakter) untuk header `X-Telegram-Bot-Api-Secret-Token`.
+- **Opsional — Server-Only (boleh kosong):**
+  - `RETENTION_DRY_RUN_ONLY` _(setel `true` untuk mengunci keras mode dry-run, disarankan selama uji dengan DB dev)_
+  - `HEALTHCHECK_RETENTION_PING_URL`, `HEALTHCHECK_OVERDUE_PING_URL`
+  - `TELEGRAM_GROUP_PACE_PER_MINUTE` _(bawaan `18`)_
+  - `GLOBAL_TICKETS_PER_HOUR_LIMIT` _(`120`)_, `GLOBAL_UPLOADS_PER_HOUR_LIMIT` _(`60`)_, `GLOBAL_SHORTENER_PER_HOUR_LIMIT` _(`120`)_
+- **Tidak perlu di Vercel runtime (khusus CLI lokal / dashboard Supabase):** `DIRECT_URL` (khusus `db:migrate`/`db:rls`/`db:seed`/`db:verify`), `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `SEED_INITIAL_ADMIN_EMAIL`, `SEED_INITIAL_ADMIN_NAME`.
+
+#### B. Supabase Auth URL Configuration (Production)
+
+Di **Supabase Dashboard → Authentication → URL Configuration**:
+
+- **Site URL:** `https://<DOMAIN_PRODUCTION>` _(persis sama dengan `NEXT_PUBLIC_APP_URL`, tanpa `/` di akhir)_.
+- **Redirect URLs:** wajib cantumkan `https://<DOMAIN_PRODUCTION>/auth/callback` _(opsional tambahkan `https://<DOMAIN_PRODUCTION>/**`)_.
+
+#### C. Syarat Bot & Pemasangan Webhook Telegram di Production
+
+- **Syarat bot:** jadikan bot **Admin Grup** pada grup CP bertopik (**Topics** aktif); **Privacy Mode** bawaan (`Enabled`) sudah cukup karena bot hanya memproses perintah `/` (`/id`, `/status`, `/bantuan`) dan klik tombol inline (`allowed_updates: ["message", "callback_query"]`); pastikan `TELEGRAM_BOT_TOKEN` & `TELEGRAM_WEBHOOK_SECRET` sudah terpasang lalu Redeploy.
+- **Langkah:** Login sebagai **Admin Penuh** ke `https://<DOMAIN_PRODUCTION>/admin/telegram` → klik **Cek Koneksi Bot** → klik **Pasang Webhook Otomatis** (mendaftarkan `https://<DOMAIN_PRODUCTION>/api/telegram/webhook`) → kirim `/id` di tiap topik grup sebagai Admin Grup Telegram → simpan routing & klik **Kirim Pesan Uji**.
+
+#### D. Diagnosis Cepat Bila Variabel Production Kosong / Placeholder
+
+| Variabel Kosong / Placeholder                                       | Fitur yang Gagal & Gejala Terlihat                                                                                                                                                                               |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`                                               | **`next build` gagal** (`getAppUrl()` melempar error di Production). Bila nilainya masih domain lama sebelum Redeploy, seluruh shortlink/QR, link lacak WA/Telegram, dan target webhook mengarah ke domain lama. |
+| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Login Google di `/admin/login` gagal (_"Konfigurasi Supabase Auth belum lengkap"_), `/admin/*` menolak sesi, dan seluruh akses Storage gagal.                                                                    |
+| `DATABASE_URL`                                                      | `GET /api/health` → `503 {"database":"unreachable"}`; `/lacak/*` → HTML statis `503`; form, shortener, dan `/admin` gagal koneksi DB.                                                                            |
+| `SUPABASE_SERVICE_ROLE_KEY`                                         | Unggah foto bukti/katalog, buka foto bukti (`GET .../proof`), dan hapus foto di cron retensi gagal (`500`); fitur non-Storage tetap jalan.                                                                       |
+| `IP_HASH_SALT`                                                      | Pengajuan tiket, pinjaman/pengembalian, shortener, dan rate limit `/lacak` gagal **HTTP `503` `SERVER_CONFIG_ERROR`** generik (penyebab detail tercatat di Vercel Function Logs); `/api/health` tetap `200`.     |
+| `CRON_SECRET`                                                       | Semua `/api/cron/*` mengembalikan **HTTP `503` `SERVER_CONFIG_ERROR`** (detail di Vercel Logs); jadwal harian tidak berjalan.                                                                                    |
+| `TELEGRAM_BOT_TOKEN`                                                | Web tetap normal; notifikasi Telegram tidak terkirim; aksi di `/admin/telegram` mengembalikan `400`.                                                                                                             |
+| `TELEGRAM_WEBHOOK_SECRET`                                           | **Pasang Webhook Otomatis** ditolak (`400`); semua panggilan masuk `POST /api/telegram/webhook` dibalas **`401 Unauthorized webhook`** sehingga tombol `Ambil`/`Selesai` dan `/id`/`/status` tidak merespons.    |
+
 ### 7.1 Panduan Uji Vercel Preview (Menggunakan Proyek Supabase Dev)
 
 Sebelum menggabungkan perbaikan ke produksi, jalankan uji langsung pada URL **Vercel Preview** (dari branch `fix/audit-fase2`) dengan memastikan seluruh **Preview Environment Variables** di Vercel menunjuk **khusus ke proyek Supabase Dev** (bukan produksi) dan bot Telegram dev (atau kosong).

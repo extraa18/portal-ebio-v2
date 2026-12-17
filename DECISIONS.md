@@ -538,6 +538,17 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
+### DEC-033 — Minimisasi Kolom Sensitif Ekspor CSV Operator vs Ekspor Lengkap Admin Penuh (D12)
+
+- **Tanggal:** 2026-12-17
+- **Tahap:** Pra-R11 (Keputusan D12)
+- **Status:** Ditetapkan (disetujui sebelum penerapan)
+- **Keputusan:**
+  1. **`GET /api/admin/export/tickets`:** Peran `operator` hanya menerima 11 kolom operasional (`Kode Tiket`, `Layanan`, `Status`, `Departemen`, `Judul / Kegiatan`, `Penanggung Jawab`, `Penangani CP`, `Batas Tanggal`, `Tahan Data`, `Tanggal Masuk (UTC)`, `Tanggal Selesai (UTC)`) tanpa kolom kontak/WA maupun NRP, dan `queryAdminTickets` tidak mengambil `payload` untuk `operator`. Peran `admin` penuh menerima 14 kolom lengkap termasuk `Kontak / WA Peminta`, `NRP PJ`, dan `NRP Ketupel` (dengan label `(dianonimkan)` bila kontak telah dianonimkan, serta seluruh sel tetap melalui sanitasi anti-formula CSV `buildCsvDocument`).
+  2. **`GET /api/admin/export/loans`:** Peran `operator` menerima 10 kolom operasional inventaris tanpa kolom kontak/WA peminjam. Peran `admin` penuh menerima 11 kolom lengkap termasuk `Kontak / WA Peminjam` (dengan label `(dianonimkan)` bila telah dianonimkan).
+
+---
+
 ## Ringkasan Status Seluruh Tahap
 
 - **Tahap 1A–1B:** Inisialisasi, skema 13 tabel + RLS, Google OAuth + whitelist, Design System & Beranda — **Selesai**

@@ -12,8 +12,10 @@ function parseExportLimit(raw: string | null): number {
 }
 
 export async function GET(request: NextRequest) {
+  let isSuperAdmin = false;
   try {
-    await requireAdminApi();
+    const { admin } = await requireAdminApi();
+    isSuperAdmin = admin.role === "admin";
   } catch (err) {
     const code = err instanceof Error ? err.message : "AUTH_UNAUTHORIZED";
     const status = code === "AUTH_FORBIDDEN" || code === "AUTH_SUPER_ADMIN_REQUIRED" ? 403 : 401;
@@ -29,18 +31,40 @@ export async function GET(request: NextRequest) {
     maxLimit: ADMIN_LOANS_CSV_EXPORT_MAX_ROWS,
   });
 
-  const rows: Array<Array<string>> = result.items.map((l) => [
-    l.ticketCode,
-    l.effectiveStatus,
-    l.department ?? "",
-    l.purpose,
-    l.borrowerName ?? "(dianonimkan)",
-    l.borrowDate,
-    l.dueDate,
-    l.items.map((i) => `${i.itemName} (${i.qty}x)`).join("; "),
-    l.returnedAt ?? "",
-    l.returnConditionNote ?? "",
-  ]);
+  // D12: Operators receive operational loan columns only (no borrower WA contact).
+  // Super-admins receive the full 11-column export including `Kontak / WA Peminjam`.
+  const csvHeaders = [
+    "Kode Tiket",
+    "Status Efektif",
+    "Departemen",
+    "Keperluan Proker",
+    "Penanggung Jawab",
+    "Tanggal Pinjam",
+    "Tanggal Kembali",
+    "Daftar Barang",
+    "Waktu Dikembalikan (UTC)",
+    "Catatan Kondisi",
+    ...(isSuperAdmin ? ["Kontak / WA Peminjam"] : []),
+  ];
+
+  const rows: Array<Array<string>> = result.items.map((l) => {
+    const baseRow = [
+      l.ticketCode,
+      l.effectiveStatus,
+      l.department ?? "",
+      l.purpose,
+      l.borrowerName ?? "(dianonimkan)",
+      l.borrowDate,
+      l.dueDate,
+      l.items.map((i) => `${i.itemName} (${i.qty}x)`).join("; "),
+      l.returnedAt ?? "",
+      l.returnConditionNote ?? "",
+    ];
+    if (!isSuperAdmin) {
+      return baseRow;
+    }
+    return [...baseRow, l.borrowerContact ?? "(dianonimkan)"];
+  });
 
   const headers: Record<string, string> = {
     "Content-Type": "text/csv; charset=utf-8",
@@ -55,24 +79,14 @@ export async function GET(request: NextRequest) {
   if (result.truncated) {
     const warning = `Ekspor terpotong: menampilkan ${result.items.length} dari ${result.totalCount} total peminjaman (batas ${result.limit} baris). Persempit filter status atau kata kunci agar seluruh data terekspor utuh.`;
     headers["X-Export-Warning"] = warning;
-    rows.push(["[PERINGATAN: EKSPOR TERPOTONG]", warning, "", "", "", "", "", "", "", ""]);
+    rows.push([
+      "[PERINGATAN: EKSPOR TERPOTONG]",
+      warning,
+      ...Array<string>(csvHeaders.length - 2).fill(""),
+    ]);
   }
 
-  const csv = buildCsvDocument(
-    [
-      "Kode Tiket",
-      "Status Efektif",
-      "Departemen",
-      "Keperluan Proker",
-      "Penanggung Jawab",
-      "Tanggal Pinjam",
-      "Tanggal Kembali",
-      "Daftar Barang",
-      "Waktu Dikembalikan (UTC)",
-      "Catatan Kondisi",
-    ],
-    rows,
-  );
+  const csv = buildCsvDocument(csvHeaders, rows);
 
   return new NextResponse(csv, { status: 200, headers });
 }

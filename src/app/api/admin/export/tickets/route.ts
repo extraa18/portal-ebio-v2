@@ -11,9 +11,20 @@ function parseExportLimit(raw: string | null): number {
   return Math.min(Math.max(parsed, 1), ADMIN_CSV_EXPORT_MAX_ROWS);
 }
 
+function readPayloadString(
+  payload: Record<string, unknown> | null | undefined,
+  key: string,
+): string {
+  if (!payload) return "";
+  const val = payload[key];
+  return typeof val === "string" ? val : "";
+}
+
 export async function GET(request: NextRequest) {
+  let isSuperAdmin = false;
   try {
-    await requireAdminApi();
+    const { admin } = await requireAdminApi();
+    isSuperAdmin = admin.role === "admin";
   } catch (err) {
     const code = err instanceof Error ? err.message : "AUTH_UNAUTHORIZED";
     const status = code === "AUTH_FORBIDDEN" || code === "AUTH_SUPER_ADMIN_REQUIRED" ? 403 : 401;
@@ -31,21 +42,53 @@ export async function GET(request: NextRequest) {
     q: sp.get("q") ?? undefined,
     limit: exportLimit,
     maxLimit: ADMIN_CSV_EXPORT_MAX_ROWS,
+    includePayload: isSuperAdmin,
   });
 
-  const rows: Array<Array<string>> = result.items.map((t) => [
-    t.code,
-    t.service,
-    t.status,
-    t.department ?? "",
-    t.title,
-    t.requesterName ?? "(dianonimkan)",
-    t.assignedName ?? "",
-    t.dueDate ?? "",
-    t.retainPermanently ? "Ya" : "Tidak",
-    t.createdAt,
-    t.completedAt ?? "",
-  ]);
+  // D12: Operators receive operational columns only (no WA contact, NRP PJ, or NRP Ketupel).
+  // Super-admins receive the full 14-column export including contact & NRP fields.
+  const csvHeaders = [
+    "Kode Tiket",
+    "Layanan",
+    "Status",
+    "Departemen",
+    "Judul / Kegiatan",
+    "Penanggung Jawab",
+    "Penangani CP",
+    "Batas Tanggal",
+    "Tahan Data",
+    "Tanggal Masuk (UTC)",
+    "Tanggal Selesai (UTC)",
+    ...(isSuperAdmin ? ["Kontak / WA Peminta", "NRP PJ", "NRP Ketupel"] : []),
+  ];
+
+  const rows: Array<Array<string>> = result.items.map((t) => {
+    const baseRow = [
+      t.code,
+      t.service,
+      t.status,
+      t.department ?? "",
+      t.title,
+      t.requesterName ?? "(dianonimkan)",
+      t.assignedName ?? "",
+      t.dueDate ?? "",
+      t.retainPermanently ? "Ya" : "Tidak",
+      t.createdAt,
+      t.completedAt ?? "",
+    ];
+    if (!isSuperAdmin) {
+      return baseRow;
+    }
+    const contactDisplay = t.contactAnonymizedAt
+      ? "(dianonimkan)"
+      : (t.requesterContact ?? "(dianonimkan)");
+    return [
+      ...baseRow,
+      contactDisplay,
+      readPayloadString(t.payload, "nrpPj"),
+      readPayloadString(t.payload, "nrpKetupel"),
+    ];
+  });
 
   const headers: Record<string, string> = {
     "Content-Type": "text/csv; charset=utf-8",
@@ -60,25 +103,14 @@ export async function GET(request: NextRequest) {
   if (result.truncated) {
     const warning = `Ekspor terpotong: menampilkan ${result.items.length} dari ${result.totalCount} total tiket (batas ${result.limit} baris). Persempit rentang tanggal atau filter layanan agar seluruh data terekspor utuh.`;
     headers["X-Export-Warning"] = warning;
-    rows.push(["[PERINGATAN: EKSPOR TERPOTONG]", warning, "", "", "", "", "", "", "", "", ""]);
+    rows.push([
+      "[PERINGATAN: EKSPOR TERPOTONG]",
+      warning,
+      ...Array<string>(csvHeaders.length - 2).fill(""),
+    ]);
   }
 
-  const csv = buildCsvDocument(
-    [
-      "Kode Tiket",
-      "Layanan",
-      "Status",
-      "Departemen",
-      "Judul / Kegiatan",
-      "Penanggung Jawab",
-      "Penangani CP",
-      "Batas Tanggal",
-      "Tahan Data",
-      "Tanggal Masuk (UTC)",
-      "Tanggal Selesai (UTC)",
-    ],
-    rows,
-  );
+  const csv = buildCsvDocument(csvHeaders, rows);
 
   return new NextResponse(csv, { status: 200, headers });
 }

@@ -538,14 +538,17 @@ Dokumen ini mencatat seluruh keputusan arsitektur, database, desain visual, keam
 
 ---
 
-### DEC-033 — Minimisasi Kolom Sensitif Ekspor CSV Operator vs Ekspor Lengkap Admin Penuh (D12)
+### DEC-033 — Minimisasi Data Ekspor CSV: Tanpa Kontak/NRP untuk Semua Peran & `Catatan Kondisi` Khusus Admin Penuh (D12)
 
 - **Tanggal:** 2026-12-17
-- **Tahap:** Pra-R11 (Keputusan D12)
-- **Status:** Ditetapkan (disetujui sebelum penerapan)
+- **Tahap:** Pra-R11 (Keputusan D12 — dikoreksi demi prinsip minimisasi data)
+- **Status:** Ditetapkan
+- **Alasan (Koreksi Prinsip Minimisasi Data):**
+  - Ekspor CSV (`GET /api/admin/export/tickets` dan `GET /api/admin/export/loans`) sebelumnya memang tidak pernah memuat nomor WA/kontak maupun NRP peminta. Menambahkan kolom kontak/NRP untuk admin penuh justru memperluas permukaan paparan PII secara tidak perlu (karena salinan CSV mudah diunduh, dibagikan, atau tersimpan lama di perangkat lokal pengurus).
+  - Oleh karena itu, prinsip yang dikunci adalah **tidak ada peran mana pun** (`operator` maupun `admin` penuh) yang memperoleh kolom kontak/WA atau NRP di ekspor CSV; `queryAdminTickets` tidak pernah mengambil kolom `payload` untuk keperluan daftar maupun ekspor.
 - **Keputusan:**
-  1. **`GET /api/admin/export/tickets`:** Peran `operator` hanya menerima 11 kolom operasional (`Kode Tiket`, `Layanan`, `Status`, `Departemen`, `Judul / Kegiatan`, `Penanggung Jawab`, `Penangani CP`, `Batas Tanggal`, `Tahan Data`, `Tanggal Masuk (UTC)`, `Tanggal Selesai (UTC)`) tanpa kolom kontak/WA maupun NRP, dan `queryAdminTickets` tidak mengambil `payload` untuk `operator`. Peran `admin` penuh menerima 14 kolom lengkap termasuk `Kontak / WA Peminta`, `NRP PJ`, dan `NRP Ketupel` (dengan label `(dianonimkan)` bila kontak telah dianonimkan, serta seluruh sel tetap melalui sanitasi anti-formula CSV `buildCsvDocument`).
-  2. **`GET /api/admin/export/loans`:** Peran `operator` menerima 10 kolom operasional inventaris tanpa kolom kontak/WA peminjam. Peran `admin` penuh menerima 11 kolom lengkap termasuk `Kontak / WA Peminjam` (dengan label `(dianonimkan)` bila telah dianonimkan).
+  1. **`GET /api/admin/export/tickets`:** Baik `operator` maupun `admin` penuh menerima tepat 11 kolom operasional (`Kode Tiket`, `Layanan`, `Status`, `Departemen`, `Judul / Kegiatan`, `Penanggung Jawab`, `Penangani CP`, `Batas Tanggal`, `Tahan Data`, `Tanggal Masuk (UTC)`, `Tanggal Selesai (UTC)`) — **nol** kolom WA, kontak, NRP PJ, maupun NRP Ketupel.
+  2. **`GET /api/admin/export/loans`:** Tidak memuat kolom kontak/WA peminjam bagi peran mana pun. Kolom teks bebas `Catatan Kondisi` (`loans.return_condition_note`, selaras D8) dibatasi **khusus `admin` penuh** (10 kolom, menampilkan `(dianonimkan)` bila tiket/pinjaman telah melewati retensi 180 hari); `operator` menerima 9 kolom operasional tanpa `Catatan Kondisi`.
 
 ---
 

@@ -115,6 +115,7 @@ export interface AdminLoanView extends PublicLoanView {
   borrowerContact: string | null;
   note: string | null;
   returnConditionNote: string | null;
+  contactAnonymizedAt: string | null;
   hasReturnPhoto: boolean;
   returnPhotoDeleted: boolean;
 }

@@ -166,8 +166,6 @@ export interface AdminTicketListItem {
   contactAnonymizedAt: string | null;
   createdAt: string;
   completedAt: string | null;
-  /** Populated only when explicitly requested by super-admin CSV export (`includePayload: true`, D12). */
-  payload?: Record<string, unknown> | null;
 }
 
 export const ADMIN_CSV_EXPORT_MAX_ROWS = 5_000;
@@ -194,7 +192,6 @@ export async function queryAdminTickets(filters?: {
   limit?: number;
   offset?: number;
   maxLimit?: number;
-  includePayload?: boolean;
 }): Promise<AdminTicketQueryResult> {
   const db = getDb();
   const maxAllowed = Math.min(Math.max(filters?.maxLimit ?? 500, 1), ADMIN_CSV_EXPORT_MAX_ROWS);
@@ -237,59 +234,33 @@ export async function queryAdminTickets(filters?: {
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const includePayload = filters?.includePayload === true;
-
   const [countResult, rows] = await Promise.all([
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(tickets)
       .where(whereClause),
-    includePayload
-      ? db
-          .select({
-            id: tickets.id,
-            code: tickets.code,
-            service: tickets.service,
-            status: tickets.status,
-            title: tickets.title,
-            department: tickets.department,
-            requesterName: tickets.requesterName,
-            requesterContact: tickets.requesterContact,
-            assignedName: tickets.assignedName,
-            dueDate: tickets.dueDate,
-            retainPermanently: tickets.retainPermanently,
-            contactAnonymizedAt: tickets.contactAnonymizedAt,
-            createdAt: tickets.createdAt,
-            completedAt: tickets.completedAt,
-            payload: tickets.payload,
-          })
-          .from(tickets)
-          .where(whereClause)
-          .orderBy(desc(tickets.createdAt), desc(tickets.id))
-          .limit(limit)
-          .offset(offset)
-      : db
-          .select({
-            id: tickets.id,
-            code: tickets.code,
-            service: tickets.service,
-            status: tickets.status,
-            title: tickets.title,
-            department: tickets.department,
-            requesterName: tickets.requesterName,
-            requesterContact: tickets.requesterContact,
-            assignedName: tickets.assignedName,
-            dueDate: tickets.dueDate,
-            retainPermanently: tickets.retainPermanently,
-            contactAnonymizedAt: tickets.contactAnonymizedAt,
-            createdAt: tickets.createdAt,
-            completedAt: tickets.completedAt,
-          })
-          .from(tickets)
-          .where(whereClause)
-          .orderBy(desc(tickets.createdAt), desc(tickets.id))
-          .limit(limit)
-          .offset(offset),
+    db
+      .select({
+        id: tickets.id,
+        code: tickets.code,
+        service: tickets.service,
+        status: tickets.status,
+        title: tickets.title,
+        department: tickets.department,
+        requesterName: tickets.requesterName,
+        requesterContact: tickets.requesterContact,
+        assignedName: tickets.assignedName,
+        dueDate: tickets.dueDate,
+        retainPermanently: tickets.retainPermanently,
+        contactAnonymizedAt: tickets.contactAnonymizedAt,
+        createdAt: tickets.createdAt,
+        completedAt: tickets.completedAt,
+      })
+      .from(tickets)
+      .where(whereClause)
+      .orderBy(desc(tickets.createdAt), desc(tickets.id))
+      .limit(limit)
+      .offset(offset),
   ]);
 
   const totalCount = Number(countResult[0]?.total ?? 0);
@@ -298,14 +269,6 @@ export async function queryAdminTickets(filters?: {
     contactAnonymizedAt: r.contactAnonymizedAt ? r.contactAnonymizedAt.toISOString() : null,
     createdAt: r.createdAt.toISOString(),
     completedAt: r.completedAt ? r.completedAt.toISOString() : null,
-    ...("payload" in r
-      ? {
-          payload:
-            r.payload && typeof r.payload === "object" && !Array.isArray(r.payload)
-              ? (r.payload as Record<string, unknown>)
-              : null,
-        }
-      : {}),
   }));
 
   return {

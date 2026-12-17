@@ -31,8 +31,8 @@ export async function GET(request: NextRequest) {
     maxLimit: ADMIN_LOANS_CSV_EXPORT_MAX_ROWS,
   });
 
-  // D12: Operators receive operational loan columns only (no borrower WA contact).
-  // Super-admins receive the full 11-column export including `Kontak / WA Peminjam`.
+  // D12 (data minimization): CSV export NEVER includes borrower WA/contact for ANY role.
+  // `Catatan Kondisi` (free-text return note, D8) is restricted strictly to super-admins.
   const csvHeaders = [
     "Kode Tiket",
     "Status Efektif",
@@ -43,8 +43,7 @@ export async function GET(request: NextRequest) {
     "Tanggal Kembali",
     "Daftar Barang",
     "Waktu Dikembalikan (UTC)",
-    "Catatan Kondisi",
-    ...(isSuperAdmin ? ["Kontak / WA Peminjam"] : []),
+    ...(isSuperAdmin ? ["Catatan Kondisi"] : []),
   ];
 
   const rows: Array<Array<string>> = result.items.map((l) => {
@@ -58,12 +57,14 @@ export async function GET(request: NextRequest) {
       l.dueDate,
       l.items.map((i) => `${i.itemName} (${i.qty}x)`).join("; "),
       l.returnedAt ?? "",
-      l.returnConditionNote ?? "",
     ];
     if (!isSuperAdmin) {
       return baseRow;
     }
-    return [...baseRow, l.borrowerContact ?? "(dianonimkan)"];
+    const isAnonymized =
+      l.contactAnonymizedAt !== null || (l.borrowerName === null && l.borrowerContact === null);
+    const conditionDisplay = isAnonymized ? "(dianonimkan)" : (l.returnConditionNote ?? "");
+    return [...baseRow, conditionDisplay];
   });
 
   const headers: Record<string, string> = {

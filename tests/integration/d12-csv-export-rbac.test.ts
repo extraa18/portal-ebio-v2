@@ -64,22 +64,22 @@ function parseCsvRows(csvText: string): string[][] {
   return rows;
 }
 
-describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; Super-Admin gets full export)", () => {
+const FORBIDDEN_SENSITIVE_HEADER_RE = /\b(wa|whatsapp|nrp|kontak|hp|telepon|phone)\b/i;
+
+describe("D12 — CSV Data Minimization (Zero WA/NRP/contact for ALL roles; Catatan Kondisi super-admin-only)", () => {
   const CANARY_SURAT_WA_RAW = "081299988877";
   const CANARY_SURAT_WA_NORM = "6281299988877";
   const CANARY_NRP_PJ = "3124609911";
   const CANARY_NRP_KETUPEL = "3124609922";
   const CANARY_LOAN_WA_RAW = "081277766655";
   const CANARY_LOAN_WA_NORM = "6281277766655";
+  const CANARY_CONDITION_NOTE = "Lensa sedikit tergores, konfirmasi ke Budi 081255544433";
 
   beforeEach(async () => {
     await resetAndSeedTestDb();
   });
 
-  it("omits Kontak/WA Peminta, NRP PJ, and NRP Ketupel for operator on export/tickets while returning full 14 columns for super-admin", async () => {
-    const db = getDb();
-
-    // Ticket 1: active Surat ticket containing WA, NRP PJ, and NRP Ketupel canaries
+  it("never exposes WA, NRP, or contact columns or canary values on export/tickets for EITHER operator or super-admin", async () => {
     const res1 = await invokeRouteHandler<{
       ok: boolean;
       result: { ticket: { id: number; code: string } };
@@ -92,7 +92,7 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
           values: {
             departemen: "MEDFO",
             jenisSurat: "Undangan",
-            namaKegiatan: "Seminar D12 Aktif",
+            namaKegiatan: "Seminar D12 Minimisasi 1",
             ditujukanUntuk: "Wadir PENS",
             tanggalAcara: futureDateIso(10),
             tempat: "Ruang 101",
@@ -108,9 +108,7 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
       }),
     );
     expect(res1.status).toBe(201);
-    const created1 = (await res1.json()).result;
 
-    // Ticket 2: already-anonymized Surat ticket to verify `(dianonimkan)` rendering & truncation padding
     const res2 = await invokeRouteHandler<{
       ok: boolean;
       result: { ticket: { id: number; code: string } };
@@ -123,46 +121,24 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
           values: {
             departemen: "PSDM",
             jenisSurat: "Undangan",
-            namaKegiatan: "Seminar D12 Teranonimkan",
+            namaKegiatan: "Seminar D12 Minimisasi 2",
             ditujukanUntuk: "Kabag Umum",
             tanggalAcara: futureDateIso(12),
             tempat: "Aula",
             tanpaJamKhusus: true,
             deadlineSurat: futureDateIso(7),
-            namaPj: "Lama Terhapus",
+            namaPj: "Sinta Canari",
             nrpPj: "3124601111",
             kontakPj: "081211112222",
-            namaKetupel: "Ketupel Lama",
+            namaKetupel: "Ketupel Canari",
             nrpKetupel: "3124601112",
           },
         },
       }),
     );
     expect(res2.status).toBe(201);
-    const created2 = (await res2.json()).result;
 
-    await db
-      .update(tickets)
-      .set({
-        requesterName: null,
-        requesterContact: null,
-        payload: { departemen: "PSDM", namaKegiatan: "Seminar D12 Teranonimkan" },
-        contactAnonymizedAt: sql`now()`,
-      })
-      .where(eq(tickets.id, created2.ticket.id));
-
-    // --- 1. OPERATOR: strictly 11 non-sensitive columns, ZERO WA/NRP anywhere in CSV ---
-    asOperator();
-    const opRes = await invokeRouteHandler(
-      getAdminExportTickets,
-      createNextRequest("/api/admin/export/tickets", { method: "GET" }),
-    );
-    expect(opRes.status).toBe(200);
-    const opText = await opRes.text();
-    const opRows = parseCsvRows(opText);
-    const opHeader = opRows[0]!;
-
-    expect(opHeader).toEqual([
+    const expectedTicketHeaders = [
       "Kode Tiket",
       "Layanan",
       "Status",
@@ -174,93 +150,63 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
       "Tahan Data",
       "Tanggal Masuk (UTC)",
       "Tanggal Selesai (UTC)",
-    ]);
-    expect(opHeader).not.toContain("Kontak / WA Peminta");
-    expect(opHeader).not.toContain("NRP PJ");
-    expect(opHeader).not.toContain("NRP Ketupel");
+    ];
 
-    // Zero sensitive values anywhere in operator CSV body
-    expect(opText).not.toContain(CANARY_SURAT_WA_NORM);
-    expect(opText).not.toContain(CANARY_SURAT_WA_RAW);
-    expect(opText).not.toContain(CANARY_NRP_PJ);
-    expect(opText).not.toContain(CANARY_NRP_KETUPEL);
+    for (const roleCase of [
+      { label: "operator", setup: asOperator },
+      { label: "admin", setup: asAdmin },
+    ] as const) {
+      roleCase.setup();
 
-    // Truncated warning row matches operator column count (11)
-    const opTruncRes = await invokeRouteHandler(
-      getAdminExportTickets,
-      createNextRequest("/api/admin/export/tickets", {
-        method: "GET",
-        searchParams: { limit: "1" },
-      }),
-    );
-    expect(opTruncRes.status).toBe(200);
-    const opTruncRows = parseCsvRows(await opTruncRes.text());
-    expect(opTruncRows.at(-1)).toHaveLength(11);
+      const res = await invokeRouteHandler(
+        getAdminExportTickets,
+        createNextRequest("/api/admin/export/tickets", { method: "GET" }),
+      );
+      expect(res.status, `${roleCase.label} export/tickets HTTP status`).toBe(200);
+      const csvText = await res.text();
+      const rows = parseCsvRows(csvText);
+      const header = rows[0]!;
 
-    // --- 2. SUPER-ADMIN: full 14 columns including WA, NRP PJ, and NRP Ketupel ---
-    asAdmin();
-    const adminRes = await invokeRouteHandler(
-      getAdminExportTickets,
-      createNextRequest("/api/admin/export/tickets", { method: "GET" }),
-    );
-    expect(adminRes.status).toBe(200);
-    const adminRows = parseCsvRows(await adminRes.text());
-    const adminHeader = adminRows[0]!;
+      expect(header, `${roleCase.label} export/tickets header`).toEqual(expectedTicketHeaders);
+      for (const col of header) {
+        expect(
+          col,
+          `${roleCase.label} header must never contain WA/NRP/contact: ${col}`,
+        ).not.toMatch(FORBIDDEN_SENSITIVE_HEADER_RE);
+      }
 
-    expect(adminHeader).toEqual([
-      "Kode Tiket",
-      "Layanan",
-      "Status",
-      "Departemen",
-      "Judul / Kegiatan",
-      "Penanggung Jawab",
-      "Penangani CP",
-      "Batas Tanggal",
-      "Tahan Data",
-      "Tanggal Masuk (UTC)",
-      "Tanggal Selesai (UTC)",
-      "Kontak / WA Peminta",
-      "NRP PJ",
-      "NRP Ketupel",
-    ]);
+      // Canary WA & NRP values must NEVER appear anywhere in CSV body for ANY role
+      expect(csvText, `${roleCase.label} body leaks normalized WA`).not.toContain(
+        CANARY_SURAT_WA_NORM,
+      );
+      expect(csvText, `${roleCase.label} body leaks raw WA`).not.toContain(CANARY_SURAT_WA_RAW);
+      expect(csvText, `${roleCase.label} body leaks NRP PJ`).not.toContain(CANARY_NRP_PJ);
+      expect(csvText, `${roleCase.label} body leaks NRP Ketupel`).not.toContain(CANARY_NRP_KETUPEL);
 
-    const activeRow = adminRows.find((r) => r[0] === created1.ticket.code);
-    expect(activeRow).toBeDefined();
-    expect(activeRow![11]).toBe(CANARY_SURAT_WA_NORM);
-    expect(activeRow![12]).toBe(CANARY_NRP_PJ);
-    expect(activeRow![13]).toBe(CANARY_NRP_KETUPEL);
-
-    const anonRow = adminRows.find((r) => r[0] === created2.ticket.code);
-    expect(anonRow).toBeDefined();
-    expect(anonRow![5]).toBe("(dianonimkan)");
-    expect(anonRow![11]).toBe("(dianonimkan)");
-    expect(anonRow![12]).toBe("");
-    expect(anonRow![13]).toBe("");
-
-    // Truncated warning row matches super-admin column count (14)
-    const adminTruncRes = await invokeRouteHandler(
-      getAdminExportTickets,
-      createNextRequest("/api/admin/export/tickets", {
-        method: "GET",
-        searchParams: { limit: "1" },
-      }),
-    );
-    expect(adminTruncRes.status).toBe(200);
-    const adminTruncRows = parseCsvRows(await adminTruncRes.text());
-    expect(adminTruncRows.at(-1)).toHaveLength(14);
+      // Truncated warning row matches exact 11-column header length
+      const truncRes = await invokeRouteHandler(
+        getAdminExportTickets,
+        createNextRequest("/api/admin/export/tickets", {
+          method: "GET",
+          searchParams: { limit: "1" },
+        }),
+      );
+      expect(truncRes.status).toBe(200);
+      expect(parseCsvRows(await truncRes.text()).at(-1)).toHaveLength(11);
+    }
   });
 
-  it("omits Kontak/WA Peminjam for operator on export/loans while returning full 11 columns for super-admin", async () => {
+  it("never exposes WA/contact on export/loans for ANY role, and restricts Catatan Kondisi strictly to super-admin", async () => {
     const db = getDb();
     const [item] = await db
       .insert(inventoryItems)
-      .values({ name: "Tripod D12", category: "Dokumentasi", stockTotal: 3, active: true })
+      .values({ name: "Kamera D12", category: "Dokumentasi", stockTotal: 3, active: true })
       .returning();
 
-    // Loan 1: active loan with canary WA contact
+    // Loan 1: returned loan with a free-text `returnConditionNote` canary and borrower WA canary
     const loan1Res = await invokeRouteHandler<{
       ok: boolean;
-      result: { ticket: { code: string }; loanId: number };
+      result: { ticket: { id: number; code: string }; loanId: number };
     }>(
       postInventoryLoans,
       createNextRequest("/api/inventory/loans", {
@@ -268,7 +214,7 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
         ip: "198.51.100.111",
         body: {
           department: "MEDFO",
-          purpose: "Liputan D12 Aktif",
+          purpose: "Liputan D12 Returned",
           borrowDate: futureDateIso(1),
           dueDate: futureDateIso(3),
           borrowerName: "Rina Canari",
@@ -280,10 +226,19 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
     expect(loan1Res.status).toBe(201);
     const loan1 = (await loan1Res.json()).result;
 
-    // Loan 2: anonymized loan
+    await db
+      .update(loans)
+      .set({
+        status: "returned",
+        returnedAt: sql`now()`,
+        returnConditionNote: CANARY_CONDITION_NOTE,
+      })
+      .where(eq(loans.id, loan1.loanId));
+
+    // Loan 2: anonymized loan (contactAnonymizedAt set, borrower & condition note cleared)
     const loan2Res = await invokeRouteHandler<{
       ok: boolean;
-      result: { ticket: { code: string }; loanId: number };
+      result: { ticket: { id: number; code: string }; loanId: number };
     }>(
       postInventoryLoans,
       createNextRequest("/api/inventory/loans", {
@@ -304,11 +259,48 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
     const loan2 = (await loan2Res.json()).result;
 
     await db
+      .update(tickets)
+      .set({
+        requesterName: null,
+        requesterContact: null,
+        contactAnonymizedAt: sql`now()`,
+      })
+      .where(eq(tickets.id, loan2.ticket.id));
+    await db
       .update(loans)
-      .set({ borrowerName: null, borrowerContact: null })
+      .set({
+        status: "returned",
+        returnedAt: sql`now()`,
+        borrowerName: null,
+        borrowerContact: null,
+        returnConditionNote: null,
+      })
       .where(eq(loans.id, loan2.loanId));
 
-    // --- 1. OPERATOR: strictly 10 columns, ZERO borrower WA in header or body ---
+    // Loan 3: active unreturned loan (not anonymized, no returnConditionNote yet -> empty string for admin)
+    const loan3Res = await invokeRouteHandler<{
+      ok: boolean;
+      result: { ticket: { id: number; code: string }; loanId: number };
+    }>(
+      postInventoryLoans,
+      createNextRequest("/api/inventory/loans", {
+        method: "POST",
+        ip: "198.51.100.113",
+        body: {
+          department: "MEDFO",
+          purpose: "Liputan D12 Aktif",
+          borrowDate: futureDateIso(1),
+          dueDate: futureDateIso(3),
+          borrowerName: "Dika Aktif",
+          borrowerContact: "081266667777",
+          items: [{ itemId: item!.id, qty: 1 }],
+        },
+      }),
+    );
+    expect(loan3Res.status).toBe(201);
+    const loan3 = (await loan3Res.json()).result;
+
+    // --- 1. OPERATOR: strictly 9 columns, NO Catatan Kondisi, NO WA/contact ---
     asOperator();
     const opRes = await invokeRouteHandler(
       getAdminExportLoans,
@@ -329,11 +321,14 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
       "Tanggal Kembali",
       "Daftar Barang",
       "Waktu Dikembalikan (UTC)",
-      "Catatan Kondisi",
     ]);
-    expect(opHeader).not.toContain("Kontak / WA Peminjam");
+    for (const col of opHeader) {
+      expect(col).not.toMatch(FORBIDDEN_SENSITIVE_HEADER_RE);
+    }
+    expect(opHeader).not.toContain("Catatan Kondisi");
     expect(opText).not.toContain(CANARY_LOAN_WA_NORM);
     expect(opText).not.toContain(CANARY_LOAN_WA_RAW);
+    expect(opText).not.toContain(CANARY_CONDITION_NOTE);
 
     const opTruncRes = await invokeRouteHandler(
       getAdminExportLoans,
@@ -343,16 +338,17 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
       }),
     );
     expect(opTruncRes.status).toBe(200);
-    expect(parseCsvRows(await opTruncRes.text()).at(-1)).toHaveLength(10);
+    expect(parseCsvRows(await opTruncRes.text()).at(-1)).toHaveLength(9);
 
-    // --- 2. SUPER-ADMIN: full 11 columns including Kontak / WA Peminjam ---
+    // --- 2. SUPER-ADMIN: strictly 10 columns (includes Catatan Kondisi, NO WA/contact) ---
     asAdmin();
     const adminRes = await invokeRouteHandler(
       getAdminExportLoans,
       createNextRequest("/api/admin/export/loans", { method: "GET" }),
     );
     expect(adminRes.status).toBe(200);
-    const adminRows = parseCsvRows(await adminRes.text());
+    const adminText = await adminRes.text();
+    const adminRows = parseCsvRows(adminText);
     const adminHeader = adminRows[0]!;
 
     expect(adminHeader).toEqual([
@@ -366,17 +362,25 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
       "Daftar Barang",
       "Waktu Dikembalikan (UTC)",
       "Catatan Kondisi",
-      "Kontak / WA Peminjam",
     ]);
+    for (const col of adminHeader) {
+      expect(col).not.toMatch(FORBIDDEN_SENSITIVE_HEADER_RE);
+    }
+    expect(adminText).not.toContain(CANARY_LOAN_WA_NORM);
+    expect(adminText).not.toContain(CANARY_LOAN_WA_RAW);
 
-    const activeLoanRow = adminRows.find((r) => r[0] === loan1.ticket.code);
-    expect(activeLoanRow).toBeDefined();
-    expect(activeLoanRow![10]).toBe(CANARY_LOAN_WA_NORM);
+    const returnedRow = adminRows.find((r) => r[0] === loan1.ticket.code);
+    expect(returnedRow).toBeDefined();
+    expect(returnedRow![9]).toBe(CANARY_CONDITION_NOTE);
 
-    const anonLoanRow = adminRows.find((r) => r[0] === loan2.ticket.code);
-    expect(anonLoanRow).toBeDefined();
-    expect(anonLoanRow![4]).toBe("(dianonimkan)");
-    expect(anonLoanRow![10]).toBe("(dianonimkan)");
+    const anonRow = adminRows.find((r) => r[0] === loan2.ticket.code);
+    expect(anonRow).toBeDefined();
+    expect(anonRow![4]).toBe("(dianonimkan)");
+    expect(anonRow![9]).toBe("(dianonimkan)");
+
+    const activeRow = adminRows.find((r) => r[0] === loan3.ticket.code);
+    expect(activeRow).toBeDefined();
+    expect(activeRow![9]).toBe("");
 
     const adminTruncRes = await invokeRouteHandler(
       getAdminExportLoans,
@@ -386,6 +390,6 @@ describe("D12 — CSV Export Role Minimization (Operator omits contact/WA/NRP; S
       }),
     );
     expect(adminTruncRes.status).toBe(200);
-    expect(parseCsvRows(await adminTruncRes.text()).at(-1)).toHaveLength(11);
+    expect(parseCsvRows(await adminTruncRes.text()).at(-1)).toHaveLength(10);
   });
 });

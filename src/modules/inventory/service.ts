@@ -1301,6 +1301,7 @@ export async function queryAdminLoans(options?: {
         returnPhotoDeletedAt: loans.returnPhotoDeletedAt,
         note: loans.note,
         returnConditionNote: loans.returnConditionNote,
+        contactAnonymizedAt: tickets.contactAnonymizedAt,
         status: loans.status,
         createdAt: loans.createdAt,
       })
@@ -1328,6 +1329,7 @@ export async function queryAdminLoans(options?: {
     returnedAt: row.returnedAt ? row.returnedAt.toISOString() : null,
     note: row.note,
     returnConditionNote: row.returnConditionNote,
+    contactAnonymizedAt: row.contactAnonymizedAt ? row.contactAnonymizedAt.toISOString() : null,
     hasReturnPhoto: Boolean(row.returnPhotoPath && !row.returnPhotoDeletedAt),
     returnPhotoDeleted: Boolean(row.returnPhotoDeletedAt),
     status: row.status,

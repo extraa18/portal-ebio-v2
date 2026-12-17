@@ -11,20 +11,9 @@ function parseExportLimit(raw: string | null): number {
   return Math.min(Math.max(parsed, 1), ADMIN_CSV_EXPORT_MAX_ROWS);
 }
 
-function readPayloadString(
-  payload: Record<string, unknown> | null | undefined,
-  key: string,
-): string {
-  if (!payload) return "";
-  const val = payload[key];
-  return typeof val === "string" ? val : "";
-}
-
 export async function GET(request: NextRequest) {
-  let isSuperAdmin = false;
   try {
-    const { admin } = await requireAdminApi();
-    isSuperAdmin = admin.role === "admin";
+    await requireAdminApi();
   } catch (err) {
     const code = err instanceof Error ? err.message : "AUTH_UNAUTHORIZED";
     const status = code === "AUTH_FORBIDDEN" || code === "AUTH_SUPER_ADMIN_REQUIRED" ? 403 : 401;
@@ -42,11 +31,9 @@ export async function GET(request: NextRequest) {
     q: sp.get("q") ?? undefined,
     limit: exportLimit,
     maxLimit: ADMIN_CSV_EXPORT_MAX_ROWS,
-    includePayload: isSuperAdmin,
   });
 
-  // D12: Operators receive operational columns only (no WA contact, NRP PJ, or NRP Ketupel).
-  // Super-admins receive the full 14-column export including contact & NRP fields.
+  // D12 (data minimization): CSV export NEVER includes requester contact/WA or NRP for ANY role.
   const csvHeaders = [
     "Kode Tiket",
     "Layanan",
@@ -59,36 +46,21 @@ export async function GET(request: NextRequest) {
     "Tahan Data",
     "Tanggal Masuk (UTC)",
     "Tanggal Selesai (UTC)",
-    ...(isSuperAdmin ? ["Kontak / WA Peminta", "NRP PJ", "NRP Ketupel"] : []),
   ];
 
-  const rows: Array<Array<string>> = result.items.map((t) => {
-    const baseRow = [
-      t.code,
-      t.service,
-      t.status,
-      t.department ?? "",
-      t.title,
-      t.requesterName ?? "(dianonimkan)",
-      t.assignedName ?? "",
-      t.dueDate ?? "",
-      t.retainPermanently ? "Ya" : "Tidak",
-      t.createdAt,
-      t.completedAt ?? "",
-    ];
-    if (!isSuperAdmin) {
-      return baseRow;
-    }
-    const contactDisplay = t.contactAnonymizedAt
-      ? "(dianonimkan)"
-      : (t.requesterContact ?? "(dianonimkan)");
-    return [
-      ...baseRow,
-      contactDisplay,
-      readPayloadString(t.payload, "nrpPj"),
-      readPayloadString(t.payload, "nrpKetupel"),
-    ];
-  });
+  const rows: Array<Array<string>> = result.items.map((t) => [
+    t.code,
+    t.service,
+    t.status,
+    t.department ?? "",
+    t.title,
+    t.requesterName ?? "(dianonimkan)",
+    t.assignedName ?? "",
+    t.dueDate ?? "",
+    t.retainPermanently ? "Ya" : "Tidak",
+    t.createdAt,
+    t.completedAt ?? "",
+  ]);
 
   const headers: Record<string, string> = {
     "Content-Type": "text/csv; charset=utf-8",

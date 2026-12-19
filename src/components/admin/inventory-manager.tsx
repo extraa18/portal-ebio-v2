@@ -31,6 +31,8 @@ import {
   ImageCompressionError,
   isAcceptedBrowserImageFile,
 } from "@/lib/image-compress";
+import { fetchJsonWithFeedback, UPLOAD_FETCH_TIMEOUT_MS } from "@/lib/client-fetch";
+import { useScrollToFeedback } from "@/lib/use-feedback-scroll";
 import { cn } from "@/lib/utils";
 import {
   ITEM_CONDITION_LABELS,
@@ -80,7 +82,14 @@ export function InventoryManager({
   const [policy, setPolicy] = useState<InventoryPolicy>(initialPolicy);
 
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [feedbackSeq, setFeedbackSeq] = useState(0);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(feedbackSeq, { block: "center" });
   const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  function showFeedback(next: { kind: "ok" | "error"; text: string }) {
+    setFeedback(next);
+    setFeedbackSeq((n) => n + 1);
+  }
 
   // Add / Edit item form state
   const [editingItem, setEditingItem] = useState<CatalogItemView | null>(null);
@@ -177,7 +186,7 @@ export function InventoryManager({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!isAcceptedBrowserImageFile(file)) {
-      setFeedback({
+      showFeedback({
         kind: "error",
         text: "Format foto katalog harus JPG, PNG, WebP, atau HEIC iPhone.",
       });
@@ -193,7 +202,7 @@ export function InventoryManager({
       setRemovePhoto(false);
     } catch (err) {
       setPhotoFile(null);
-      setFeedback({
+      showFeedback({
         kind: "error",
         text:
           err instanceof ImageCompressionError
@@ -205,6 +214,7 @@ export function InventoryManager({
 
   async function handleSaveItem(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busyKey) return;
     setBusyKey("save-item");
     setFeedback(null);
 
@@ -225,39 +235,51 @@ export function InventoryManager({
         : "/api/admin/inventory/items";
       const method = editingItem ? "PATCH" : "POST";
 
-      const res = await fetch(endpoint, { method, body: formData });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menyimpan data barang." });
+      const res = await fetchJsonWithFeedback<{ ok?: boolean; message?: string }>(
+        endpoint,
+        { method, body: formData },
+        {
+          timeoutMs: UPLOAD_FETCH_TIMEOUT_MS,
+          fallbackErrorMessage: "Gagal menyimpan data barang.",
+          networkErrorMessage: "Koneksi gagal saat menyimpan barang.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
 
       setShowItemForm(false);
       setEditingItem(null);
-      setFeedback({ kind: "ok", text: data.message ?? "Barang tersimpan." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Barang tersimpan." });
       await refreshAll();
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat menyimpan barang." });
     } finally {
       setBusyKey(null);
     }
   }
 
   async function handleToggleActive(item: CatalogItemView) {
+    if (busyKey) return;
     setBusyKey(`toggle:${item.id}`);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/inventory/items/${item.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active: !item.active }),
-      });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal mengubah status barang." });
+      const res = await fetchJsonWithFeedback<{ ok?: boolean; message?: string }>(
+        `/api/admin/inventory/items/${item.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: !item.active }),
+        },
+        {
+          fallbackErrorMessage: "Gagal mengubah status barang.",
+          networkErrorMessage: "Koneksi gagal saat mengubah status barang.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
-      setFeedback({
+      showFeedback({
         kind: "ok",
         text: `${item.name} sekarang ${!item.active ? "Aktif di katalog" : "Dinonaktifkan"}.`,
       });
@@ -268,17 +290,24 @@ export function InventoryManager({
   }
 
   async function handleDeleteItem(itemId: number) {
+    if (busyKey) return;
     setBusyKey(`delete:${itemId}`);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/inventory/items/${itemId}`, { method: "DELETE" });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Barang tidak dapat dihapus." });
+      const res = await fetchJsonWithFeedback<{ ok?: boolean; message?: string }>(
+        `/api/admin/inventory/items/${itemId}`,
+        { method: "DELETE" },
+        {
+          fallbackErrorMessage: "Barang tidak dapat dihapus.",
+          networkErrorMessage: "Koneksi gagal saat menghapus barang.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
       setConfirmDeleteId(null);
-      setFeedback({ kind: "ok", text: data.message ?? "Barang dihapus." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Barang dihapus." });
       await refreshAll();
     } finally {
       setBusyKey(null);
@@ -286,21 +315,28 @@ export function InventoryManager({
   }
 
   async function handleLoanAction(loanId: number, action: "approve" | "mark_returned" | "cancel") {
+    if (busyKey) return;
     setBusyKey(`loan:${loanId}:${action}`);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/inventory/loans/${loanId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal memperbarui status pinjaman." });
+      const res = await fetchJsonWithFeedback<{ ok?: boolean; message?: string }>(
+        `/api/admin/inventory/loans/${loanId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        },
+        {
+          fallbackErrorMessage: "Gagal memperbarui status pinjaman.",
+          networkErrorMessage: "Koneksi gagal saat memperbarui status pinjaman.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
       setConfirmCancelLoanId(null);
-      setFeedback({ kind: "ok", text: data.message ?? "Status pinjaman diperbarui." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Status pinjaman diperbarui." });
       await refreshAll();
     } finally {
       setBusyKey(null);
@@ -308,16 +344,27 @@ export function InventoryManager({
   }
 
   async function handleViewProof(loan: AdminLoanView) {
+    if (busyKey) return;
     setBusyKey(`proof:${loan.id}`);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/inventory/loans/${loan.id}/proof`, { cache: "no-store" });
-      const data = (await res.json()) as { ok?: boolean; signedUrl?: string; message?: string };
-      if (!res.ok || !data.ok || !data.signedUrl) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal memuat foto bukti." });
+      const res = await fetchJsonWithFeedback<{
+        ok?: boolean;
+        signedUrl?: string;
+        message?: string;
+      }>(
+        `/api/admin/inventory/loans/${loan.id}/proof`,
+        { cache: "no-store" },
+        {
+          fallbackErrorMessage: "Gagal memuat foto bukti.",
+          networkErrorMessage: "Koneksi gagal saat memuat foto bukti.",
+        },
+      );
+      if (!res.ok || !res.data.signedUrl) {
+        showFeedback({ kind: "error", text: !res.ok ? res.message : "Gagal memuat foto bukti." });
         return;
       }
-      setProofModal({ code: loan.ticketCode, url: data.signedUrl });
+      setProofModal({ code: loan.ticketCode, url: res.data.signedUrl });
       requestAnimationFrame(() => {
         proofDialogRef.current?.showModal();
       });
@@ -328,20 +375,27 @@ export function InventoryManager({
 
   async function handleSavePolicy(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busyKey) return;
     setBusyKey("save-policy");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/inventory/policy", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(policy),
-      });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menyimpan kebijakan." });
+      const res = await fetchJsonWithFeedback<{ ok?: boolean; message?: string }>(
+        "/api/admin/inventory/policy",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(policy),
+        },
+        {
+          fallbackErrorMessage: "Gagal menyimpan kebijakan.",
+          networkErrorMessage: "Koneksi gagal saat menyimpan kebijakan.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
-      setFeedback({ kind: "ok", text: data.message ?? "Kebijakan tersimpan." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Kebijakan tersimpan." });
     } finally {
       setBusyKey(null);
     }
@@ -351,12 +405,15 @@ export function InventoryManager({
     <div className="space-y-6">
       {feedback ? (
         <div
+          ref={feedbackRef}
+          tabIndex={-1}
           role={feedback.kind === "error" ? "alert" : "status"}
+          aria-live={feedback.kind === "error" ? "assertive" : "polite"}
           className={cn(
-            "flex items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium",
+            "flex scroll-mt-36 scroll-mb-12 items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2",
             feedback.kind === "error"
-              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]"
-              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)]",
+              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] focus-visible:outline-[var(--status-danger-fg)]"
+              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)] focus-visible:outline-[var(--status-success-fg)]",
           )}
         >
           {feedback.kind === "error" ? (

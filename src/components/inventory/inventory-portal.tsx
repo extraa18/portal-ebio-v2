@@ -53,6 +53,12 @@ import {
   saveLastSubmission,
   subscribeSubmissionCache,
 } from "@/lib/submission-cache";
+import { fetchJsonWithFeedback, UPLOAD_FETCH_TIMEOUT_MS } from "@/lib/client-fetch";
+import {
+  resolveScrollBehavior,
+  revealFeedbackElement,
+  useScrollToFeedback,
+} from "@/lib/use-feedback-scroll";
 import { cn } from "@/lib/utils";
 import type { FormOptionItem } from "@/modules/forms/types";
 import type { CreateInventoryLoanResult } from "@/modules/inventory/service";
@@ -159,6 +165,8 @@ export function InventoryPortal({
   const [honeypot, setHoneypot] = useState("");
   const [loanSubmitting, setLoanSubmitting] = useState(false);
   const [loanError, setLoanError] = useState<string | null>(null);
+  const [loanErrorSeq, setLoanErrorSeq] = useState(0);
+  const [loanSuccessSeq, setLoanSuccessSeq] = useState(0);
   const [loanResult, setLoanResult] = useState<CreateInventoryLoanResult | null>(null);
 
   const rawCachedLoanResult = useSyncExternalStore(
@@ -182,6 +190,8 @@ export function InventoryPortal({
   const [compressing, setCompressing] = useState(false);
   const [returnSubmitting, setReturnSubmitting] = useState(false);
   const [returnError, setReturnError] = useState<string | null>(null);
+  const [returnErrorSeq, setReturnErrorSeq] = useState(0);
+  const [returnSuccessSeq, setReturnSuccessSeq] = useState(0);
   const [returnSuccess, setReturnSuccess] = useState<{
     ticketCode: string;
     trackingPath?: string;
@@ -196,6 +206,15 @@ export function InventoryPortal({
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const checkoutSectionRef = useRef<HTMLDivElement>(null);
   const availabilityRunnerRef = useRef<DebouncedDateRangeRunner | null>(null);
+  const loanErrorRef = useScrollToFeedback<HTMLDivElement>(loanErrorSeq, { block: "center" });
+  const loanSuccessCardRef = useScrollToFeedback<HTMLElement>(loanSuccessSeq, {
+    block: "start",
+    enabled: loanResult !== null,
+  });
+  const returnErrorRef = useScrollToFeedback<HTMLDivElement>(returnErrorSeq, { block: "center" });
+  const returnSuccessRef = useScrollToFeedback<HTMLDivElement>(returnSuccessSeq, {
+    block: "center",
+  });
 
   useEffect(() => {
     return () => {
@@ -339,7 +358,7 @@ export function InventoryPortal({
   function scrollToCheckout() {
     const target = document.getElementById("data-peminjam");
     if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      target.scrollIntoView({ behavior: resolveScrollBehavior(), block: "start" });
       const focusTarget = document.getElementById("data-peminjam-heading");
       if (focusTarget) {
         window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 320);
@@ -347,59 +366,97 @@ export function InventoryPortal({
     }
   }
 
+  function focusInvalidElement(id: string) {
+    requestAnimationFrame(() => {
+      const el = document.getElementById(id);
+      if (el) {
+        revealFeedbackElement(el, { block: "center", focus: true, blurActiveInput: false });
+      }
+    });
+  }
+
   async function handleLoanSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loanSubmitting) return;
     setLoanError(null);
 
     if (!isValidLoanDateRange(borrowDate, dueDate)) {
       setLoanError(
         "Isi tanggal pinjam dan tanggal kembali dengan format tahun 4 digit yang valid.",
       );
+      focusInvalidElement("inv-borrow-date");
       return;
     }
     if (cartItems.length === 0) {
       setLoanError("Pilih minimal satu barang dari katalog terlebih dahulu.");
+      setLoanErrorSeq((n) => n + 1);
       return;
     }
     if (!activeDepartment) {
       setLoanError("Pilih departemen pengaju terlebih dahulu.");
+      const firstDeptRadio = document.querySelector<HTMLElement>('input[name="inv-department"]');
+      if (firstDeptRadio) {
+        requestAnimationFrame(() =>
+          revealFeedbackElement(firstDeptRadio, {
+            block: "center",
+            focus: true,
+            blurActiveInput: false,
+          }),
+        );
+      } else {
+        setLoanErrorSeq((n) => n + 1);
+      }
       return;
     }
     if (purpose.trim().length < 3) {
       setLoanError("Keperluan proker wajib diisi minimal 3 karakter.");
+      focusInvalidElement("inv-purpose");
       return;
     }
-    if (activeBorrowerName.trim().length < 2 || activeBorrowerContact.trim().length < 8) {
+    if (activeBorrowerName.trim().length < 2) {
       setLoanError("Lengkapi nama dan nomor WhatsApp Penanggung Jawab.");
+      focusInvalidElement("inv-pj-name");
+      return;
+    }
+    if (activeBorrowerContact.trim().length < 8) {
+      setLoanError("Lengkapi nama dan nomor WhatsApp Penanggung Jawab.");
+      focusInvalidElement("inv-pj-wa");
       return;
     }
 
     setLoanSubmitting(true);
     try {
-      const res = await fetch("/api/inventory/loans", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          department: activeDepartment,
-          purpose: purpose.trim(),
-          borrowDate,
-          dueDate,
-          borrowerName: activeBorrowerName.trim(),
-          borrowerContact: activeBorrowerContact.trim(),
-          note: note.trim(),
-          items: cartItems.map((entry) => ({ itemId: entry.item.id, qty: entry.qty })),
-          _hp: honeypot,
-        }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         result?: CreateInventoryLoanResult;
-      };
-      if (!res.ok || !data.ok || !data.result) {
-        setLoanError(data.message ?? "Peminjaman belum dapat diproses.");
+      }>(
+        "/api/inventory/loans",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            department: activeDepartment,
+            purpose: purpose.trim(),
+            borrowDate,
+            dueDate,
+            borrowerName: activeBorrowerName.trim(),
+            borrowerContact: activeBorrowerContact.trim(),
+            note: note.trim(),
+            items: cartItems.map((entry) => ({ itemId: entry.item.id, qty: entry.qty })),
+            _hp: honeypot,
+          }),
+        },
+        {
+          fallbackErrorMessage: "Peminjaman belum dapat diproses.",
+          networkErrorMessage: "Koneksi terputus saat mengajukan peminjaman. Coba ulangi.",
+        },
+      );
+      if (!res.ok || !res.data.result) {
+        setLoanError(!res.ok ? res.message : "Peminjaman belum dapat diproses.");
+        setLoanErrorSeq((n) => n + 1);
         // Refresh stock in case another committee just booked it
-        if (res.status === 409) {
+        if (!res.ok && res.status === 409) {
           void refreshAvailability(borrowDate, dueDate);
         }
         return;
@@ -410,17 +467,16 @@ export function InventoryPortal({
         pjName: activeBorrowerName.trim(),
         pjWhatsapp: activeBorrowerContact.trim(),
       });
-      saveLastSubmission("inventaris", data.result);
+      saveLastSubmission("inventaris", res.data.result);
       setCart({});
       setPurpose("");
       setNote("");
-      setLoanResult(data.result);
+      setLoanResult(res.data.result);
+      setLoanSuccessSeq((n) => n + 1);
       void Promise.all([refreshAvailability(borrowDate, dueDate), refreshHistory()]);
       requestAnimationFrame(() => {
-        successHeadingRef.current?.focus();
+        successHeadingRef.current?.focus({ preventScroll: true });
       });
-    } catch {
-      setLoanError("Koneksi terputus saat mengajukan peminjaman. Coba ulangi.");
     } finally {
       setLoanSubmitting(false);
     }
@@ -433,6 +489,7 @@ export function InventoryPortal({
 
     if (!isAcceptedBrowserImageFile(file)) {
       setReturnError("Pilih file gambar (JPG, PNG, WebP, atau HEIC iPhone) sebagai foto bukti.");
+      setReturnErrorSeq((n) => n + 1);
       return;
     }
 
@@ -463,6 +520,7 @@ export function InventoryPortal({
           ? err.message
           : "Gagal memproses foto. Pilih format JPEG/PNG atau ambil foto ulang.",
       );
+      setReturnErrorSeq((n) => n + 1);
     } finally {
       setCompressing(false);
     }
@@ -470,21 +528,25 @@ export function InventoryPortal({
 
   async function handleReturnSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (returnSubmitting || compressing) return;
     setReturnError(null);
     setReturnSuccess(null);
 
     const normalizedTicketCode = returnTicketCode.trim().toUpperCase();
     if (!/^INV-\d{4,}$/.test(normalizedTicketCode)) {
       setReturnError("Masukkan kode tiket peminjaman yang valid (contoh: INV-0001).");
+      focusInvalidElement("return-ticket-code");
       return;
     }
     const normalizedLast4 = returnPhoneLast4.replace(/\D/g, "");
     if (!/^\d{4}$/.test(normalizedLast4)) {
       setReturnError("Masukkan tepat 4 digit terakhir nomor WhatsApp yang dipakai saat meminjam.");
+      focusInvalidElement("return-phone-last4");
       return;
     }
     if (!compressedFile) {
       setReturnError("Unggah foto bukti barang yang dikembalikan terlebih dahulu.");
+      setReturnErrorSeq((n) => n + 1);
       return;
     }
 
@@ -497,26 +559,35 @@ export function InventoryPortal({
       formData.set("returnConditionNote", returnConditionNote.trim());
       formData.set("_hp", honeypot);
 
-      const res = await fetch("/api/inventory/returns", {
-        method: "POST",
-        body: formData,
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         ticketCode?: string;
         trackingPath?: string;
         message?: string;
-      };
-      if (!res.ok || !data.ok) {
-        setReturnError(data.message ?? "Gagal mencatat pengembalian barang.");
+      }>(
+        "/api/inventory/returns",
+        {
+          method: "POST",
+          body: formData,
+        },
+        {
+          timeoutMs: UPLOAD_FETCH_TIMEOUT_MS,
+          fallbackErrorMessage: "Gagal mencatat pengembalian barang.",
+          networkErrorMessage: "Koneksi terputus saat mengunggah foto bukti. Coba ulangi.",
+        },
+      );
+      if (!res.ok) {
+        setReturnError(res.message);
+        setReturnErrorSeq((n) => n + 1);
         return;
       }
 
       setReturnSuccess({
-        ticketCode: data.ticketCode ?? normalizedTicketCode,
-        trackingPath: data.trackingPath,
-        message: data.message ?? "Pengembalian berhasil dicatat.",
+        ticketCode: res.data.ticketCode ?? normalizedTicketCode,
+        trackingPath: res.data.trackingPath,
+        message: res.data.message ?? "Pengembalian berhasil dicatat.",
       });
+      setReturnSuccessSeq((n) => n + 1);
       setReturnTicketCode("");
       setReturnPhoneLast4("");
       setReturnConditionNote("");
@@ -525,8 +596,6 @@ export function InventoryPortal({
       setCompressedFile(null);
       setCompressionInfo(null);
       void Promise.all([refreshAvailability(borrowDate, dueDate), refreshHistory()]);
-    } catch {
-      setReturnError("Koneksi terputus saat mengunggah foto bukti. Coba ulangi.");
     } finally {
       setReturnSubmitting(false);
     }
@@ -602,10 +671,15 @@ export function InventoryPortal({
       {tab === "pinjam" ? (
         activeLoanResult ? (
           <motion.section
+            ref={loanSuccessCardRef}
+            tabIndex={-1}
+            role="status"
+            aria-live="polite"
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22 }}
             aria-label="Konfirmasi Peminjaman Berhasil"
+            className="scroll-mt-24 outline-none"
           >
             <Card className="border-navy-200 overflow-hidden shadow-[var(--shadow-lift)]">
               <div className="bg-navy-900 px-5 py-5 text-white sm:px-6">
@@ -1003,16 +1077,6 @@ export function InventoryPortal({
                       )}
                     </div>
 
-                    {loanError ? (
-                      <div
-                        role="alert"
-                        className="flex items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3.5 text-sm font-medium text-[var(--status-danger-fg)]"
-                      >
-                        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                        <span>{loanError}</span>
-                      </div>
-                    ) : null}
-
                     {/* Department Tiles */}
                     <fieldset className="space-y-2">
                       <legend className="text-foreground text-sm font-semibold">
@@ -1170,12 +1234,13 @@ export function InventoryPortal({
                         variant="gold"
                         size="lg"
                         disabled={loanSubmitting || cartItems.length === 0}
+                        aria-busy={loanSubmitting}
                         className="w-full sm:w-auto"
                       >
                         {loanSubmitting ? (
                           <>
                             <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                            <span>Memproses Peminjaman...</span>
+                            <span>Mengirim…</span>
                           </>
                         ) : (
                           <>
@@ -1185,6 +1250,19 @@ export function InventoryPortal({
                         )}
                       </Button>
                     </div>
+
+                    {loanError ? (
+                      <div
+                        ref={loanErrorRef}
+                        tabIndex={-1}
+                        role="alert"
+                        aria-live="assertive"
+                        className="flex scroll-mt-24 scroll-mb-28 items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3.5 text-sm font-medium text-[var(--status-danger-fg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--status-danger-fg)]"
+                      >
+                        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                        <span>{loanError}</span>
+                      </div>
+                    ) : null}
                   </form>
                 </CardContent>
               </Card>
@@ -1239,39 +1317,6 @@ export function InventoryPortal({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6 p-5 sm:p-6">
-            {returnSuccess ? (
-              <div
-                role="status"
-                className="space-y-2 rounded-xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] p-4 text-sm text-[var(--status-success-fg)]"
-              >
-                <p className="flex items-center gap-2 font-bold">
-                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                  <span>{returnSuccess.message}</span>
-                </p>
-                <p className="text-xs">
-                  Stok barang otomatis tersedia kembali untuk panitia lain.
-                  {returnSuccess.trackingPath ? (
-                    <>
-                      {" "}
-                      <Link href={returnSuccess.trackingPath} className="font-bold underline">
-                        Lihat status tiket {returnSuccess.ticketCode}
-                      </Link>
-                    </>
-                  ) : null}
-                </p>
-              </div>
-            ) : null}
-
-            {returnError ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3.5 text-sm font-medium text-[var(--status-danger-fg)]"
-              >
-                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>{returnError}</span>
-              </div>
-            ) : null}
-
             <form onSubmit={handleReturnSubmit} className="space-y-5">
               <div className="border-border bg-surface-subtle/50 space-y-4 rounded-xl border p-4">
                 <div className="border-border bg-surface space-y-3 rounded-xl border p-3.5">
@@ -1414,12 +1459,13 @@ export function InventoryPortal({
                     !/^INV-\d{4,}$/i.test(returnTicketCode.trim()) ||
                     !/^\d{4}$/.test(returnPhoneLast4.trim())
                   }
+                  aria-busy={returnSubmitting}
                   className="w-full sm:w-auto"
                 >
                   {returnSubmitting ? (
                     <>
                       <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                      <span>Mengunggah &amp; Menyimpan...</span>
+                      <span>Mengirim…</span>
                     </>
                   ) : (
                     <>
@@ -1428,6 +1474,45 @@ export function InventoryPortal({
                     </>
                   )}
                 </Button>
+
+                {returnSuccess ? (
+                  <div
+                    ref={returnSuccessRef}
+                    tabIndex={-1}
+                    role="status"
+                    aria-live="polite"
+                    className="scroll-mt-24 scroll-mb-24 space-y-2 rounded-xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] p-4 text-sm text-[var(--status-success-fg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--status-success-fg)]"
+                  >
+                    <p className="flex items-center gap-2 font-bold">
+                      <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                      <span>{returnSuccess.message}</span>
+                    </p>
+                    <p className="text-xs">
+                      Stok barang otomatis tersedia kembali untuk panitia lain.
+                      {returnSuccess.trackingPath ? (
+                        <>
+                          {" "}
+                          <Link href={returnSuccess.trackingPath} className="font-bold underline">
+                            Lihat status tiket {returnSuccess.ticketCode}
+                          </Link>
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
+                ) : null}
+
+                {returnError ? (
+                  <div
+                    ref={returnErrorRef}
+                    tabIndex={-1}
+                    role="alert"
+                    aria-live="assertive"
+                    className="flex scroll-mt-24 scroll-mb-24 items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3.5 text-sm font-medium text-[var(--status-danger-fg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--status-danger-fg)]"
+                  >
+                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <span>{returnError}</span>
+                  </div>
+                ) : null}
               </div>
             </form>
           </CardContent>

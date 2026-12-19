@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { fetchJsonWithFeedback } from "@/lib/client-fetch";
+import { useScrollToFeedback } from "@/lib/use-feedback-scroll";
 import { cn } from "@/lib/utils";
 import type { AdminTicketListItem } from "@/modules/admin/service";
 import { formatHumanDateId } from "@/modules/tickets/message-template";
@@ -73,7 +75,14 @@ export function TicketsManager({
   const [exportWarning, setExportWarning] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [feedbackSeq, setFeedbackSeq] = useState(0);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(feedbackSeq, { block: "center" });
   const hasMountedRef = useRef(false);
+
+  function showFeedback(next: { kind: "ok" | "error"; text: string }) {
+    setFeedback(next);
+    setFeedbackSeq((n) => n + 1);
+  }
 
   function buildFilterParams(offset = 0) {
     const qs = new URLSearchParams();
@@ -123,7 +132,7 @@ export function TicketsManager({
         }
       } catch (err) {
         if ((err as { name?: string })?.name !== "AbortError") {
-          setFeedback({ kind: "error", text: "Gagal memuat daftar tiket dari server." });
+          showFeedback({ kind: "error", text: "Gagal memuat daftar tiket dari server." });
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -162,7 +171,7 @@ export function TicketsManager({
         }
       }
     } catch {
-      setFeedback({ kind: "error", text: "Gagal memuat halaman tiket berikutnya." });
+      showFeedback({ kind: "error", text: "Gagal memuat halaman tiket berikutnya." });
     } finally {
       setLoadingMore(false);
     }
@@ -171,18 +180,11 @@ export function TicketsManager({
   const filtered = tickets;
 
   async function handleQuickAction(ticket: AdminTicketListItem, nextStatus: TicketStatus) {
+    if (busyId !== null) return;
     setBusyId(ticket.id);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/tickets/${ticket.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          status: nextStatus,
-          assignToSelf: nextStatus === "diproses",
-        }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         detail?: {
@@ -190,9 +192,23 @@ export function TicketsManager({
           assignedName: string | null;
           completedAt: string | null;
         };
-      };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal mengubah status tiket." });
+      }>(
+        `/api/admin/tickets/${ticket.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: nextStatus,
+            assignToSelf: nextStatus === "diproses",
+          }),
+        },
+        {
+          fallbackErrorMessage: "Gagal mengubah status tiket.",
+          networkErrorMessage: "Koneksi gagal saat memperbarui tiket.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
 
@@ -201,19 +217,17 @@ export function TicketsManager({
           item.id === ticket.id
             ? {
                 ...item,
-                status: data.detail?.status ?? nextStatus,
-                assignedName: data.detail?.assignedName ?? item.assignedName,
-                completedAt: data.detail?.completedAt ?? item.completedAt,
+                status: res.data.detail?.status ?? nextStatus,
+                assignedName: res.data.detail?.assignedName ?? item.assignedName,
+                completedAt: res.data.detail?.completedAt ?? item.completedAt,
               }
             : item,
         ),
       );
-      setFeedback({
+      showFeedback({
         kind: "ok",
-        text: data.message ?? `Tiket ${ticket.code} diperbarui.`,
+        text: res.data.message ?? `Tiket ${ticket.code} diperbarui.`,
       });
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat memperbarui tiket." });
     } finally {
       setBusyId(null);
     }
@@ -235,12 +249,15 @@ export function TicketsManager({
     <div className="space-y-5">
       {feedback ? (
         <div
+          ref={feedbackRef}
+          tabIndex={-1}
           role={feedback.kind === "error" ? "alert" : "status"}
+          aria-live={feedback.kind === "error" ? "assertive" : "polite"}
           className={cn(
-            "flex items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium",
+            "flex scroll-mt-36 scroll-mb-12 items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2",
             feedback.kind === "error"
-              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]"
-              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)]",
+              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] focus-visible:outline-[var(--status-danger-fg)]"
+              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)] focus-visible:outline-[var(--status-success-fg)]",
           )}
         >
           {feedback.kind === "error" ? (
@@ -279,7 +296,7 @@ export function TicketsManager({
               size="sm"
               onWarning={setExportWarning}
               onError={(msg) => {
-                if (msg) setFeedback({ kind: "error", text: msg });
+                if (msg) showFeedback({ kind: "error", text: msg });
               }}
             />
           </div>

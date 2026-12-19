@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmptyState } from "@/components/ui/state-feedback";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { fetchJsonWithFeedback } from "@/lib/client-fetch";
+import { useScrollToFeedback } from "@/lib/use-feedback-scroll";
 
 export interface AdminShortlinkItem {
   id: number;
@@ -74,7 +76,14 @@ export function ShortenerManager({ initialLinks, origin }: ShortenerManagerProps
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [bannerSeq, setBannerSeq] = useState(0);
+  const bannerRef = useScrollToFeedback<HTMLDivElement>(bannerSeq, { block: "center" });
   const [busyId, setBusyId] = useState<number | null>(null);
+
+  function showBanner(next: { type: "success" | "error"; text: string }) {
+    setBanner(next);
+    setBannerSeq((n) => n + 1);
+  }
 
   // Modal targets + native <dialog> refs
   const createDialogRef = useRef<HTMLDialogElement>(null);
@@ -201,7 +210,7 @@ export function ShortenerManager({ initialLinks, origin }: ShortenerManagerProps
       setCreateTitle("");
       setCreateExpiry("");
       createDialogRef.current?.close();
-      setBanner({ type: "success", text: `Tautan /${data.link.slug} berhasil dibuat.` });
+      showBanner({ type: "success", text: `Tautan /${data.link.slug} berhasil dibuat.` });
       router.refresh();
     } catch {
       setCreateError("Koneksi terputus saat menyimpan tautan.");
@@ -239,7 +248,7 @@ export function ShortenerManager({ initialLinks, origin }: ShortenerManagerProps
 
       setItems((prev) => prev.map((row) => (row.id === data.link!.id ? data.link! : row)));
       editDialogRef.current?.close();
-      setBanner({ type: "success", text: `Perubahan pada /${data.link.slug} tersimpan.` });
+      showBanner({ type: "success", text: `Perubahan pada /${data.link.slug} tersimpan.` });
       router.refresh();
     } catch {
       setEditError("Koneksi terputus saat menyimpan perubahan.");
@@ -249,52 +258,65 @@ export function ShortenerManager({ initialLinks, origin }: ShortenerManagerProps
   }
 
   async function handleToggleActive(item: AdminShortlinkItem) {
+    if (busyId !== null) return;
     setBusyId(item.id);
     setBanner(null);
 
     try {
-      const res = await fetch(`/api/admin/shortener/${item.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active: !item.active }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         link?: AdminShortlinkItem;
-      };
+      }>(
+        `/api/admin/shortener/${item.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: !item.active }),
+        },
+        {
+          fallbackErrorMessage: "Gagal mengubah status tautan.",
+          networkErrorMessage: "Koneksi gagal saat mengubah status tautan.",
+        },
+      );
 
-      if (!res.ok || !data.ok || !data.link) {
-        setBanner({ type: "error", text: data.message ?? "Gagal mengubah status tautan." });
+      if (!res.ok || !res.data.link) {
+        showBanner({
+          type: "error",
+          text: !res.ok ? res.message : "Gagal mengubah status tautan.",
+        });
         return;
       }
 
-      setItems((prev) => prev.map((row) => (row.id === data.link!.id ? data.link! : row)));
-      setBanner({
+      const updated = res.data.link;
+      setItems((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      showBanner({
         type: "success",
-        text: data.link.active
-          ? `Tautan /${data.link.slug} diaktifkan kembali.`
-          : `Tautan /${data.link.slug} dinonaktifkan.`,
+        text: updated.active
+          ? `Tautan /${updated.slug} diaktifkan kembali.`
+          : `Tautan /${updated.slug} dinonaktifkan.`,
       });
-    } catch {
-      setBanner({ type: "error", text: "Koneksi gagal saat mengubah status tautan." });
     } finally {
       setBusyId(null);
     }
   }
 
   async function handleConfirmDelete() {
-    if (!deleteItem) return;
+    if (!deleteItem || deleting) return;
     setDeleting(true);
 
     try {
-      const res = await fetch(`/api/admin/shortener/${deleteItem.id}`, {
-        method: "DELETE",
-      });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
+      const res = await fetchJsonWithFeedback<{ ok?: boolean; message?: string }>(
+        `/api/admin/shortener/${deleteItem.id}`,
+        { method: "DELETE" },
+        {
+          fallbackErrorMessage: "Gagal menghapus tautan.",
+          networkErrorMessage: "Koneksi terputus saat menghapus tautan.",
+        },
+      );
 
-      if (!res.ok || !data.ok) {
-        setBanner({ type: "error", text: data.message ?? "Gagal menghapus tautan." });
+      if (!res.ok) {
+        showBanner({ type: "error", text: res.message });
         deleteDialogRef.current?.close();
         return;
       }
@@ -303,10 +325,8 @@ export function ShortenerManager({ initialLinks, origin }: ShortenerManagerProps
       setItems((prev) => prev.filter((row) => row.id !== deleteItem.id));
       deleteDialogRef.current?.close();
       setDeleteItem(null);
-      setBanner({ type: "success", text: `Tautan /${deletedSlug} telah dihapus.` });
+      showBanner({ type: "success", text: `Tautan /${deletedSlug} telah dihapus.` });
       router.refresh();
-    } catch {
-      setBanner({ type: "error", text: "Koneksi terputus saat menghapus tautan." });
     } finally {
       setDeleting(false);
     }
@@ -349,11 +369,14 @@ export function ShortenerManager({ initialLinks, origin }: ShortenerManagerProps
       {/* Feedback Banner */}
       {banner ? (
         <div
+          ref={bannerRef}
+          tabIndex={-1}
           role={banner.type === "error" ? "alert" : "status"}
+          aria-live={banner.type === "error" ? "assertive" : "polite"}
           className={
             banner.type === "error"
-              ? "flex items-center justify-between gap-3 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-sm font-medium text-[var(--status-danger-fg)]"
-              : "flex items-center justify-between gap-3 rounded-xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-sm font-medium text-[var(--status-success-fg)]"
+              ? "flex scroll-mt-36 scroll-mb-12 items-center justify-between gap-3 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-sm font-medium text-[var(--status-danger-fg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--status-danger-fg)]"
+              : "flex scroll-mt-36 scroll-mb-12 items-center justify-between gap-3 rounded-xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-sm font-medium text-[var(--status-success-fg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--status-success-fg)]"
           }
         >
           <span>{banner.text}</span>

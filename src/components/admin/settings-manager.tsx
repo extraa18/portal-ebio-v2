@@ -22,6 +22,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { fetchJsonWithFeedback } from "@/lib/client-fetch";
+import { useScrollToFeedback } from "@/lib/use-feedback-scroll";
 import { cn } from "@/lib/utils";
 import type { RetentionLastReport, RetentionRunSummary } from "@/modules/admin/retention";
 import type { AdminAccountView, EditablePortalSettings } from "@/modules/admin/service";
@@ -104,12 +106,19 @@ export function SettingsManager({
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [feedbackSeq, setFeedbackSeq] = useState(0);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(feedbackSeq, { block: "center" });
+
+  function showFeedback(next: { kind: "ok" | "error"; text: string }) {
+    setFeedback(next);
+    setFeedbackSeq((n) => n + 1);
+  }
 
   function addOptionItem(group: OptionListKey) {
     const label = newOptionText[group].trim();
     if (!label) return;
     if (settings[group].some((item) => item.value.toLowerCase() === label.toLowerCase())) {
-      setFeedback({ kind: "error", text: `"${label}" sudah ada dalam daftar.` });
+      showFeedback({ kind: "error", text: `"${label}" sudah ada dalam daftar.` });
       return;
     }
     setSettings((prev) => ({
@@ -131,7 +140,7 @@ export function SettingsManager({
 
   function removeOptionItem(group: OptionListKey, index: number) {
     if (settings[group].length <= 1) {
-      setFeedback({ kind: "error", text: "Minimal harus tersisa 1 pilihan dalam daftar ini." });
+      showFeedback({ kind: "error", text: "Minimal harus tersisa 1 pilihan dalam daftar ini." });
       return;
     }
     setSettings((prev) => ({
@@ -141,34 +150,39 @@ export function SettingsManager({
   }
 
   async function handleSaveSettings() {
+    if (busyKey) return;
     setBusyKey("save-settings");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
-      });
-      const data = (await res.json().catch(() => null)) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         settings?: EditablePortalSettings;
-      } | null;
-      if (!res.ok || !data?.ok) {
-        setFeedback({
+      }>(
+        "/api/admin/settings",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(settings),
+        },
+        {
+          fallbackErrorMessage: "Gagal menyimpan pengaturan.",
+          networkErrorMessage: "Koneksi gagal saat menyimpan pengaturan.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({
           kind: "error",
-          text: data?.message ?? `Gagal menyimpan pengaturan (HTTP ${res.status}).`,
+          text: res.message,
         });
         return;
       }
-      if (data.settings) setSettings(data.settings);
-      setFeedback({
+      if (res.data.settings) setSettings(res.data.settings);
+      showFeedback({
         kind: "ok",
-        text: data.message ?? "Pengaturan portal tersimpan.",
+        text: res.data.message ?? "Pengaturan portal tersimpan.",
       });
       router.refresh();
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat menyimpan pengaturan." });
     } finally {
       setBusyKey(null);
     }
@@ -176,38 +190,50 @@ export function SettingsManager({
 
   async function handleAddAdmin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busyKey) return;
     setBusyKey("add-admin");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/admins", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: newAdminEmail.trim(),
-          name: newAdminName.trim(),
-          role: newAdminRole,
-          ...(newAdminTelegramId.trim() ? { telegramUserId: newAdminTelegramId.trim() } : {}),
-        }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         admin?: AdminAccountView;
-      };
-      if (!res.ok || !data.ok || !data.admin) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menambahkan pengurus." });
+      }>(
+        "/api/admin/admins",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: newAdminEmail.trim(),
+            name: newAdminName.trim(),
+            role: newAdminRole,
+            ...(newAdminTelegramId.trim() ? { telegramUserId: newAdminTelegramId.trim() } : {}),
+          }),
+        },
+        {
+          fallbackErrorMessage: "Gagal menambahkan pengurus.",
+          networkErrorMessage: "Koneksi gagal saat menambahkan pengurus.",
+        },
+      );
+      if (!res.ok || !res.data.admin) {
+        showFeedback({
+          kind: "error",
+          text: !res.ok ? res.message : "Gagal menambahkan pengurus.",
+        });
         return;
       }
-      setAdmins((prev) => [...prev, data.admin!]);
+      setAdmins((prev) => [...prev, res.data.admin!]);
       setTelegramIdDrafts((prev) => ({
         ...prev,
-        [data.admin!.id]: data.admin!.telegramUserId ? String(data.admin!.telegramUserId) : "",
+        [res.data.admin!.id]: res.data.admin!.telegramUserId
+          ? String(res.data.admin!.telegramUserId)
+          : "",
       }));
       setNewAdminEmail("");
       setNewAdminName("");
       setNewAdminRole("operator");
       setNewAdminTelegramId("");
-      setFeedback({ kind: "ok", text: data.message ?? "Pengurus ditambahkan." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Pengurus ditambahkan." });
     } finally {
       setBusyKey(null);
     }
@@ -217,85 +243,113 @@ export function SettingsManager({
     targetId: number,
     patch: { role?: AdminRole; active?: boolean; telegramUserId?: string | number | null },
   ) {
+    if (busyKey) return;
     setBusyKey(`admin:${targetId}`);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/admins/${targetId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         admin?: AdminAccountView;
-      };
-      if (!res.ok || !data.ok || !data.admin) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal memperbarui akun pengurus." });
+      }>(
+        `/api/admin/admins/${targetId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        {
+          fallbackErrorMessage: "Gagal memperbarui akun pengurus.",
+          networkErrorMessage: "Koneksi gagal saat memperbarui akun pengurus.",
+        },
+      );
+      if (!res.ok || !res.data.admin) {
+        showFeedback({
+          kind: "error",
+          text: !res.ok ? res.message : "Gagal memperbarui akun pengurus.",
+        });
         return;
       }
-      setAdmins((prev) => prev.map((a) => (a.id === targetId ? data.admin! : a)));
+      setAdmins((prev) => prev.map((a) => (a.id === targetId ? res.data.admin! : a)));
       setTelegramIdDrafts((prev) => ({
         ...prev,
-        [targetId]: data.admin!.telegramUserId ? String(data.admin!.telegramUserId) : "",
+        [targetId]: res.data.admin!.telegramUserId ? String(res.data.admin!.telegramUserId) : "",
       }));
-      setFeedback({ kind: "ok", text: data.message ?? "Akun diperbarui." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Akun diperbarui." });
     } finally {
       setBusyKey(null);
     }
   }
 
   async function handleDeleteAdmin(targetId: number) {
+    if (busyKey) return;
     setBusyKey(`del-admin:${targetId}`);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/admins/${targetId}`, { method: "DELETE" });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menghapus pengurus." });
+      const res = await fetchJsonWithFeedback<{ ok?: boolean; message?: string }>(
+        `/api/admin/admins/${targetId}`,
+        { method: "DELETE" },
+        {
+          fallbackErrorMessage: "Gagal menghapus pengurus.",
+          networkErrorMessage: "Koneksi gagal saat menghapus pengurus.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
       setAdmins((prev) => prev.filter((a) => a.id !== targetId));
       setConfirmDeleteAdminId(null);
-      setFeedback({ kind: "ok", text: data.message ?? "Pengurus dihapus dari whitelist." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Pengurus dihapus dari whitelist." });
     } finally {
       setBusyKey(null);
     }
   }
 
   async function handlePreviewRetentionDryRun() {
+    if (busyKey) return;
     setBusyKey("dry-run-retention");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/retention/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dryRun: true }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         summary?: RetentionRunSummary;
-      };
-      if (!res.ok || !data.ok || !data.summary) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menjalankan simulasi retensi." });
+      }>(
+        "/api/admin/retention/run",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dryRun: true }),
+        },
+        {
+          fallbackErrorMessage: "Gagal menjalankan simulasi retensi.",
+          networkErrorMessage: "Koneksi gagal saat menjalankan simulasi retensi.",
+        },
+      );
+      if (!res.ok || !res.data.summary) {
+        showFeedback({
+          kind: "error",
+          text: !res.ok ? res.message : "Gagal menjalankan simulasi retensi.",
+        });
         return;
       }
-      setRetentionPreview(data.summary);
+      const summary = res.data.summary;
+      setRetentionPreview(summary);
       setLastRetentionReport({
         ranAt: new Date().toISOString(),
         source: "admin",
-        dryRun: data.summary.dryRun,
-        dryRunOnlyEnforced: data.summary.dryRunOnlyEnforced,
-        anonymizedTickets: data.summary.anonymizedTickets,
-        anonymizedTelegramNotifications: data.summary.anonymizedTelegramNotifications,
-        purgedTelegramNotifications: data.summary.purgedTelegramNotifications,
-        deletedReturnPhotos: data.summary.deletedReturnPhotos,
-        reconciledOrphanPhotos: data.summary.reconciledOrphanPhotos,
-        orphanStorageObjectsSample: data.summary.orphanStorageObjects.slice(0, 20),
-        rolledUpClicks: data.summary.rolledUpClicks,
-        purgedTickets: data.summary.purgedTickets,
-        purgedRateLimits: data.summary.purgedRateLimits,
+        dryRun: summary.dryRun,
+        dryRunOnlyEnforced: summary.dryRunOnlyEnforced,
+        anonymizedTickets: summary.anonymizedTickets,
+        anonymizedTelegramNotifications: summary.anonymizedTelegramNotifications,
+        purgedTelegramNotifications: summary.purgedTelegramNotifications,
+        deletedReturnPhotos: summary.deletedReturnPhotos,
+        reconciledOrphanPhotos: summary.reconciledOrphanPhotos,
+        orphanStorageObjectsSample: summary.orphanStorageObjects.slice(0, 20),
+        rolledUpClicks: summary.rolledUpClicks,
+        purgedTickets: summary.purgedTickets,
+        purgedRateLimits: summary.purgedRateLimits,
       });
     } finally {
       setBusyKey(null);
@@ -303,42 +357,50 @@ export function SettingsManager({
   }
 
   async function handleRunRetentionNow() {
+    if (busyKey) return;
     setBusyKey("run-retention");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/retention/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dryRun: false }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         summary?: RetentionRunSummary;
-      };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menjalankan retensi data." });
+      }>(
+        "/api/admin/retention/run",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dryRun: false }),
+        },
+        {
+          fallbackErrorMessage: "Gagal menjalankan retensi data.",
+          networkErrorMessage: "Koneksi gagal saat menjalankan retensi data.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
-      if (data.summary) {
+      if (res.data.summary) {
+        const summary = res.data.summary;
         setLastRetentionReport({
           ranAt: new Date().toISOString(),
           source: "admin",
-          dryRun: data.summary.dryRun,
-          dryRunOnlyEnforced: data.summary.dryRunOnlyEnforced,
-          anonymizedTickets: data.summary.anonymizedTickets,
-          anonymizedTelegramNotifications: data.summary.anonymizedTelegramNotifications,
-          purgedTelegramNotifications: data.summary.purgedTelegramNotifications,
-          deletedReturnPhotos: data.summary.deletedReturnPhotos,
-          reconciledOrphanPhotos: data.summary.reconciledOrphanPhotos,
-          orphanStorageObjectsSample: data.summary.orphanStorageObjects.slice(0, 20),
-          rolledUpClicks: data.summary.rolledUpClicks,
-          purgedTickets: data.summary.purgedTickets,
-          purgedRateLimits: data.summary.purgedRateLimits,
+          dryRun: summary.dryRun,
+          dryRunOnlyEnforced: summary.dryRunOnlyEnforced,
+          anonymizedTickets: summary.anonymizedTickets,
+          anonymizedTelegramNotifications: summary.anonymizedTelegramNotifications,
+          purgedTelegramNotifications: summary.purgedTelegramNotifications,
+          deletedReturnPhotos: summary.deletedReturnPhotos,
+          reconciledOrphanPhotos: summary.reconciledOrphanPhotos,
+          orphanStorageObjectsSample: summary.orphanStorageObjects.slice(0, 20),
+          rolledUpClicks: summary.rolledUpClicks,
+          purgedTickets: summary.purgedTickets,
+          purgedRateLimits: summary.purgedRateLimits,
         });
       }
       setRetentionPreview(null);
-      setFeedback({ kind: "ok", text: data.message ?? "Retensi data selesai dijalankan." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Retensi data selesai dijalankan." });
     } finally {
       setBusyKey(null);
     }
@@ -359,12 +421,15 @@ export function SettingsManager({
 
       {feedback ? (
         <div
+          ref={feedbackRef}
+          tabIndex={-1}
           role={feedback.kind === "error" ? "alert" : "status"}
+          aria-live={feedback.kind === "error" ? "assertive" : "polite"}
           className={cn(
-            "flex items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium",
+            "flex scroll-mt-36 scroll-mb-12 items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2",
             feedback.kind === "error"
-              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]"
-              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)]",
+              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] focus-visible:outline-[var(--status-danger-fg)]"
+              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)] focus-visible:outline-[var(--status-success-fg)]",
           )}
         >
           {feedback.kind === "error" ? (

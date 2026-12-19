@@ -99,7 +99,7 @@ export const KONSUL_FORM_CONFIG: ServiceFormConfig = {
       maxLength: 500,
       colSpan: 2,
       messageSection: "Detail Konsultasi",
-      messageLabel: "Link Draft",
+      messageLabel: "Link Referensi",
       isPii: true,
       publicSummary: false,
     },

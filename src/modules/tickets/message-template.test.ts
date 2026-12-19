@@ -146,7 +146,7 @@ describe("formatWhatsAppMessage", () => {
     });
 
     expect(fullMessage).toContain("*[KSL-0003] KONSUL DESAIN*");
-    expect(fullMessage).toContain("• *Link Draft:* https://canva.com/design/demo");
+    expect(fullMessage).toContain("• *Link Referensi:* https://canva.com/design/demo");
     expect(fullMessage).toContain("• *WA Pengaju:* 08111222333");
     expect(/[\uD800-\uDFFF]/.test(fullMessage)).toBe(false);
   });
@@ -237,7 +237,7 @@ describe("NEW-11 — WhatsApp single-line markdown escape, newline normalization
     expect(kegiatanLine).not.toContain("*Palsu*");
     expect(fullMessage).not.toContain("\n_Miring_");
     // URLs must keep underscores intact
-    expect(fullMessage).toContain("• *Link Draft:* https://canva.com/design/demo_v2_test");
+    expect(fullMessage).toContain("• *Link Referensi:* https://canva.com/design/demo_v2_test");
     // Compact message also escapes single-line title
     expect(compactMessage).toContain("\\*Palsu\\* \\_Miring\\_ \\~Coret\\~ \\`Kode\\` Baris2");
     expect(compactMessage).not.toContain("*Palsu*");

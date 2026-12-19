@@ -1,11 +1,20 @@
 export const DEFAULT_FETCH_TIMEOUT_MS = 25_000;
 export const UPLOAD_FETCH_TIMEOUT_MS = 45_000;
+export const CREATE_FETCH_TIMEOUT_MS = 60_000;
+
+export const CREATE_OFFLINE_BEFORE_SEND_MESSAGE =
+  "Tidak ada koneksi. Pengajuan belum terkirim. Isi form tetap aman, coba lagi setelah tersambung.";
+export const CREATE_UNCERTAIN_NETWORK_OR_TIMEOUT_MESSAGE =
+  "Koneksi terputus. Pengajuan mungkin sudah masuk. Periksa grup atau tautan lacak sebelum mengirim ulang.";
 
 export interface FetchJsonOptions {
+  mode?: "default" | "create";
   timeoutMs?: number;
   fallbackErrorMessage?: string;
   networkErrorMessage?: string;
   timeoutErrorMessage?: string;
+  offlineBeforeSendMessage?: string;
+  isOnline?: () => boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -19,6 +28,7 @@ export type FetchJsonResult<T> =
       ok: false;
       status: number;
       isNetworkError: boolean;
+      isOfflineBeforeSend: boolean;
       isTimeout: boolean;
       message: string;
       data: T | null;
@@ -34,22 +44,51 @@ function mapHttpStatusToMessage(status: number, fallback: string): string {
   return fallback;
 }
 
+function defaultIsOnline(): boolean {
+  if (typeof navigator === "undefined") return true;
+  return navigator.onLine !== false;
+}
+
 /**
  * Safe JSON fetch wrapper that guarantees no swallowed errors across offline,
  * network failures, request timeouts, HTTP 429, HTTP 5xx, and non-JSON HTML responses.
+ * In `mode: "create"`, distinguishes pre-send offline (`navigator.onLine === false`) from
+ * post-send network/timeout failures whose server outcome is uncertain.
  */
 export async function fetchJsonWithFeedback<
   T extends { ok?: boolean; message?: string } = { ok?: boolean; message?: string },
 >(url: string, init?: RequestInit, options?: FetchJsonOptions): Promise<FetchJsonResult<T>> {
-  const timeoutMs = options?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
+  const isCreateMode = options?.mode === "create";
+  const timeoutMs =
+    options?.timeoutMs ?? (isCreateMode ? CREATE_FETCH_TIMEOUT_MS : DEFAULT_FETCH_TIMEOUT_MS);
   const fallback = options?.fallbackErrorMessage ?? "Permintaan belum dapat diproses. Coba lagi.";
+  const offlineBeforeSendMsg =
+    options?.offlineBeforeSendMessage ?? CREATE_OFFLINE_BEFORE_SEND_MESSAGE;
   const networkMsg =
     options?.networkErrorMessage ??
-    "Koneksi terputus. Periksa jaringan internet kamu lalu coba lagi.";
+    (isCreateMode
+      ? CREATE_UNCERTAIN_NETWORK_OR_TIMEOUT_MESSAGE
+      : "Koneksi terputus. Periksa jaringan internet kamu lalu coba lagi.");
   const timeoutMsg =
     options?.timeoutErrorMessage ??
-    "Waktu tunggu server habis. Periksa koneksi atau coba ulangi beberapa saat lagi.";
+    (isCreateMode
+      ? CREATE_UNCERTAIN_NETWORK_OR_TIMEOUT_MESSAGE
+      : "Waktu tunggu server habis. Periksa koneksi atau coba ulangi beberapa saat lagi.");
+  const checkOnline = options?.isOnline ?? defaultIsOnline;
   const fetchFn = options?.fetchImpl ?? fetch;
+
+  // Case (a): Confirmed offline before sending — request never leaves browser.
+  if (isCreateMode && !checkOnline()) {
+    return {
+      ok: false,
+      status: 0,
+      isNetworkError: true,
+      isOfflineBeforeSend: true,
+      isTimeout: false,
+      message: offlineBeforeSendMsg,
+      data: null,
+    };
+  }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -87,6 +126,7 @@ export async function fetchJsonWithFeedback<
         ok: false,
         status: response.status,
         isNetworkError: false,
+        isOfflineBeforeSend: false,
         isTimeout: false,
         message: serverMessage ?? mapHttpStatusToMessage(response.status, fallback),
         data,
@@ -107,6 +147,7 @@ export async function fetchJsonWithFeedback<
         ok: false,
         status: 0,
         isNetworkError: false,
+        isOfflineBeforeSend: false,
         isTimeout: true,
         message: timeoutMsg,
         data: null,
@@ -117,6 +158,7 @@ export async function fetchJsonWithFeedback<
       ok: false,
       status: 0,
       isNetworkError: true,
+      isOfflineBeforeSend: false,
       isTimeout: false,
       message: networkMsg,
       data: null,

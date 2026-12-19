@@ -53,7 +53,11 @@ import {
   saveLastSubmission,
   subscribeSubmissionCache,
 } from "@/lib/submission-cache";
-import { fetchJsonWithFeedback, UPLOAD_FETCH_TIMEOUT_MS } from "@/lib/client-fetch";
+import {
+  CREATE_FETCH_TIMEOUT_MS,
+  fetchJsonWithFeedback,
+  UPLOAD_FETCH_TIMEOUT_MS,
+} from "@/lib/client-fetch";
 import {
   resolveScrollBehavior,
   revealFeedbackElement,
@@ -448,8 +452,8 @@ export function InventoryPortal({
           }),
         },
         {
+          mode: "create",
           fallbackErrorMessage: "Peminjaman belum dapat diproses.",
-          networkErrorMessage: "Koneksi terputus saat mengajukan peminjaman. Coba ulangi.",
         },
       );
       if (!res.ok || !res.data.result) {
@@ -571,9 +575,9 @@ export function InventoryPortal({
           body: formData,
         },
         {
-          timeoutMs: UPLOAD_FETCH_TIMEOUT_MS,
+          mode: "create",
+          timeoutMs: Math.max(CREATE_FETCH_TIMEOUT_MS, UPLOAD_FETCH_TIMEOUT_MS),
           fallbackErrorMessage: "Gagal mencatat pengembalian barang.",
-          networkErrorMessage: "Koneksi terputus saat mengunggah foto bukti. Coba ulangi.",
         },
       );
       if (!res.ok) {

@@ -1,0 +1,254 @@
+[
+  {
+    "name": "ATK",
+    "category": "ATK",
+    "storageLocation": "Kardus Sunlight",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Dari sheet tersembunyi KARDUS SUNLIGHT",
+    "active": true
+  },
+  {
+    "name": "Buku Labubu",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Jumlah kosong di rekap (default 1)",
+    "active": true
+  },
+  {
+    "name": "Kertas Amplop",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pack",
+    "active": true
+  },
+  {
+    "name": "Kertas HVS",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pack",
+    "active": true
+  },
+  {
+    "name": "Kertas Minyak",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pack",
+    "active": true
+  },
+  {
+    "name": "Kertas Origami",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pack",
+    "active": true
+  },
+  {
+    "name": "Kertas Timekeeper",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 4,
+    "condition": "rusak_ringan",
+    "description": "Satuan: lembar · Beberapa lungset dan agak robek",
+    "active": true
+  },
+  {
+    "name": "Papan Dada",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: buah",
+    "active": true
+  },
+  {
+    "name": "Sticker",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 4,
+    "condition": "baik",
+    "description": "Satuan: lembar",
+    "active": true
+  },
+  {
+    "name": "Stiker Putih Undangan",
+    "category": "ATK",
+    "storageLocation": "Box 3",
+    "stockTotal": 5,
+    "condition": "baik",
+    "description": "Satuan: lembar",
+    "active": true
+  },
+  {
+    "name": "Baterai AA",
+    "category": "Elektronik",
+    "storageLocation": "Box 2",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pack",
+    "active": true
+  },
+  {
+    "name": "Converter",
+    "category": "Elektronik",
+    "storageLocation": "Box 2",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pcs",
+    "active": true
+  },
+  {
+    "name": "HDMI",
+    "category": "Elektronik",
+    "storageLocation": "Box 2",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pcs · Belum dicek bisa atau tidak",
+    "active": true
+  },
+  {
+    "name": "Kabel Olor",
+    "category": "Elektronik",
+    "storageLocation": "Box 2",
+    "stockTotal": 3,
+    "condition": "baik",
+    "description": "Satuan: pcs",
+    "active": true
+  },
+  {
+    "name": "LED",
+    "category": "Elektronik",
+    "storageLocation": "Box 2",
+    "stockTotal": 3,
+    "condition": "baik",
+    "description": "Satuan: pcs · Belum dicek bisa atau tidak",
+    "active": true
+  },
+  {
+    "name": "Pompa Galon",
+    "category": "Elektronik",
+    "storageLocation": "Box 2",
+    "stockTotal": 3,
+    "condition": "rusak_ringan",
+    "description": "Satuan: pcs · Belum dicas dan ada yang pompanya rusak",
+    "active": true
+  },
+  {
+    "name": "Ring Light",
+    "category": "Elektronik",
+    "storageLocation": "Box 2",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pcs · Tercatat \"ringlet\" di rekap",
+    "active": true
+  },
+  {
+    "name": "Alat Masak / Dapur",
+    "category": "Logistik",
+    "storageLocation": "Kardus Mamy Poko",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: set",
+    "active": true
+  },
+  {
+    "name": "Gelas Plastik",
+    "category": "Logistik",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Jumlah kosong di rekap (default 1)",
+    "active": true
+  },
+  {
+    "name": "Gigi Palsu",
+    "category": "Logistik",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: biji",
+    "active": true
+  },
+  {
+    "name": "Karet",
+    "category": "Logistik",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Jumlah kosong di rekap (default 1)",
+    "active": true
+  },
+  {
+    "name": "Kawat",
+    "category": "Logistik",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: biji",
+    "active": true
+  },
+  {
+    "name": "Kresek",
+    "category": "Logistik",
+    "storageLocation": "Box 1",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Jumlah kosong di rekap (default 1)",
+    "active": true
+  },
+  {
+    "name": "Kresek Plastik Bening",
+    "category": "Logistik",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: wadah",
+    "active": true
+  },
+  {
+    "name": "Paper Bag",
+    "category": "Logistik",
+    "storageLocation": "Box 3",
+    "stockTotal": 10,
+    "condition": "baik",
+    "description": "Satuan: biji",
+    "active": true
+  },
+  {
+    "name": "Potongan Pipa",
+    "category": "Logistik",
+    "storageLocation": "Box 2",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pcs",
+    "active": true
+  },
+  {
+    "name": "Sedotan",
+    "category": "Logistik",
+    "storageLocation": "Box 3",
+    "stockTotal": 1,
+    "condition": "baik",
+    "description": "Satuan: pack",
+    "active": true
+  },
+  {
+    "name": "Trash Bag",
+    "category": "Logistik",
+    "storageLocation": "Box 1",
+    "stockTotal": 1,
+    "condition": "rusak_ringan",
+    "description": "Ada yang sudah robek sedikit · Jumlah kosong di rekap (default 1)",
+    "active": true
+  }
+]

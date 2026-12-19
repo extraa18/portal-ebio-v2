@@ -237,9 +237,8 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
           }),
         },
         {
+          mode: "create",
           fallbackErrorMessage: "Gagal membuat tautan pendek. Coba periksa isian Anda.",
-          networkErrorMessage:
-            "Koneksi ke server terputus. Periksa jaringan internet Anda lalu coba lagi.",
         },
       );
 

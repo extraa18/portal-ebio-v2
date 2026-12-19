@@ -467,9 +467,8 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
           }),
         },
         {
+          mode: "create",
           fallbackErrorMessage: "Pengajuan belum dapat diproses. Periksa kembali isian kamu.",
-          networkErrorMessage:
-            "Koneksi terputus saat mengirim pengajuan. Data kamu tetap aman di draft browser — coba kirim ulang.",
         },
       );
 

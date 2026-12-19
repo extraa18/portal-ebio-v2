@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchJsonWithFeedback } from "./client-fetch";
+import {
+  CREATE_FETCH_TIMEOUT_MS,
+  CREATE_OFFLINE_BEFORE_SEND_MESSAGE,
+  CREATE_UNCERTAIN_NETWORK_OR_TIMEOUT_MESSAGE,
+  fetchJsonWithFeedback,
+} from "./client-fetch";
 import {
   prefersReducedMotion,
   resolveScrollBehavior,
@@ -196,6 +201,152 @@ describe("fetchJsonWithFeedback error handling (offline, timeout, 429, 500, non-
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.message).toBe("Pesan spesifik server.");
+    }
+  });
+});
+
+describe("fetchJsonWithFeedback mode='create' (duplicate-submission safety)", () => {
+  it("case (a): returns offline-before-send message and never invokes fetch when navigator.onLine is false", async () => {
+    const fetchMock = vi.fn();
+    const res = await fetchJsonWithFeedback(
+      "/api/tickets/surat",
+      { method: "POST" },
+      {
+        mode: "create",
+        isOnline: () => false,
+        fetchImpl: fetchMock,
+      },
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.isOfflineBeforeSend).toBe(true);
+      expect(res.isNetworkError).toBe(true);
+      expect(res.isTimeout).toBe(false);
+      expect(res.message).toBe(
+        "Tidak ada koneksi. Pengajuan belum terkirim. Isi form tetap aman, coba lagi setelah tersambung.",
+      );
+      expect(res.message).toBe(CREATE_OFFLINE_BEFORE_SEND_MESSAGE);
+    }
+  });
+
+  it("case (b): returns uncertain-result message on post-send network failure and timeout with 60s default timeout", async () => {
+    expect(CREATE_FETCH_TIMEOUT_MS).toBe(60_000);
+
+    const netRes = await fetchJsonWithFeedback(
+      "/api/tickets/surat",
+      { method: "POST" },
+      {
+        mode: "create",
+        isOnline: () => true,
+        fetchImpl: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+      },
+    );
+    expect(netRes.ok).toBe(false);
+    if (!netRes.ok) {
+      expect(netRes.isOfflineBeforeSend).toBe(false);
+      expect(netRes.isNetworkError).toBe(true);
+      expect(netRes.isTimeout).toBe(false);
+      expect(netRes.message).toBe(
+        "Koneksi terputus. Pengajuan mungkin sudah masuk. Periksa grup atau tautan lacak sebelum mengirim ulang.",
+      );
+      expect(netRes.message).toBe(CREATE_UNCERTAIN_NETWORK_OR_TIMEOUT_MESSAGE);
+    }
+
+    vi.useFakeTimers();
+    try {
+      const slowFetch = vi.fn<typeof fetch>((_url, init) => {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+          });
+        });
+      });
+      const promise = fetchJsonWithFeedback(
+        "/api/inventory/loans",
+        { method: "POST" },
+        {
+          mode: "create",
+          isOnline: () => true,
+          fetchImpl: slowFetch,
+        },
+      );
+      await vi.advanceTimersByTimeAsync(59_999);
+      let settled = false;
+      void promise.finally(() => {
+        settled = true;
+      });
+      await Promise.resolve();
+      expect(settled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      const timeoutRes = await promise;
+      expect(timeoutRes.ok).toBe(false);
+      if (!timeoutRes.ok) {
+        expect(timeoutRes.isOfflineBeforeSend).toBe(false);
+        expect(timeoutRes.isTimeout).toBe(true);
+        expect(timeoutRes.message).toBe(CREATE_UNCERTAIN_NETWORK_OR_TIMEOUT_MESSAGE);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("case (c): keeps HTTP 400, 429, and 5xx messages unchanged in mode='create'", async () => {
+    const r400 = await fetchJsonWithFeedback(
+      "/api/tickets/surat",
+      { method: "POST" },
+      {
+        mode: "create",
+        isOnline: () => true,
+        fetchImpl: vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ ok: false, message: "Isian tidak valid." }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      },
+    );
+    expect(r400.ok).toBe(false);
+    if (!r400.ok) expect(r400.message).toBe("Isian tidak valid.");
+
+    const r429 = await fetchJsonWithFeedback(
+      "/api/tickets/surat",
+      { method: "POST" },
+      {
+        mode: "create",
+        isOnline: () => true,
+        fetchImpl: vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ ok: false }), {
+            status: 429,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      },
+    );
+    expect(r429.ok).toBe(false);
+    if (!r429.ok)
+      expect(r429.message).toBe("Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.");
+
+    const r500 = await fetchJsonWithFeedback(
+      "/api/tickets/surat",
+      { method: "POST" },
+      {
+        mode: "create",
+        isOnline: () => true,
+        fetchImpl: vi.fn().mockResolvedValue(
+          new Response("<html>500</html>", {
+            status: 500,
+            headers: { "content-type": "text/html" },
+          }),
+        ),
+      },
+    );
+    expect(r500.ok).toBe(false);
+    if (!r500.ok) {
+      expect(r500.message).toBe(
+        "Server sedang bermasalah (HTTP 500). Coba lagi beberapa saat lagi.",
+      );
     }
   });
 });

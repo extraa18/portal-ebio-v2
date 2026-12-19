@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import {
   AlertCircle,
-  Box,
+  ArrowDown,
   CalendarDays,
   Camera,
   Check,
@@ -14,10 +14,7 @@ import {
   History,
   Info,
   LoaderCircle,
-  MapPin,
-  Minus,
   PackageCheck,
-  Plus,
   RotateCcw,
   Search,
   Send,
@@ -66,7 +63,13 @@ import {
   type DebouncedDateRangeRunner,
 } from "@/modules/inventory/date-range";
 import {
-  ITEM_CONDITION_LABELS,
+  clampCartToCatalog,
+  computeNextCartQty,
+  countCatalogByCategory,
+  filterCatalogItems,
+} from "./catalog-utils";
+import { CompactCatalogCard } from "./compact-catalog-card";
+import {
   type CatalogItemView,
   type EffectiveLoanStatus,
   type InventoryPolicy,
@@ -188,8 +191,10 @@ export function InventoryPortal({
   // History filter state
   const [historyStatus, setHistoryStatus] = useState("all");
   const [historyQuery, setHistoryQuery] = useState("");
+  const [checkoutVisible, setCheckoutVisible] = useState(false);
 
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
+  const checkoutSectionRef = useRef<HTMLDivElement>(null);
   const availabilityRunnerRef = useRef<DebouncedDateRangeRunner | null>(null);
 
   useEffect(() => {
@@ -197,6 +202,20 @@ export function InventoryPortal({
       availabilityRunnerRef.current?.cancel();
     };
   }, []);
+
+  useEffect(() => {
+    if (tab !== "pinjam" || activeLoanResult) return;
+    const node = checkoutSectionRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setCheckoutVisible(Boolean(entries[0]?.isIntersecting));
+      },
+      { threshold: 0.05 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [tab, activeLoanResult]);
 
   const activeDepartment =
     departmentInput !== null
@@ -214,18 +233,12 @@ export function InventoryPortal({
     return unique.sort((a, b) => a.localeCompare(b));
   }, [catalog]);
 
-  const filteredCatalog = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return catalog.filter((item) => {
-      if (categoryFilter !== "all" && item.category !== categoryFilter) return false;
-      if (q) {
-        const hay =
-          `${item.name} ${item.category} ${item.description ?? ""} ${item.storageLocation ?? ""}`.toLowerCase();
-        return hay.includes(q);
-      }
-      return true;
-    });
-  }, [catalog, categoryFilter, searchQuery]);
+  const categoryCounts = useMemo(() => countCatalogByCategory(catalog), [catalog]);
+
+  const filteredCatalog = useMemo(
+    () => filterCatalogItems(catalog, categoryFilter, searchQuery),
+    [catalog, categoryFilter, searchQuery],
+  );
 
   const cartItems = useMemo(() => {
     return Object.entries(cart)
@@ -236,6 +249,11 @@ export function InventoryPortal({
       })
       .filter((entry): entry is { item: CatalogItemView; qty: number } => Boolean(entry));
   }, [cart, catalog]);
+
+  const totalSelectedUnits = useMemo(
+    () => cartItems.reduce((sum, entry) => sum + entry.qty, 0),
+    [cartItems],
+  );
 
   const filteredHistory = useMemo(() => {
     const q = historyQuery.trim().toLowerCase();
@@ -266,16 +284,7 @@ export function InventoryPortal({
       if (res.ok && data.ok && data.items) {
         setCatalog(data.items);
         // Clamp cart quantities to updated availability
-        setCart((prev) => {
-          const clamped: Record<number, number> = {};
-          for (const [idStr, qty] of Object.entries(prev)) {
-            const found = data.items?.find((c) => c.id === Number(idStr));
-            if (found && found.stockAvailable > 0) {
-              clamped[found.id] = Math.min(qty, found.stockAvailable);
-            }
-          }
-          return clamped;
-        });
+        setCart((prev) => clampCartToCatalog(prev, data.items ?? []));
       }
     } catch {
       // Keep last known catalog state (including aborted stale fetches)
@@ -324,13 +333,18 @@ export function InventoryPortal({
 
   function setCartQty(item: CatalogItemView, nextQty: number) {
     setLoanError(null);
-    setCart((prev) => {
-      const clamped = Math.max(0, Math.min(nextQty, item.stockAvailable));
-      const copy = { ...prev };
-      if (clamped === 0) delete copy[item.id];
-      else copy[item.id] = clamped;
-      return copy;
-    });
+    setCart((prev) => computeNextCartQty(prev, item, nextQty));
+  }
+
+  function scrollToCheckout() {
+    const target = document.getElementById("data-peminjam");
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      const focusTarget = document.getElementById("data-peminjam-heading");
+      if (focusTarget) {
+        window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 320);
+      }
+    }
   }
 
   async function handleLoanSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -751,7 +765,7 @@ export function InventoryPortal({
             </Card>
           </motion.section>
         ) : (
-          <div className="space-y-6">
+          <div className={cn("space-y-6", cartItems.length > 0 ? "pb-24" : "")}>
             {/* Date Range Bar (drives dynamic stock availability) */}
             <Card className="shadow-[var(--shadow-card)]">
               <CardHeader className="pb-3">
@@ -810,458 +824,401 @@ export function InventoryPortal({
             </Card>
 
             {/* Catalog Explorer */}
-            <section aria-labelledby="katalog-heading" className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 id="katalog-heading" className="font-heading text-navy-900 text-lg font-bold">
-                    2. Pilih Barang dari Katalog
-                  </h2>
-                  <p className="text-foreground-muted text-xs">
-                    Stok di bawah dihitung otomatis untuk tanggal{" "}
-                    <strong className="text-foreground">{formatHumanDateId(borrowDate)}</strong> s/d{" "}
-                    <strong className="text-foreground">{formatHumanDateId(dueDate)}</strong>.
-                  </p>
-                </div>
-                <div className="relative w-full sm:max-w-xs">
-                  <Search
-                    className="text-foreground-muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    id="inv-catalog-search"
-                    name="catalogSearch"
-                    type="search"
-                    placeholder="Cari proyektor, kabel, tripod..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9"
-                    aria-label="Cari barang di katalog"
-                  />
-                </div>
+            <section aria-labelledby="katalog-heading" className="scroll-mt-20 space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h2 id="katalog-heading" className="font-heading text-navy-900 text-lg font-bold">
+                  2. Pilih Barang
+                </h2>
+                <span className="text-foreground-muted font-mono text-xs">
+                  {formatHumanDateId(borrowDate)}
+                  {dueDate !== borrowDate ? ` – ${formatHumanDateId(dueDate)}` : ""}
+                </span>
               </div>
 
-              {categories.length > 1 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCategoryFilter("all")}
-                    className={cn(
-                      "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-                      categoryFilter === "all"
-                        ? "border-navy-700 bg-navy-700 text-white"
-                        : "border-border bg-surface text-foreground-muted hover:bg-surface-subtle",
-                    )}
+              {/* Sticky Search + Scrollable Category Chips + Count */}
+              <div className="border-border bg-background sticky top-[67px] z-30 -mx-4 space-y-2 border-b px-4 py-2.5 shadow-[0_2px_8px_-4px_rgba(9,42,71,0.12)] sm:mx-0 sm:rounded-xl sm:border sm:px-3">
+                <div className="flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1">
+                    <Search
+                      className="text-foreground-muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      id="inv-catalog-search"
+                      name="catalogSearch"
+                      type="search"
+                      placeholder="Cari nama atau lokasi..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="min-h-11 pl-9"
+                      aria-label="Cari barang di katalog"
+                    />
+                  </div>
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="text-foreground-muted shrink-0 text-xs font-semibold whitespace-nowrap tabular-nums"
                   >
-                    Semua ({catalog.length})
-                  </button>
-                  {categories.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategoryFilter(cat)}
-                      className={cn(
-                        "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-                        categoryFilter === cat
-                          ? "border-navy-700 bg-navy-700 text-white"
-                          : "border-border bg-surface text-foreground-muted hover:bg-surface-subtle",
-                      )}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                    {filteredCatalog.length} hasil
+                  </span>
                 </div>
-              ) : null}
+
+                {categories.length > 1 ? (
+                  <div className="relative">
+                    <div
+                      role="group"
+                      aria-label="Filter kategori barang"
+                      className="flex [scrollbar-width:none] items-center gap-1 overflow-x-auto pb-0.5 sm:gap-1.5 [&::-webkit-scrollbar]:hidden"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={categoryFilter === "all"}
+                        onClick={() => setCategoryFilter("all")}
+                        className={cn(
+                          "focus-visible:outline-navy-700 min-h-11 shrink-0 cursor-pointer rounded-full border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-3.5 sm:text-xs",
+                          categoryFilter === "all"
+                            ? "border-navy-700 bg-navy-700 text-white"
+                            : "border-border bg-surface text-foreground-muted hover:bg-surface-subtle hover:text-foreground",
+                        )}
+                      >
+                        Semua ({catalog.length})
+                      </button>
+                      {categories.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          aria-pressed={categoryFilter === cat}
+                          onClick={() => setCategoryFilter(cat)}
+                          className={cn(
+                            "focus-visible:outline-navy-700 min-h-11 shrink-0 cursor-pointer rounded-full border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-3.5 sm:text-xs",
+                            categoryFilter === cat
+                              ? "border-navy-700 bg-navy-700 text-white"
+                              : "border-border bg-surface text-foreground-muted hover:bg-surface-subtle hover:text-foreground",
+                          )}
+                        >
+                          {cat} ({categoryCounts[cat] ?? 0})
+                        </button>
+                      ))}
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className="from-background pointer-events-none absolute inset-y-0 right-0 w-3 bg-gradient-to-l to-transparent sm:hidden"
+                    />
+                  </div>
+                ) : null}
+              </div>
 
               {filteredCatalog.length === 0 ? (
                 <Card>
-                  <CardContent className="text-foreground-muted p-8 text-center text-sm">
+                  <CardContent className="text-foreground-muted p-6 text-center text-sm">
                     {catalog.length === 0
                       ? "Belum ada barang di katalog. Pengurus dapat menambahkannya lewat Admin Panel → Inventaris."
                       : "Tidak ada barang yang cocok dengan kata kunci atau kategori tersebut."}
                   </CardContent>
                 </Card>
               ) : (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {filteredCatalog.map((item) => {
-                    const selectedQty = cart[item.id] ?? 0;
-                    const outOfStock = item.stockAvailable <= 0;
-
-                    return (
-                      <article
-                        key={item.id}
-                        className={cn(
-                          "border-border bg-surface flex flex-col justify-between overflow-hidden rounded-2xl border shadow-[var(--shadow-card)] transition-all",
-                          selectedQty > 0 ? "border-navy-700 ring-navy-700/20 ring-2" : "",
-                          outOfStock ? "opacity-75" : "",
-                        )}
-                      >
-                        <div>
-                          {/* Visual Thumbnail */}
-                          <div className="border-border bg-surface-subtle relative aspect-[16/9] w-full overflow-hidden border-b">
-                            {item.photoUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={item.photoUrl}
-                                alt={item.name}
-                                loading="lazy"
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="text-navy-700 flex h-full w-full flex-col items-center justify-center gap-1.5">
-                                <Box className="text-navy-700/45 size-9" aria-hidden="true" />
-                                <span className="font-mono text-[11px] font-semibold uppercase">
-                                  {item.category}
-                                </span>
-                              </div>
-                            )}
-                            <span className="bg-surface/95 text-navy-900 border-border absolute top-2.5 left-2.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold">
-                              {item.category}
-                            </span>
-                            <span
-                              className={cn(
-                                "absolute top-2.5 right-2.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-bold",
-                                outOfStock
-                                  ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]"
-                                  : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)]",
-                              )}
-                            >
-                              {outOfStock
-                                ? "Habis di tgl ini"
-                                : `Tersedia ${item.stockAvailable}/${item.stockTotal}`}
-                            </span>
-                          </div>
-
-                          <div className="space-y-2 p-4">
-                            <h3 className="font-heading text-navy-900 text-base font-bold">
-                              {item.name}
-                            </h3>
-                            {item.description ? (
-                              <p className="text-foreground-muted line-clamp-2 text-xs leading-relaxed">
-                                {item.description}
-                              </p>
-                            ) : null}
-                            <div className="text-foreground-muted flex flex-wrap items-center gap-2 text-[11px] font-medium">
-                              <span className="border-border bg-surface-subtle rounded border px-2 py-0.5">
-                                Kondisi: {ITEM_CONDITION_LABELS[item.condition]}
-                              </span>
-                              {item.storageLocation ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <MapPin className="size-3" aria-hidden="true" />
-                                  {item.storageLocation}
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="border-border flex items-center justify-between gap-2 border-t px-4 py-3">
-                          {selectedQty === 0 ? (
-                            <Button
-                              type="button"
-                              variant={outOfStock ? "outline" : "default"}
-                              size="sm"
-                              disabled={outOfStock}
-                              onClick={() => setCartQty(item, 1)}
-                              className="w-full"
-                            >
-                              <Plus className="size-4" aria-hidden="true" />
-                              <span>
-                                {outOfStock ? "Tidak Tersedia" : "Tambah ke Daftar Pinjam"}
-                              </span>
-                            </Button>
-                          ) : (
-                            <div className="flex w-full items-center justify-between gap-2">
-                              <span className="text-navy-900 text-xs font-bold">
-                                Dipilih ({selectedQty})
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="icon"
-                                  aria-label={`Kurangi jumlah ${item.name}`}
-                                  onClick={() => setCartQty(item, selectedQty - 1)}
-                                  className="size-9"
-                                >
-                                  <Minus className="size-3.5" aria-hidden="true" />
-                                </Button>
-                                <span className="min-w-7 text-center font-mono text-sm font-bold">
-                                  {selectedQty}
-                                </span>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="icon"
-                                  aria-label={`Tambah jumlah ${item.name}`}
-                                  disabled={selectedQty >= item.stockAvailable}
-                                  onClick={() => setCartQty(item, selectedQty + 1)}
-                                  className="size-9"
-                                >
-                                  <Plus className="size-3.5" aria-hidden="true" />
-                                </Button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  {filteredCatalog.map((item) => (
+                    <CompactCatalogCard
+                      key={item.id}
+                      item={item}
+                      selectedQty={cart[item.id] ?? 0}
+                      onQtyChange={setCartQty}
+                    />
+                  ))}
                 </div>
               )}
             </section>
 
             {/* Checkout / Borrower Details Form */}
-            <Card className="border-navy-200 shadow-[var(--shadow-card)]">
-              <CardHeader className="border-border border-b pb-4">
-                <h2 className="font-heading text-navy-900 flex items-center gap-2 text-lg font-bold tracking-tight">
-                  <ClipboardList className="text-navy-700 size-5" aria-hidden="true" />
-                  <span>3. Data Peminjam &amp; Ringkasan</span>
-                </h2>
-                <CardDescription>
-                  Lengkapi keperluan kegiatan dan identitas PJ untuk menerbitkan tiket{" "}
-                  <span className="font-mono font-semibold">INV</span>.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-5 sm:p-6">
-                <form onSubmit={handleLoanSubmit} noValidate className="space-y-5">
-                  {/* Hidden honeypot */}
-                  <div className="sr-only" aria-hidden="true">
-                    <label htmlFor="inv-hp">Biarkan kosong</label>
-                    <input
-                      id="inv-hp"
-                      name="_hp"
-                      type="text"
-                      tabIndex={-1}
-                      autoComplete="off"
-                      value={honeypot}
-                      onChange={(e) => setHoneypot(e.target.value)}
-                    />
-                  </div>
-
-                  {/* Selected Cart Summary */}
-                  <div className="border-border bg-surface-subtle/60 space-y-2.5 rounded-xl border p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-navy-900 text-xs font-bold uppercase">
-                        Barang yang Akan Dipinjam ({cartItems.length})
-                      </p>
-                      <span className="text-foreground-muted font-mono text-[11px]">
-                        {formatHumanDateId(borrowDate)} – {formatHumanDateId(dueDate)}
-                      </span>
+            <div ref={checkoutSectionRef} id="data-peminjam" className="scroll-mt-24">
+              <Card className="border-navy-200 shadow-[var(--shadow-card)]">
+                <CardHeader className="border-border border-b pb-4">
+                  <h2
+                    id="data-peminjam-heading"
+                    tabIndex={-1}
+                    className="font-heading text-navy-900 flex items-center gap-2 text-lg font-bold tracking-tight outline-none"
+                  >
+                    <ClipboardList className="text-navy-700 size-5" aria-hidden="true" />
+                    <span>3. Data Peminjam &amp; Ringkasan</span>
+                  </h2>
+                  <CardDescription>
+                    Lengkapi keperluan kegiatan dan identitas PJ untuk menerbitkan tiket{" "}
+                    <span className="font-mono font-semibold">INV</span>.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="p-5 sm:p-6">
+                  <form onSubmit={handleLoanSubmit} noValidate className="space-y-5">
+                    {/* Hidden honeypot */}
+                    <div className="sr-only" aria-hidden="true">
+                      <label htmlFor="inv-hp">Biarkan kosong</label>
+                      <input
+                        id="inv-hp"
+                        name="_hp"
+                        type="text"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={honeypot}
+                        onChange={(e) => setHoneypot(e.target.value)}
+                      />
                     </div>
-                    {cartItems.length === 0 ? (
-                      <p className="text-foreground-muted text-xs">
-                        Belum ada barang dipilih. Klik tombol <strong>Tambah</strong> pada kartu
-                        katalog di atas.
-                      </p>
-                    ) : (
-                      <ul className="space-y-1.5">
-                        {cartItems.map(({ item, qty }) => (
-                          <li
-                            key={item.id}
-                            className="border-border bg-surface flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
-                          >
-                            <span className="font-semibold">
-                              {item.name} <span className="text-navy-700 font-mono">({qty}x)</span>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setCartQty(item, 0)}
-                              className="text-destructive inline-flex items-center gap-1 font-semibold hover:underline"
+
+                    {/* Selected Cart Summary */}
+                    <div className="border-border bg-surface-subtle/60 space-y-2.5 rounded-xl border p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-navy-900 text-xs font-bold uppercase">
+                          Barang yang Akan Dipinjam ({cartItems.length})
+                        </p>
+                        <span className="text-foreground-muted font-mono text-[11px]">
+                          {formatHumanDateId(borrowDate)} – {formatHumanDateId(dueDate)}
+                        </span>
+                      </div>
+                      {cartItems.length === 0 ? (
+                        <p className="text-foreground-muted text-xs">
+                          Belum ada barang dipilih. Klik tombol <strong>Tambah</strong> pada kartu
+                          katalog di atas.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {cartItems.map(({ item, qty }) => (
+                            <li
+                              key={item.id}
+                              className="border-border bg-surface flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
                             >
-                              <Trash2 className="size-3" aria-hidden="true" />
-                              <span>Hapus</span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  {loanError ? (
-                    <div
-                      role="alert"
-                      className="flex items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3.5 text-sm font-medium text-[var(--status-danger-fg)]"
-                    >
-                      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                      <span>{loanError}</span>
+                              <span className="font-semibold">
+                                {item.name}{" "}
+                                <span className="text-navy-700 font-mono">({qty}x)</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setCartQty(item, 0)}
+                                className="text-destructive inline-flex items-center gap-1 font-semibold hover:underline"
+                              >
+                                <Trash2 className="size-3" aria-hidden="true" />
+                                <span>Hapus</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                  ) : null}
 
-                  {/* Department Tiles */}
-                  <fieldset className="space-y-2">
-                    <legend className="text-foreground text-sm font-semibold">
-                      Departemen Pengaju <span className="text-destructive">*</span>
-                    </legend>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {departments.map((dept) => {
-                        const checked = activeDepartment === dept.value;
-                        return (
-                          <label
-                            key={dept.value}
-                            className={cn(
-                              "has-[:focus-visible]:outline-navy-700 has-[:focus-visible]:ring-navy-700 flex min-h-11 min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border px-2.5 py-2 text-[13px] font-medium transition-all select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 sm:px-3 sm:text-sm",
-                              checked
-                                ? "border-navy-700 bg-navy-50 text-navy-900 font-semibold"
-                                : "border-border-strong/70 bg-surface text-foreground hover:border-navy-400",
-                            )}
-                          >
-                            <input
-                              type="radio"
-                              name="inv-department"
-                              value={dept.value}
-                              checked={checked}
-                              onChange={() => setDepartmentInput(dept.value)}
-                              className="sr-only"
-                            />
-                            <span className="min-w-0 flex-1 truncate">{dept.label}</span>
-                            <span
-                              aria-hidden="true"
+                    {loanError ? (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3.5 text-sm font-medium text-[var(--status-danger-fg)]"
+                      >
+                        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                        <span>{loanError}</span>
+                      </div>
+                    ) : null}
+
+                    {/* Department Tiles */}
+                    <fieldset className="space-y-2">
+                      <legend className="text-foreground text-sm font-semibold">
+                        Departemen Pengaju <span className="text-destructive">*</span>
+                      </legend>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {departments.map((dept) => {
+                          const checked = activeDepartment === dept.value;
+                          return (
+                            <label
+                              key={dept.value}
                               className={cn(
-                                "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                                "has-[:focus-visible]:outline-navy-700 has-[:focus-visible]:ring-navy-700 flex min-h-11 min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border px-2.5 py-2 text-[13px] font-medium transition-all select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 sm:px-3 sm:text-sm",
                                 checked
-                                  ? "border-navy-700 bg-navy-700 text-white"
-                                  : "border-border-strong bg-surface",
+                                  ? "border-navy-700 bg-navy-50 text-navy-900 font-semibold"
+                                  : "border-border-strong/70 bg-surface text-foreground hover:border-navy-400",
                               )}
                             >
-                              {checked ? <Check className="size-2.5 stroke-[3]" /> : null}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
+                              <input
+                                type="radio"
+                                name="inv-department"
+                                value={dept.value}
+                                checked={checked}
+                                onChange={() => setDepartmentInput(dept.value)}
+                                className="sr-only"
+                              />
+                              <span className="min-w-0 flex-1 truncate">{dept.label}</span>
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                                  checked
+                                    ? "border-navy-700 bg-navy-700 text-white"
+                                    : "border-border-strong bg-surface",
+                                )}
+                              >
+                                {checked ? <Check className="size-2.5 stroke-[3]" /> : null}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <label
-                        htmlFor="inv-purpose"
-                        className="text-foreground block text-sm font-semibold"
-                      >
-                        Keperluan / Nama Proker <span className="text-destructive">*</span>
-                      </label>
-                      <Input
-                        id="inv-purpose"
-                        type="text"
-                        placeholder="Contoh: Seminar Nasional Beasiswa PENS / Rapat Pleno"
-                        value={purpose}
-                        onChange={(e) => setPurpose(e.target.value)}
-                        maxLength={200}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="inv-pj-name"
-                        className="text-foreground block text-sm font-semibold"
-                      >
-                        Nama Penanggung Jawab (PJ) <span className="text-destructive">*</span>
-                      </label>
-                      <Input
-                        id="inv-pj-name"
-                        type="text"
-                        autoComplete="name"
-                        placeholder="Contoh: Rina Kartika"
-                        value={activeBorrowerName}
-                        onChange={(e) => setBorrowerNameInput(e.target.value)}
-                        maxLength={100}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="inv-pj-wa"
-                        className="text-foreground block text-sm font-semibold"
-                      >
-                        Nomor WhatsApp PJ <span className="text-destructive">*</span>
-                      </label>
-                      <Input
-                        id="inv-pj-wa"
-                        type="tel"
-                        inputMode="tel"
-                        autoComplete="tel"
-                        placeholder="Contoh: 081234567890"
-                        value={activeBorrowerContact}
-                        onChange={(e) => setBorrowerContactInput(e.target.value)}
-                        maxLength={20}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <label
-                        htmlFor="inv-note"
-                        className="text-foreground block text-sm font-semibold"
-                      >
-                        Catatan Tambahan (Opsional)
-                      </label>
-                      <Textarea
-                        id="inv-note"
-                        placeholder="Contoh: Akan diambil hari Jumat jam 15.00 di Sekretariat..."
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        maxLength={400}
-                        className="min-h-20"
-                      />
-                    </div>
-                  </div>
-
-                  <p className="text-foreground-muted text-xs">
-                    Kontak dan foto bukti hanya dilihat pengurus.{" "}
-                    <Link href="/privasi" className="text-navy-700 font-semibold hover:underline">
-                      Kebijakan Privasi
-                    </Link>
-                  </p>
-
-                  <div className="border-border flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex flex-wrap items-center gap-3 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          clearAllSavedFormData();
-                          setDepartmentInput("");
-                          setBorrowerNameInput("");
-                          setBorrowerContactInput("");
-                          setPurpose("");
-                          setNote("");
-                          setLoanResult(null);
-                          setSavedDataClearedMsg("Data tersimpan di browser telah dihapus.");
-                        }}
-                        className="text-foreground-muted hover:text-destructive inline-flex items-center gap-1 font-semibold transition-colors"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                        <span>Hapus data tersimpan</span>
-                      </button>
-                      {savedDataClearedMsg ? (
-                        <span
-                          role="status"
-                          className="font-semibold text-[var(--status-success-fg)]"
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <label
+                          htmlFor="inv-purpose"
+                          className="text-foreground block text-sm font-semibold"
                         >
-                          {savedDataClearedMsg}
-                        </span>
-                      ) : null}
+                          Keperluan / Nama Proker <span className="text-destructive">*</span>
+                        </label>
+                        <Input
+                          id="inv-purpose"
+                          type="text"
+                          placeholder="Contoh: Seminar Nasional Beasiswa PENS / Rapat Pleno"
+                          value={purpose}
+                          onChange={(e) => setPurpose(e.target.value)}
+                          maxLength={200}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="inv-pj-name"
+                          className="text-foreground block text-sm font-semibold"
+                        >
+                          Nama Penanggung Jawab (PJ) <span className="text-destructive">*</span>
+                        </label>
+                        <Input
+                          id="inv-pj-name"
+                          type="text"
+                          autoComplete="name"
+                          placeholder="Contoh: Rina Kartika"
+                          value={activeBorrowerName}
+                          onChange={(e) => setBorrowerNameInput(e.target.value)}
+                          maxLength={100}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="inv-pj-wa"
+                          className="text-foreground block text-sm font-semibold"
+                        >
+                          Nomor WhatsApp PJ <span className="text-destructive">*</span>
+                        </label>
+                        <Input
+                          id="inv-pj-wa"
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
+                          placeholder="Contoh: 081234567890"
+                          value={activeBorrowerContact}
+                          onChange={(e) => setBorrowerContactInput(e.target.value)}
+                          maxLength={20}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <label
+                          htmlFor="inv-note"
+                          className="text-foreground block text-sm font-semibold"
+                        >
+                          Catatan Tambahan (Opsional)
+                        </label>
+                        <Textarea
+                          id="inv-note"
+                          placeholder="Contoh: Akan diambil hari Jumat jam 15.00 di Sekretariat..."
+                          value={note}
+                          onChange={(e) => setNote(e.target.value)}
+                          maxLength={400}
+                          className="min-h-20"
+                        />
+                      </div>
                     </div>
-                    <Button
-                      type="submit"
-                      variant="gold"
-                      size="lg"
-                      disabled={loanSubmitting || cartItems.length === 0}
-                      className="w-full sm:w-auto"
-                    >
-                      {loanSubmitting ? (
-                        <>
-                          <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                          <span>Memproses Peminjaman...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Send className="size-4" aria-hidden="true" />
-                          <span>Ajukan Peminjaman</span>
-                        </>
-                      )}
-                    </Button>
+
+                    <p className="text-foreground-muted text-xs">
+                      Kontak dan foto bukti hanya dilihat pengurus.{" "}
+                      <Link href="/privasi" className="text-navy-700 font-semibold hover:underline">
+                        Kebijakan Privasi
+                      </Link>
+                    </p>
+
+                    <div className="border-border flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex flex-wrap items-center gap-3 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearAllSavedFormData();
+                            setDepartmentInput("");
+                            setBorrowerNameInput("");
+                            setBorrowerContactInput("");
+                            setPurpose("");
+                            setNote("");
+                            setLoanResult(null);
+                            setSavedDataClearedMsg("Data tersimpan di browser telah dihapus.");
+                          }}
+                          className="text-foreground-muted hover:text-destructive inline-flex items-center gap-1 font-semibold transition-colors"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          <span>Hapus data tersimpan</span>
+                        </button>
+                        {savedDataClearedMsg ? (
+                          <span
+                            role="status"
+                            className="font-semibold text-[var(--status-success-fg)]"
+                          >
+                            {savedDataClearedMsg}
+                          </span>
+                        ) : null}
+                      </div>
+                      <Button
+                        type="submit"
+                        variant="gold"
+                        size="lg"
+                        disabled={loanSubmitting || cartItems.length === 0}
+                        className="w-full sm:w-auto"
+                      >
+                        {loanSubmitting ? (
+                          <>
+                            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                            <span>Memproses Peminjaman...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Send className="size-4" aria-hidden="true" />
+                            <span>Ajukan Peminjaman</span>
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Sticky Bottom Selection Summary Bar (auto-hides once checkout form enters viewport) */}
+            {cartItems.length > 0 && !checkoutVisible ? (
+              <div
+                role="region"
+                aria-label="Ringkasan pilihan barang"
+                className="border-navy-100 bg-surface fixed inset-x-0 bottom-0 z-30 border-t-2 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-6px_18px_-8px_rgba(9,42,71,0.18)]"
+              >
+                <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-heading text-navy-900 truncate text-sm font-bold">
+                      {cartItems.length} barang dipilih
+                    </p>
+                    <p className="text-foreground-muted font-mono text-[11px]">
+                      {totalSelectedUnits} unit
+                    </p>
                   </div>
-                </form>
-              </CardContent>
-            </Card>
+                  <Button
+                    type="button"
+                    variant="gold"
+                    size="default"
+                    onClick={scrollToCheckout}
+                    className="min-h-11 shrink-0 px-5"
+                  >
+                    <span>Lanjut</span>
+                    <ArrowDown className="size-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
         )
       ) : null}

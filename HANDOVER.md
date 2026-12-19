@@ -374,6 +374,19 @@ Sistem sudah dilengkapi kunci database untuk mencegah 2 admin terakhir saling me
 
 ### Membersihkan data uji coba sebelum rilis periode baru
 
+- **Pembersihan data transaksi uji sekaligus (aman, default dry-run):**
+  1. Cek terlebih dahulu jumlah data uji yang akan dihapus (tidak mengubah apa pun):
+     ```bash
+     npm run db:clean-test-data
+     ```
+     Output menampilkan target `host:port/nama_db` **dan `Project ref`** (tanpa username lengkap maupun kata sandi), jumlah baris pada 7 tabel transaksi (`tickets`, `loans`, `loan_items`, `ticket_events`, `telegram_notifications`, `link_clicks`, `rate_limits`), jumlah objek di bucket Storage privat `inventory-proofs`, counter yang akan direset (`ticket_counters`), dan data yang dipertahankan.
+  2. Eksekusi penghapusan **hanya** dengan mencantumkan `--write`, `--confirm-host=<host>`, **dan** `--confirm-ref=<ref>` yang keduanya persis cocok dengan `DATABASE_URL`:
+     ```bash
+     npm run db:clean-test-data -- --write --confirm-host=<host-database> --confirm-ref=<project-ref>
+     ```
+     > **Peringatan penting:** host pooler Supabase (`*.pooler.supabase.com`) dipakai bersama oleh banyak proyek di region yang sama, sehingga **`project ref` adalah pembeda sebenarnya** antara proyek dev dan Production. Bila `project ref` tidak dapat dideteksi dari `DATABASE_URL`, mode `--write` otomatis ditolak.
+     > Skrip akan menghapus 7 tabel transaksi tersebut dalam satu transaksi, mereset `ticket_counters` ke `0`, mengosongkan objek di bucket `inventory-proofs`, mencetak ringkasan **Sebelum vs Sesudah**, lalu menjalankan `npm run db:verify` secara otomatis.
+  3. **Yang tetap utuh (tidak dihapus):** `inventory_items` (seluruh katalog termasuk barang nonaktif seperti `Tripod`), `settings` (termasuk `telegram_routing` dan data seed), `admins`, serta `links` & `link_daily_stats`.
 - Barang contoh bertanda `(Sampel)` di katalog inventaris dapat langsung dihapus atau diedit dari **Admin Panel → Inventaris → Katalog Barang** (cukup klik tombol hapus/edit pada barang tersebut).
 - Tautan pendek uji coba dapat dihapus langsung dari **Admin Panel → Shortener**.
 
@@ -383,8 +396,7 @@ Sistem sudah dilengkapi kunci database untuk mencegah 2 admin terakhir saling me
 
 Wajib selesaikan seluruh daftar ini sebelum membuka portal produksi untuk anggota/panitia E-BIO PENS:
 
-- [ ] **Hapus seluruh data uji:** Pastikan tidak ada tiket uji, peminjaman uji, klik uji, foto bukti uji, maupun tautan pendek uji yang tersisa di database & Storage produksi.
-- [ ] **Reset `ticket_counters`:** Kembalikan `last_number` pada tabel `public.ticket_counters` ke `0` untuk keempat layanan (`surat`, `desain`, `konsul`, `inventaris`) agar nomor tiket resmi dimulai dari `0001`.
+- [ ] **Hapus seluruh data uji & reset counter:** Jalankan `npm run db:clean-test-data` (dry-run) untuk meninjau target `host:port/nama_db`, `project ref`, dan jumlah baris, lalu eksekusi `npm run db:clean-test-data -- --write --confirm-host=<host> --confirm-ref=<ref>` untuk membersihkan 7 tabel transaksi uji (`tickets`, `loans`, `loan_items`, `ticket_events`, `telegram_notifications`, `link_clicks`, `rate_limits`), mengosongkan foto bukti uji di bucket `inventory-proofs`, mereset `ticket_counters` ke `0`, serta menjalankan `db:verify` otomatis. Hapus tautan pendek uji lewat **Admin Panel → Shortener**.
 - [ ] **Hapus barang sampel inventaris:** Hapus barang contoh bertanda `(Sampel)` di `/admin/inventaris` dan masukkan katalog barang asli beserta stok dan foto hasil _stock opname_.
 - [ ] **Cek Whitelist Admin:** Periksa `/admin/pengaturan` → tab **Whitelist Admin**; pastikan hanya email pengurus aktif yang terdaftar, peran `Admin Penuh` vs `Operator / CP` tepat, dan akun uji sudah dihapus.
 - [ ] **Terapkan skema, RLS, seed, & verifikasi di produksi secara berurutan:** Jalankan tepat sesuai urutan `npm run db:migrate` → `npm run db:rls` → `npm run db:seed` → `npm run db:verify` terhadap database produksi kosong (pastikan 13 tabel RLS aktif, trigger `guard_ticket_public_token_change` terpasang, 0 kebocoran `anon`, dan 2 bucket Storage sesuai). Jika tabel `public.tickets` masih berisi data uji dari versi pra-`public_token`, `db:migrate` akan berhenti otomatis: **wajib buat pencadangan (`pg_dump` / backup) terlebih dahulu bila ada keraguan**, dan hanya jalankan `TRUNCATE public.tickets CASCADE;` untuk data uji coba (jangan pernah pada data produksi nyata).

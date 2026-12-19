@@ -14,6 +14,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { fetchJsonWithFeedback } from "@/lib/client-fetch";
+import { useScrollToFeedback } from "@/lib/use-feedback-scroll";
 import { cn } from "@/lib/utils";
 import type { TelegramNotificationLogItem } from "@/modules/telegram/queue";
 import type {
@@ -102,6 +104,13 @@ export function TelegramManager({
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [feedbackSeq, setFeedbackSeq] = useState(0);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(feedbackSeq, { block: "center" });
+
+  function showFeedback(next: { kind: "ok" | "error"; text: string }) {
+    setFeedback(next);
+    setFeedbackSeq((n) => n + 1);
+  }
 
   function updateServiceField(
     service: ServiceType,
@@ -114,144 +123,169 @@ export function TelegramManager({
   }
 
   async function handleSaveRouting() {
+    if (busyAction) return;
     setBusyAction("save");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/telegram/routing", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(routing),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         routing?: TelegramRoutingMap;
-      };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menyimpan routing Telegram." });
+      }>(
+        "/api/admin/telegram/routing",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(routing),
+        },
+        {
+          fallbackErrorMessage: "Gagal menyimpan routing Telegram.",
+          networkErrorMessage: "Gagal menghubungi server saat menyimpan pengaturan.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
-      if (data.routing) setRouting(data.routing);
-      setFeedback({
+      if (res.data.routing) setRouting(res.data.routing);
+      showFeedback({
         kind: "ok",
-        text: data.message ?? "Pengaturan routing Telegram tersimpan.",
+        text: res.data.message ?? "Pengaturan routing Telegram tersimpan.",
       });
-    } catch {
-      setFeedback({ kind: "error", text: "Gagal menghubungi server saat menyimpan pengaturan." });
     } finally {
       setBusyAction(null);
     }
   }
 
   async function handleCheckStatus() {
+    if (busyAction) return;
     setBusyAction("check");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/telegram/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "check_status" }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         bot?: TelegramBotProfile;
         webhook?: TelegramWebhookInfo | null;
-      };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal memeriksa bot Telegram." });
+      }>(
+        "/api/admin/telegram/action",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "check_status" }),
+        },
+        {
+          fallbackErrorMessage: "Gagal memeriksa bot Telegram.",
+          networkErrorMessage: "Koneksi gagal saat memeriksa bot.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
-      if (data.bot) setBotProfile(data.bot);
-      setWebhookInfo(data.webhook ?? null);
-      setFeedback({ kind: "ok", text: data.message ?? "Bot Telegram aktif." });
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat memeriksa bot." });
+      if (res.data.bot) setBotProfile(res.data.bot);
+      setWebhookInfo(res.data.webhook ?? null);
+      showFeedback({ kind: "ok", text: res.data.message ?? "Bot Telegram aktif." });
     } finally {
       setBusyAction(null);
     }
   }
 
   async function handleRegisterWebhook() {
+    if (busyAction) return;
     setBusyAction("webhook");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/telegram/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "register_webhook" }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         webhook?: TelegramWebhookInfo | null;
-      };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal memasang webhook." });
+      }>(
+        "/api/admin/telegram/action",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "register_webhook" }),
+        },
+        {
+          fallbackErrorMessage: "Gagal memasang webhook.",
+          networkErrorMessage: "Koneksi gagal saat memasang webhook.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
-      if (data.webhook) setWebhookInfo(data.webhook);
-      setFeedback({ kind: "ok", text: data.message ?? "Webhook terpasang." });
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat memasang webhook." });
+      if (res.data.webhook) setWebhookInfo(res.data.webhook);
+      showFeedback({ kind: "ok", text: res.data.message ?? "Webhook terpasang." });
     } finally {
       setBusyAction(null);
     }
   }
 
   async function handleSendTest(service: ServiceType) {
+    if (busyAction) return;
     setBusyAction(`test:${service}`);
     setFeedback(null);
     try {
       const entry = routing[service];
-      const res = await fetch("/api/admin/telegram/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "send_test",
-          service,
-          chatId: entry.chatId,
-          threadId: entry.threadId,
-        }),
-      });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Pesan uji gagal dikirim." });
+      const res = await fetchJsonWithFeedback<{ ok?: boolean; message?: string }>(
+        "/api/admin/telegram/action",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "send_test",
+            service,
+            chatId: entry.chatId,
+            threadId: entry.threadId,
+          }),
+        },
+        {
+          fallbackErrorMessage: "Pesan uji gagal dikirim.",
+          networkErrorMessage: "Koneksi gagal saat mengirim pesan uji.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
-      setFeedback({ kind: "ok", text: data.message ?? "Pesan uji terkirim." });
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat mengirim pesan uji." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Pesan uji terkirim." });
     } finally {
       setBusyAction(null);
     }
   }
 
   async function handleRetryQueue(notificationId?: number) {
+    if (busyAction) return;
     setBusyAction(notificationId ? `retry:${notificationId}` : "retry:all");
     setFeedback(null);
     try {
-      const res = await fetch("/api/admin/telegram/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "retry_queue",
-          ...(notificationId ? { notificationId } : {}),
-        }),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         notifications?: TelegramNotificationLogItem[];
-      };
-      if (!res.ok || !data.ok) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal memproses antrean." });
+      }>(
+        "/api/admin/telegram/action",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "retry_queue",
+            ...(notificationId ? { notificationId } : {}),
+          }),
+        },
+        {
+          fallbackErrorMessage: "Gagal memproses antrean.",
+          networkErrorMessage: "Koneksi gagal saat memproses antrean.",
+        },
+      );
+      if (!res.ok) {
+        showFeedback({ kind: "error", text: res.message });
         return;
       }
-      if (data.notifications) setNotifications(data.notifications);
-      setFeedback({ kind: "ok", text: data.message ?? "Antrean selesai diproses." });
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat memproses antrean." });
+      if (res.data.notifications) setNotifications(res.data.notifications);
+      showFeedback({ kind: "ok", text: res.data.message ?? "Antrean selesai diproses." });
     } finally {
       setBusyAction(null);
     }
@@ -272,12 +306,15 @@ export function TelegramManager({
 
       {feedback ? (
         <div
+          ref={feedbackRef}
+          tabIndex={-1}
           role={feedback.kind === "error" ? "alert" : "status"}
+          aria-live={feedback.kind === "error" ? "assertive" : "polite"}
           className={cn(
-            "flex items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium",
+            "flex scroll-mt-36 scroll-mb-12 items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2",
             feedback.kind === "error"
-              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]"
-              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)]",
+              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] focus-visible:outline-[var(--status-danger-fg)]"
+              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)] focus-visible:outline-[var(--status-success-fg)]",
           )}
         >
           {feedback.kind === "error" ? (

@@ -22,6 +22,8 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmptyState } from "@/components/ui/state-feedback";
+import { fetchJsonWithFeedback } from "@/lib/client-fetch";
+import { revealFeedbackElement, useScrollToFeedback } from "@/lib/use-feedback-scroll";
 
 interface CreatedLinkItem {
   id: number;
@@ -109,6 +111,8 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
   const [aliasCheck, setAliasCheck] = useState<AliasCheckState>({ status: "idle" });
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<{ field?: string; message: string } | null>(null);
+  const [formErrorSeq, setFormErrorSeq] = useState(0);
+  const [resultSeq, setResultSeq] = useState(0);
 
   const [activeResult, setActiveResult] = useState<CreatedLinkItem | null>(null);
   const recentRaw = useSyncExternalStore(
@@ -118,8 +122,10 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
   );
   const recentLinks = parseRecentLinks(recentRaw);
 
-  const resultSectionRef = useRef<HTMLDivElement>(null);
+  const resultSectionRef = useScrollToFeedback<HTMLDivElement>(resultSeq, { block: "start" });
+  const formErrorRef = useScrollToFeedback<HTMLDivElement>(formErrorSeq, { block: "center" });
   const urlInputRef = useRef<HTMLInputElement>(null);
+  const slugInputRef = useRef<HTMLInputElement>(null);
 
   function saveRecentLink(item: CreatedLinkItem) {
     const next = [item, ...recentLinks.filter((entry) => entry.slug !== item.slug)].slice(
@@ -182,64 +188,79 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     if (!targetUrl.trim()) {
       setFormError({ field: "targetUrl", message: "URL tujuan wajib diisi." });
+      requestAnimationFrame(() =>
+        revealFeedbackElement(urlInputRef.current, {
+          block: "center",
+          focus: true,
+          blurActiveInput: false,
+        }),
+      );
       return;
     }
 
     if (customSlug.trim() && aliasCheck.status === "unavailable") {
       setFormError({ field: "customSlug", message: aliasCheck.message });
+      requestAnimationFrame(() =>
+        revealFeedbackElement(slugInputRef.current, {
+          block: "center",
+          focus: true,
+          blurActiveInput: false,
+        }),
+      );
       return;
     }
 
     setSubmitting(true);
 
     try {
-      const response = await fetch("/api/shortener/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targetUrl: targetUrl.trim(),
-          customSlug: customSlug.trim() || undefined,
-          title: title.trim() || undefined,
-          expiresAt: expiresAt || null,
-          _hp: honeypot,
-        }),
-      });
-
-      const data = (await response.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         field?: string;
         message?: string;
         link?: CreatedLinkItem;
-      };
+      }>(
+        "/api/shortener/create",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetUrl: targetUrl.trim(),
+            customSlug: customSlug.trim() || undefined,
+            title: title.trim() || undefined,
+            expiresAt: expiresAt || null,
+            _hp: honeypot,
+          }),
+        },
+        {
+          fallbackErrorMessage: "Gagal membuat tautan pendek. Coba periksa isian Anda.",
+          networkErrorMessage:
+            "Koneksi ke server terputus. Periksa jaringan internet Anda lalu coba lagi.",
+        },
+      );
 
-      if (!response.ok || !data.ok || !data.link) {
+      if (!res.ok || !res.data.link) {
+        const errField = !res.ok ? res.data?.field : undefined;
         setFormError({
-          field: data.field,
-          message: data.message ?? "Gagal membuat tautan pendek. Coba periksa isian Anda.",
+          field: errField,
+          message: !res.ok ? res.message : "Gagal membuat tautan pendek. Coba periksa isian Anda.",
         });
+        setFormErrorSeq((n) => n + 1);
         return;
       }
 
-      setActiveResult(data.link);
-      saveRecentLink(data.link);
+      setActiveResult(res.data.link);
+      saveRecentLink(res.data.link);
       setTargetUrl("");
       setCustomSlug("");
       setTitle("");
       setExpiresAt("");
       setAliasCheck({ status: "idle" });
-
-      // Smoothly bring the result card into view on 360px mobile screens
-      requestAnimationFrame(() => {
-        resultSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      });
-    } catch {
-      setFormError({
-        message: "Koneksi ke server terputus. Periksa jaringan internet Anda lalu coba lagi.",
-      });
+      setResultSeq((n) => n + 1);
     } finally {
       setSubmitting(false);
     }
@@ -323,6 +344,7 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
                     {hostLabel}/
                   </span>
                   <Input
+                    ref={slugInputRef}
                     id="shortener-custom-slug"
                     name="customSlug"
                     value={customSlug}
@@ -424,26 +446,18 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
               </div>
 
               {/* Form Error Alert */}
-              {formError ? (
-                <div
-                  role="alert"
-                  className="rounded-[10px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--status-danger-fg)]"
-                >
-                  {formError.message}
-                </div>
-              ) : null}
-
               <Button
                 type="submit"
                 variant="default"
                 size="lg"
                 disabled={submitting || aliasCheck.status === "checking"}
+                aria-busy={submitting}
                 className="w-full"
               >
                 {submitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    <span>Membuat tautan pendek...</span>
+                    <span>Mengirim…</span>
                   </>
                 ) : (
                   <>
@@ -453,12 +467,31 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
                   </>
                 )}
               </Button>
+
+              {formError ? (
+                <div
+                  ref={formErrorRef}
+                  tabIndex={-1}
+                  role="alert"
+                  aria-live="assertive"
+                  className="scroll-mt-24 scroll-mb-24 rounded-[10px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--status-danger-fg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--status-danger-fg)]"
+                >
+                  {formError.message}
+                </div>
+              ) : null}
             </form>
           </CardContent>
         </Card>
 
         {/* Right Column: Result Celebration Card OR Practical Guidance */}
-        <div ref={resultSectionRef} className="lg:col-span-5">
+        <div
+          ref={resultSectionRef}
+          tabIndex={-1}
+          role={activeResult ? "status" : undefined}
+          aria-live={activeResult ? "polite" : undefined}
+          data-shortener-result={activeResult ? "true" : undefined}
+          className="scroll-mt-24 outline-none lg:col-span-5"
+        >
           <AnimatePresence mode="wait">
             {activeResult ? (
               <motion.div
@@ -635,10 +668,7 @@ export function ShortenerWorkbench({ hostLabel }: { hostLabel: string }) {
                     size="sm"
                     onClick={() => {
                       setActiveResult(item);
-                      resultSectionRef.current?.scrollIntoView({
-                        behavior: "smooth",
-                        block: "nearest",
-                      });
+                      setResultSeq((n) => n + 1);
                     }}
                   >
                     <QrCode className="size-3.5" aria-hidden="true" />

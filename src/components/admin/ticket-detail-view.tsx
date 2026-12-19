@@ -22,6 +22,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
+import { fetchJsonWithFeedback } from "@/lib/client-fetch";
+import { useScrollToFeedback } from "@/lib/use-feedback-scroll";
 import { cn } from "@/lib/utils";
 import type { AdminTicketDetail } from "@/modules/admin/service";
 import { formatHumanDateId, formatPhoneForDisplay } from "@/modules/tickets/message-template";
@@ -67,6 +69,13 @@ export function TicketDetailView({ initialDetail, isSuperAdmin }: TicketDetailVi
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [rotatingToken, setRotatingToken] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [feedbackSeq, setFeedbackSeq] = useState(0);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(feedbackSeq, { block: "center" });
+
+  function showFeedback(next: { kind: "ok" | "error"; text: string }) {
+    setFeedback(next);
+    setFeedbackSeq((n) => n + 1);
+  }
 
   const waReplyUrl = detail.requesterContact
     ? `https://wa.me/${detail.requesterContact.replace(/\D/g, "")}?text=${encodeURIComponent(
@@ -75,29 +84,37 @@ export function TicketDetailView({ initialDetail, isSuperAdmin }: TicketDetailVi
     : null;
 
   async function patchTicket(payload: Record<string, unknown>) {
+    if (busy) return;
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/tickets/${detail.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         detail?: AdminTicketDetail;
-      };
-      if (!res.ok || !data.ok || !data.detail) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal menyimpan perubahan tiket." });
+      }>(
+        `/api/admin/tickets/${detail.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+        {
+          fallbackErrorMessage: "Gagal menyimpan perubahan tiket.",
+          networkErrorMessage: "Koneksi gagal saat menyimpan perubahan.",
+        },
+      );
+      if (!res.ok || !res.data.detail) {
+        showFeedback({
+          kind: "error",
+          text: !res.ok ? res.message : "Gagal menyimpan perubahan tiket.",
+        });
         return;
       }
-      setDetail(data.detail);
-      setStatus(data.detail.status);
+      setDetail(res.data.detail);
+      setStatus(res.data.detail.status);
       setNote("");
-      setFeedback({ kind: "ok", text: data.message ?? "Tiket diperbarui." });
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat menyimpan perubahan." });
+      showFeedback({ kind: "ok", text: res.data.message ?? "Tiket diperbarui." });
     } finally {
       setBusy(false);
     }
@@ -113,7 +130,7 @@ export function TicketDetailView({ initialDetail, isSuperAdmin }: TicketDetailVi
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2000);
     } catch {
-      setFeedback({
+      showFeedback({
         kind: "error",
         text: "Browser tidak mengizinkan salin otomatis. Salin tautan dari tombol Halaman Lacak Publik.",
       });
@@ -121,29 +138,36 @@ export function TicketDetailView({ initialDetail, isSuperAdmin }: TicketDetailVi
   }
 
   async function handleRotateTrackingToken() {
+    if (rotatingToken) return;
     setRotatingToken(true);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/tickets/${detail.id}/rotate-token`, {
-        method: "POST",
-      });
-      const data = (await res.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         detail?: AdminTicketDetail;
-      };
-      if (!res.ok || !data.ok || !data.detail) {
-        setFeedback({ kind: "error", text: data.message ?? "Gagal membuat tautan lacak baru." });
+      }>(
+        `/api/admin/tickets/${detail.id}/rotate-token`,
+        { method: "POST" },
+        {
+          fallbackErrorMessage: "Gagal membuat tautan lacak baru.",
+          networkErrorMessage: "Koneksi gagal saat membuat tautan lacak baru.",
+        },
+      );
+      if (!res.ok || !res.data.detail) {
+        showFeedback({
+          kind: "error",
+          text: !res.ok ? res.message : "Gagal membuat tautan lacak baru.",
+        });
         return;
       }
-      setDetail(data.detail);
+      setDetail(res.data.detail);
       setConfirmRotate(false);
-      setFeedback({
+      showFeedback({
         kind: "ok",
-        text: data.message ?? "Tautan lacak baru berhasil dibuat. Tautan lama tidak lagi berlaku.",
+        text:
+          res.data.message ?? "Tautan lacak baru berhasil dibuat. Tautan lama tidak lagi berlaku.",
       });
-    } catch {
-      setFeedback({ kind: "error", text: "Koneksi gagal saat membuat tautan lacak baru." });
     } finally {
       setRotatingToken(false);
     }
@@ -172,12 +196,15 @@ export function TicketDetailView({ initialDetail, isSuperAdmin }: TicketDetailVi
     <div className="space-y-6">
       {feedback ? (
         <div
+          ref={feedbackRef}
+          tabIndex={-1}
           role={feedback.kind === "error" ? "alert" : "status"}
+          aria-live={feedback.kind === "error" ? "assertive" : "polite"}
           className={cn(
-            "flex items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium",
+            "flex scroll-mt-36 scroll-mb-12 items-start gap-2.5 rounded-xl border p-3.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2",
             feedback.kind === "error"
-              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]"
-              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)]",
+              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] focus-visible:outline-[var(--status-danger-fg)]"
+              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-fg)] focus-visible:outline-[var(--status-success-fg)]",
           )}
         >
           {feedback.kind === "error" ? (
@@ -523,14 +550,20 @@ export function TicketDetailView({ initialDetail, isSuperAdmin }: TicketDetailVi
                   variant="default"
                   size="lg"
                   disabled={busy}
+                  aria-busy={busy}
                   className="w-full"
                 >
                   {busy ? (
-                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                    <>
+                      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                      <span>Mengirim…</span>
+                    </>
                   ) : (
-                    <Save className="size-4" aria-hidden="true" />
+                    <>
+                      <Save className="size-4" aria-hidden="true" />
+                      <span>Simpan Perubahan</span>
+                    </>
                   )}
-                  <span>Simpan Perubahan</span>
                 </Button>
               </form>
             </CardContent>

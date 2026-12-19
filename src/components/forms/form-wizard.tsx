@@ -49,6 +49,8 @@ import {
   saveLastSubmission,
   subscribeSubmissionCache,
 } from "@/lib/submission-cache";
+import { fetchJsonWithFeedback } from "@/lib/client-fetch";
+import { revealFeedbackElement, useScrollToFeedback } from "@/lib/use-feedback-scroll";
 import { cn } from "@/lib/utils";
 import type { DynamicOptionsMap, FormFieldConfig, ServiceFormConfig } from "@/modules/forms/types";
 import {
@@ -89,6 +91,8 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
   const [step, setStep] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [formErrorSeq, setFormErrorSeq] = useState(0);
+  const [freshSuccessSeq, setFreshSuccessSeq] = useState(0);
   const [clearNotice, setClearNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [honeypot, setHoneypot] = useState("");
@@ -103,6 +107,11 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
+  const formErrorRef = useScrollToFeedback<HTMLDivElement>(formErrorSeq, { block: "center" });
+  const successCardRef = useScrollToFeedback<HTMLElement>(freshSuccessSeq, {
+    block: "start",
+    enabled: submittedResult !== null,
+  });
 
   const storedDraft = useMemo(
     () => parseExpiringRecord(rawDraftJson, DRAFT_TTL_MS),
@@ -186,8 +195,11 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     requestAnimationFrame(() => {
       const el = document.getElementById(`field-${firstFieldName}`);
       if (el) {
-        el.focus();
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        revealFeedbackElement(el, {
+          block: "center",
+          focus: true,
+          blurActiveInput: false,
+        });
       }
     });
   }, []);
@@ -416,6 +428,7 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
 
     if (!isLastStep) {
       handleNextStep();
@@ -438,50 +451,60 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
 
     setIsSubmitting(true);
     try {
-      const response = await fetch(submitEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          values: mergedValues,
-          _hp: honeypot,
-        }),
-      });
-
-      const payload = (await response.json()) as {
+      const res = await fetchJsonWithFeedback<{
         ok?: boolean;
         message?: string;
         fieldErrors?: Record<string, string>;
         result?: CreateServiceTicketResult;
-      };
+      }>(
+        submitEndpoint,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            values: mergedValues,
+            _hp: honeypot,
+          }),
+        },
+        {
+          fallbackErrorMessage: "Pengajuan belum dapat diproses. Periksa kembali isian kamu.",
+          networkErrorMessage:
+            "Koneksi terputus saat mengirim pengajuan. Data kamu tetap aman di draft browser — coba kirim ulang.",
+        },
+      );
 
-      if (!response.ok || !payload.ok || !payload.result) {
-        if (payload.fieldErrors && Object.keys(payload.fieldErrors).length > 0) {
-          setFieldErrors(payload.fieldErrors);
-          const firstErrorField = config.fields.find((f) => payload.fieldErrors?.[f.name]);
+      if (!res.ok || !res.data.result) {
+        const serverFieldErrors = !res.ok ? res.data?.fieldErrors : undefined;
+        const hasFieldErrors = Boolean(
+          serverFieldErrors && Object.keys(serverFieldErrors).length > 0,
+        );
+        if (hasFieldErrors && serverFieldErrors) {
+          setFieldErrors(serverFieldErrors);
+          const firstErrorField = config.fields.find((f) => serverFieldErrors[f.name]);
           if (firstErrorField && firstErrorField.step !== step) {
             setStep(firstErrorField.step);
           }
-          focusFirstErrorField(payload.fieldErrors);
+          focusFirstErrorField(serverFieldErrors);
         }
         setFormError(
-          payload.message ?? "Pengajuan belum dapat diproses. Periksa kembali isian kamu.",
+          !res.ok ? res.message : "Pengajuan belum dapat diproses. Periksa kembali isian kamu.",
         );
+        if (!hasFieldErrors) {
+          setFormErrorSeq((n) => n + 1);
+        }
         return;
       }
 
       persistRememberedProfile(values);
       removeExpiringRecord(draftStorageKey);
-      saveLastSubmission(config.service, payload.result);
+      saveLastSubmission(config.service, res.data.result);
       setSessionValues({});
       setFieldErrors({});
-      setSubmittedResult(payload.result);
+      setSubmittedResult(res.data.result);
+      setFreshSuccessSeq((n) => n + 1);
       requestAnimationFrame(() => {
-        successHeadingRef.current?.focus();
+        successHeadingRef.current?.focus({ preventScroll: true });
       });
-    } catch {
-      setFormError(
-        "Koneksi terputus saat mengirim pengajuan. Data kamu tetap aman di draft browser — coba kirim ulang.",
-      );
     } finally {
       setIsSubmitting(false);
     }
@@ -505,11 +528,15 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
     const { ticket, publicTrackingCode, trackingPath, cpName, whatsapp } = activeSubmittedResult;
     return (
       <motion.section
+        ref={successCardRef}
+        tabIndex={-1}
+        role="status"
+        aria-live="polite"
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.24, ease: "easeOut" }}
         aria-label="Konfirmasi Pengajuan Berhasil"
-        className="space-y-6"
+        className="scroll-mt-24 space-y-6 outline-none"
       >
         <Card className="border-navy-200 overflow-hidden shadow-[var(--shadow-lift)]">
           <div className="bg-navy-900 px-5 py-5 text-white sm:px-6 sm:py-6">
@@ -782,16 +809,6 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                 onChange={(e) => setHoneypot(e.target.value)}
               />
             </div>
-
-            {formError ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3.5 text-sm font-medium text-[var(--status-danger-fg)]"
-              >
-                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>{formError}</span>
-              </div>
-            ) : null}
 
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
@@ -1296,12 +1313,13 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                   variant="gold"
                   size="lg"
                   disabled={isSubmitting}
+                  aria-busy={isSubmitting}
                   className="w-full sm:w-auto"
                 >
                   {isSubmitting ? (
                     <>
                       <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                      <span>Menyimpan Tiket...</span>
+                      <span>Mengirim…</span>
                     </>
                   ) : (
                     <>
@@ -1312,6 +1330,19 @@ export function FormWizard({ config, dynamicOptions, submitEndpoint }: FormWizar
                 </Button>
               )}
             </div>
+
+            {formError ? (
+              <div
+                ref={formErrorRef}
+                tabIndex={-1}
+                role="alert"
+                aria-live="assertive"
+                className="flex scroll-mt-24 scroll-mb-24 items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3.5 text-sm font-medium text-[var(--status-danger-fg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--status-danger-fg)]"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>{formError}</span>
+              </div>
+            ) : null}
           </form>
         </CardContent>
       </Card>
